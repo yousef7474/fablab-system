@@ -696,7 +696,12 @@ exports.scanAttendance = async (req, res) => {
     if (!request) {
       return res.status(404).json({ message: 'No workspace booking today for this card', messageAr: 'لا يوجد حجز مساحة عمل اليوم لهذه البطاقة', code: key });
     }
-    const who = { name: member.name, nationalId: member.nationalId, unitLabel: unitLabel(request.unitCode), requestNumber: request.requestNumber, projectName: request.projectName, time: `${request.startTime}–${request.endTime}` };
+    const who = {
+      name: member.name, nationalId: member.nationalId, unitLabel: unitLabel(request.unitCode),
+      requestNumber: request.requestNumber, projectName: request.projectName,
+      time: `${String(request.startTime || '').slice(0, 5)}–${String(request.endTime || '').slice(0, 5)}`,
+      startDate: request.startDate, endDate: request.endDate
+    };
     const now = new Date();
     let record = await WorkspaceAttendance.findOne({ where: { personKey: key, date } });
     if (!record) {
@@ -718,15 +723,25 @@ exports.attendanceToday = async (req, res) => {
   try {
     const date = riyadhToday();
     const rows = await WorkspaceAttendance.findAll({ where: { date }, order: [['checkInAt', 'DESC']] });
-    const reqs = await WorkspaceRequest.findAll({ where: { requestId: { [Op.in]: [...new Set(rows.map(r => r.requestId))] } }, attributes: ['requestId', 'unitCode', 'requestNumber'] });
+    const reqs = await WorkspaceRequest.findAll({ where: { requestId: { [Op.in]: [...new Set(rows.map(r => r.requestId))] } }, attributes: ['requestId', 'unitCode', 'requestNumber', 'startTime', 'endTime', 'projectName'] });
     const byId = Object.fromEntries(reqs.map(r => [r.requestId, r]));
-    const records = rows.map(r => ({ ...r.toJSON(), unitLabel: unitLabel(byId[r.requestId]?.unitCode), requestNumber: byId[r.requestId]?.requestNumber || null }));
+    const records = rows.map(r => {
+      const q = byId[r.requestId];
+      return {
+        ...r.toJSON(),
+        unitLabel: unitLabel(q?.unitCode),
+        requestNumber: q?.requestNumber || null,
+        time: q?.startTime && q?.endTime ? `${String(q.startTime).slice(0, 5)}–${String(q.endTime).slice(0, 5)}` : null,
+        projectName: q?.projectName || null
+      };
+    });
     // The station's board: one group per workspace booking.
     const groups = {};
     for (const r of records) {
       const g = (groups[r.requestId] = groups[r.requestId] || { course: `${r.unitLabel} · ${r.requestNumber || ''}`, students: [] });
       g.students.push({
         attendanceId: r.attendanceId, name: r.memberName, checkInAt: r.checkInAt, checkOutAt: r.checkOutAt,
+        bookingTime: r.time,
         status: r.checkOutAt ? 'checked_out' : 'checked_in'
       });
     }

@@ -39,8 +39,23 @@ const sectionLabel = (section, isRTL) => {
 const sectionColor = (section) => (section && SECTION_INFO[section]?.color) || BENEFICIARY_COLOR;
 // "14:30:00" → "14:30"
 const hhmm = (t) => (t ? String(t).slice(0, 5) : '');
+// Keep "08:00–16:00" left-to-right inside Arabic text (otherwise the
+// bidi algorithm shows it as "16:00–08:00").
+const ltr = (s) => (s ? `⁦${s}⁩` : '');
 // Beneficiary member ID as printed on the card QR: U#00001
 const BEN_CODE_RE = /^u#?\d{1,7}$/i;
+
+// "Opportunity title 09:00–13:00" for one volunteering opportunity.
+const oppLabel = (o) => {
+  const from = hhmm(o?.dailyStartTime);
+  const to = hhmm(o?.dailyEndTime);
+  return `${o?.title || ''}${from ? ` ${ltr(`${from}${to ? `–${to}` : ''}`)}` : ''}`.trim();
+};
+// Board-row note for a volunteer: today's opportunity (or "+N" more).
+const volunteerNote = (opps, isRTL) => {
+  if (!Array.isArray(opps) || opps.length === 0) return isRTL ? 'بدون فرصة اليوم' : 'No opportunity today';
+  return oppLabel(opps[0]) + (opps.length > 1 ? ` +${opps.length - 1}` : '');
+};
 
 const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
   // The station renders whenever either the parent asks (open prop)
@@ -246,7 +261,8 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
           category: 'volunteer',
           course: isRTL ? 'المتطوعون' : 'Volunteers',
           color: '#f97316',
-          students: vData.volunteers
+          // Each row shows the volunteering opportunity of today.
+          students: vData.volunteers.map(st => ({ ...st, note: volunteerNote(st.opportunities, isRTL) }))
         });
       }
       // University Training interns
@@ -275,7 +291,8 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
           category: 'workspace',
           course: g.course,
           color: '#2A4F7C',
-          students: g.students
+          // Each row shows the booking's hours.
+          students: g.students.map(st => ({ ...st, note: st.bookingTime ? `${isRTL ? 'الحجز' : 'Booking'} ${ltr(st.bookingTime)}` : '' }))
         }));
       }
       setGroups(combined);
@@ -369,7 +386,7 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
     let detail;
     if (ap) {
       const timePart = apTime
-        ? `${isRTL ? 'موعد اليوم' : "Today's appointment"} ${apTime}${apEnd ? `–${apEnd}` : ''}${ap.duration ? ` (${ap.duration} ${isRTL ? 'دقيقة' : 'min'})` : ''}`
+        ? `${isRTL ? 'موعد اليوم' : "Today's appointment"} ${ltr(`${apTime}${apEnd ? `–${apEnd}` : ''}`)}${ap.duration ? ` (${ap.duration} ${isRTL ? 'دقيقة' : 'min'})` : ''}`
         : (isRTL ? 'موعد اليوم' : "Today's appointment");
       detail = `${timePart} · ${ap.registrationId}`;
     } else {
@@ -386,6 +403,55 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
       color: ap ? sectionColor(ap.section) : BENEFICIARY_COLOR,
       holdMs: 6000
     };
+  };
+
+  // Volunteer flash card: today's volunteering opportunity (title + daily
+  // hours), or a warning that nothing is scheduled for them today.
+  const volunteerPayload = (data, kind, label, refTime) => {
+    const v = data.volunteer || {};
+    const opps = Array.isArray(data.opportunities) ? data.opportunities : [];
+    const detail = opps.length > 0
+      ? `${isRTL ? 'فرصة اليوم' : "Today's opportunity"}: ${opps.map(oppLabel).join(' · ')}`
+      : (isRTL ? '⚠ لا توجد فرصة تطوعية مجدولة لهذا المتطوع اليوم' : '⚠ No volunteering opportunity scheduled today');
+    return {
+      kind, label,
+      name: v.name || '',
+      badge: isRTL ? 'متطوع' : 'Volunteer',
+      badgeType: isRTL ? 'متطوع' : 'Volunteer',
+      detail,
+      detailWarn: opps.length === 0,
+      time: fmtTimeLong(refTime),
+      color: '#f97316',
+      holdMs: 6000
+    };
+  };
+
+  // Workspace member flash card: the booking they're part of today.
+  const workspacePayload = (data, kind, label, refTime) => {
+    const mb = data.member || {};
+    const parts = [
+      mb.requestNumber,
+      mb.time && `${isRTL ? 'الحجز' : 'Booking'} ${ltr(mb.time)}`,
+      mb.projectName
+    ].filter(Boolean);
+    return {
+      kind, label,
+      name: mb.name || '',
+      badge: mb.unitLabel || (isRTL ? 'مساحة عمل' : 'Workspace'),
+      badgeType: isRTL ? 'عضو مساحة عمل' : 'Workspace member',
+      detail: parts.join(' · '),
+      time: fmtTimeLong(refTime),
+      color: '#2A4F7C',
+      holdMs: 6000
+    };
+  };
+
+  // Volunteer check-out may auto-mark attendance in today's opportunities.
+  const toastAutoMarked = (data, kind) => {
+    if (kind === 'checkout' && Array.isArray(data.autoMarked) && data.autoMarked.length > 0) {
+      const list = data.autoMarked.map(m => `${m.title} (${m.hours}h)`).join('، ');
+      toast.success(isRTL ? `تم تسجيل حضور تلقائي في: ${list}` : `Auto-marked in: ${list}`, { autoClose: 6000 });
+    }
   };
 
   // Endpoint map — kept in sync with the server-side ROLE constants.
@@ -416,8 +482,16 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
           || new Date().toISOString();
         const { kind, label } = labelFor(data.action);
 
-        if (parsed.role === 'BEN') {
-          const payload = beneficiaryPayload(data, kind, label, refTime);
+        // Beneficiaries, volunteers and workspace members: the pop-up also
+        // shows what they're booked for today.
+        const richPayload = {
+          BEN: beneficiaryPayload,
+          VOL: volunteerPayload,
+          WSM: workspacePayload
+        }[parsed.role];
+        if (richPayload) {
+          const payload = richPayload(data, kind, label, refTime);
+          if (parsed.role === 'VOL') toastAutoMarked(data, kind);
           showResult(payload);
           if (kind === 'checkin')       setSessionStats(p => ({ ...p, checkins: p.checkins + 1 }));
           else if (kind === 'checkout') setSessionStats(p => ({ ...p, checkouts: p.checkouts + 1 }));
@@ -451,16 +525,6 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
         if (kind === 'checkin')       setSessionStats(p => ({ ...p, checkins: p.checkins + 1 }));
         else if (kind === 'checkout') setSessionStats(p => ({ ...p, checkouts: p.checkouts + 1 }));
         setRecentScans(prev => [payload, ...prev].slice(0, 30));
-
-        // Volunteer auto-marked opportunities toast (kept from the
-        // legacy branch — only the volunteer endpoint carries this).
-        if (parsed.role === 'VOL' && kind === 'checkout' && Array.isArray(data.autoMarked) && data.autoMarked.length > 0) {
-          const list = data.autoMarked.map(m => `${m.title} (${m.hours}h)`).join('، ');
-          toast.success(
-            isRTL ? `تم تسجيل حضور تلقائي في: ${list}` : `Auto-marked in: ${list}`,
-            { autoClose: 6000 }
-          );
-        }
         hydrate();
         return;
       } catch (err) {
@@ -472,7 +536,10 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
           || (isRTL ? 'لم يتم العثور على المستخدم' : 'Not found');
         showResult({
           kind: 'error', label: msg, name: parsed.id, badge: '', time: '',
-          color: '#ef4444'
+          detail: isRTL ? '⛔ لا يُسمح بالدخول — يرجى مراجعة الاستقبال' : '⛔ Entry not allowed — please see reception',
+          detailWarn: true,
+          color: '#ef4444',
+          holdMs: 5000
         });
         setSessionStats(p => ({ ...p, errors: p.errors + 1 }));
         setRecentScans(prev => [{
@@ -540,36 +607,16 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
 
     try {
       const { data } = await api.post('/volunteers/attendance/scan', { code });
-      const v = data.volunteer || {};
       const r = data.record || {};
-      const refTime = data.action === 'checkout' ? r.checkOutAt : r.checkInAt;
+      const refTime = (data.action === 'checkout' ? r.checkOutAt : r.checkInAt) || new Date().toISOString();
       const { kind, label } = labelFor(data.action);
-      const payload = {
-        kind, label,
-        name: v.name || code,
-        badge: isRTL ? 'متطوع' : 'Volunteer',
-        badgeType: isRTL ? 'متطوع' : 'Volunteer',
-        time: fmtTimeLong(refTime || new Date().toISOString()),
-        color: '#f97316'
-      };
+      const payload = volunteerPayload(data, kind, label, refTime);
+      if (!payload.name) payload.name = code;
       showResult(payload);
       if (kind === 'checkin') setSessionStats(p => ({ ...p, checkins: p.checkins + 1 }));
       else if (kind === 'checkout') {
         setSessionStats(p => ({ ...p, checkouts: p.checkouts + 1 }));
-        // If the server auto-marked any opportunities based on the
-        // visit's time overlap with their daily windows, surface the
-        // list as a toast so the door operator sees what happened.
-        if (Array.isArray(data.autoMarked) && data.autoMarked.length > 0) {
-          const list = data.autoMarked
-            .map(m => `${m.title} (${m.hours}h)`)
-            .join('، ');
-          toast.success(
-            isRTL
-              ? `تم تسجيل حضور تلقائي في: ${list}`
-              : `Auto-marked in: ${list}`,
-            { autoClose: 6000 }
-          );
-        }
+        toastAutoMarked(data, kind);
       }
       setRecentScans(prev => [payload, ...prev].slice(0, 30));
       hydrate();
@@ -699,7 +746,10 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
         name: code,
         badge: '',
         time: '',
-        color: '#ef4444'
+        detail: isRTL ? '⛔ لا يُسمح بالدخول — يرجى مراجعة الاستقبال' : '⛔ Entry not allowed — please see reception',
+        detailWarn: true,
+        color: '#ef4444',
+        holdMs: 5000
       };
       showResult(payload);
       setSessionStats(p => ({ ...p, errors: p.errors + 1 }));

@@ -1035,6 +1035,32 @@ const _autoMarkOpportunitiesForCheckout = async (volunteerId, date, checkInAt, c
 
 // ============== VOLUNTEER ATTENDANCE ==============
 
+// Active opportunities whose date range covers `date` — what the volunteer
+// is expected for today. Shown on the attendance station when they scan.
+const _todaysOpportunities = async (volunteerIds, date) => {
+  const ids = Array.isArray(volunteerIds) ? volunteerIds : [volunteerIds];
+  if (ids.length === 0) return [];
+  const opps = await VolunteerOpportunity.findAll({
+    where: {
+      volunteerId: { [Op.in]: ids },
+      status: 'active',
+      startDate: { [Op.lte]: date },
+      endDate: { [Op.gte]: date }
+    },
+    order: [['dailyStartTime', 'ASC'], ['startDate', 'DESC']]
+  });
+  return opps.map(o => ({
+    opportunityId: o.opportunityId,
+    volunteerId: o.volunteerId,
+    title: o.title,
+    startDate: o.startDate,
+    endDate: o.endDate,
+    dailyStartTime: o.dailyStartTime || null,
+    dailyEndTime: o.dailyEndTime || null,
+    dailyHours: o.dailyHours || null
+  }));
+};
+
 // POST /volunteers/attendance/scan — body { code } — accepts nationalId scan
 exports.scanAttendance = async (req, res) => {
   try {
@@ -1055,6 +1081,14 @@ exports.scanAttendance = async (req, res) => {
     let record = await VolunteerAttendance.findOne({
       where: { volunteerId: volunteer.volunteerId, date }
     });
+    // Today's opportunities, shown on the station's pop-up (empty = the
+    // volunteer has nothing scheduled today; still checked in, but flagged).
+    let opportunities = [];
+    try {
+      opportunities = await _todaysOpportunities(volunteer.volunteerId, date);
+    } catch (oppErr) {
+      console.error('today opportunities lookup failed:', oppErr.message);
+    }
 
     let action = null;
     if (!record) {
@@ -1091,6 +1125,7 @@ exports.scanAttendance = async (req, res) => {
           action: 'duplicate',
           volunteer,
           record,
+          opportunities,
           message: 'Already checked in — please wait at least 15 minutes before checking out'
         });
       }
@@ -1101,6 +1136,7 @@ exports.scanAttendance = async (req, res) => {
         action: 'already_done',
         volunteer,
         record,
+        opportunities,
         message: 'Already checked in and out today'
       });
     }
@@ -1119,7 +1155,7 @@ exports.scanAttendance = async (req, res) => {
       }
     }
 
-    res.json({ action, volunteer, record, autoMarked });
+    res.json({ action, volunteer, record, autoMarked, opportunities });
   } catch (err) {
     console.error('Volunteer scanAttendance error:', err);
     res.status(500).json({ message: 'Server error', error: err.message });
@@ -1135,6 +1171,15 @@ exports.todayAttendance = async (req, res) => {
       include: [{ model: Volunteer, as: 'volunteer', required: false }]
     });
 
+    // Today's opportunities per volunteer, for the station board.
+    const oppsByVolunteer = {};
+    try {
+      const opps = await _todaysOpportunities([...new Set(records.map(r => r.volunteerId))], date);
+      for (const o of opps) (oppsByVolunteer[o.volunteerId] = oppsByVolunteer[o.volunteerId] || []).push(o);
+    } catch (oppErr) {
+      console.error('today opportunities lookup failed:', oppErr.message);
+    }
+
     const events = [];
     const volunteersList = [];
     for (const r of records) {
@@ -1143,7 +1188,8 @@ exports.todayAttendance = async (req, res) => {
         attendanceId: r.attendanceId,
         volunteerId: r.volunteerId,
         name: v.name || '',
-        phone: v.phone || ''
+        phone: v.phone || '',
+        opportunities: oppsByVolunteer[r.volunteerId] || []
       };
       if (r.checkInAt) events.push({ ...base, kind: 'checkin', at: r.checkInAt });
       if (r.checkOutAt) events.push({ ...base, kind: 'checkout', at: r.checkOutAt });
