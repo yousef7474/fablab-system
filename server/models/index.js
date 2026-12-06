@@ -84,6 +84,7 @@ const FabFormResponse = require('./FabFormResponse');
 const WorkspaceRequest = require('./WorkspaceRequest');
 const WorkspaceDayLog = require('./WorkspaceDayLog');
 const WorkspaceAttendance = require('./WorkspaceAttendance');
+const BeneficiaryAttendance = require('./BeneficiaryAttendance');
 const TrainingKit = require('./TrainingKit');
 const TrainingKitVersion = require('./TrainingKitVersion');
 const TrainingKitFile = require('./TrainingKitFile');
@@ -136,6 +137,11 @@ TrainerAssistant.hasMany(TrainerAssignment, { foreignKey: 'trainerId', as: 'assi
 // Define relationships
 User.hasMany(Registration, { foreignKey: 'userId', as: 'registrations' });
 Registration.belongsTo(User, { foreignKey: 'userId', as: 'user' });
+
+// Beneficiary attendance (card scans at the unified station). No DB-level
+// FK constraints so deleting a user/registration never blocks on history.
+BeneficiaryAttendance.belongsTo(User, { foreignKey: 'userId', as: 'user', constraints: false });
+BeneficiaryAttendance.belongsTo(Registration, { foreignKey: 'registrationId', as: 'registration', constraints: false });
 
 // Task relationships
 Task.belongsTo(Employee, { foreignKey: 'employeeId', as: 'assignee' });
@@ -1541,6 +1547,7 @@ module.exports = {
   WorkspaceRequest,
   WorkspaceDayLog,
   WorkspaceAttendance,
+  BeneficiaryAttendance,
   TrainingKit,
   TrainingKitVersion,
   TrainingKitFile,

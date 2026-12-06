@@ -17,6 +17,31 @@ import './AttendanceStation.css';
 const HASH = '#attendance';
 const THEME_KEY = 'attendance-theme';
 
+// Beneficiary appointment sections (Registration.fablabSection) — same
+// colors and labels the admin dashboard uses.
+const SECTION_INFO = {
+  'Electronics and Programming': { ar: 'الإلكترونيات والبرمجة', en: 'Electronics & Programming', color: '#6366f1' },
+  'CNC Laser': { ar: 'الليزر CNC', en: 'CNC Laser', color: '#22c55e' },
+  'CNC Wood': { ar: 'الخشب CNC', en: 'CNC Wood', color: '#f59e0b' },
+  'CNC Metal': { ar: 'المعادن CNC', en: 'CNC Metal', color: '#64748b' },
+  '3D': { ar: 'الطباعة ثلاثية الأبعاد', en: '3D Printing', color: '#ef4444' },
+  'Robotic and AI': { ar: 'الروبوتات والذكاء الاصطناعي', en: 'Robotics & AI', color: '#8b5cf6' },
+  "Kid's Club": { ar: 'نادي الأطفال', en: "Kid's Club", color: '#06b6d4' },
+  'Vinyl Cutting': { ar: 'قطع الفينيل', en: 'Vinyl Cutting', color: '#ec4899' },
+  'UV Printing and Sticker Making': { ar: 'طباعة UV والملصقات', en: 'UV Printing & Stickers', color: '#14b8a6' }
+};
+const BENEFICIARY_COLOR = '#be185d';
+const sectionLabel = (section, isRTL) => {
+  if (!section) return isRTL ? 'بدون موعد اليوم' : 'No appointment today';
+  const info = SECTION_INFO[section];
+  return info ? (isRTL ? info.ar : info.en) : section;
+};
+const sectionColor = (section) => (section && SECTION_INFO[section]?.color) || BENEFICIARY_COLOR;
+// "14:30:00" → "14:30"
+const hhmm = (t) => (t ? String(t).slice(0, 5) : '');
+// Beneficiary member ID as printed on the card QR: U#00001
+const BEN_CODE_RE = /^u#?\d{1,7}$/i;
+
 const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
   // The station renders whenever either the parent asks (open prop)
   // OR the URL hash says the kiosk was open before refresh.
@@ -142,7 +167,7 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
 
   const hydrate = useCallback(async () => {
     try {
-      const [m, v, s, i, su, tr, ws, wsp] = await Promise.allSettled([
+      const [m, v, s, i, su, tr, ws, wsp, ben] = await Promise.allSettled([
         api.get('/mawhba/attendance/today'),
         api.get('/volunteers/attendance/today'),
         api.get('/fablab-staff/attendance/today'),
@@ -150,7 +175,8 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
         api.get('/summer/attendance/today'),
         api.get('/trainer-assistants/attendance/today'),
         api.get('/workshops/students/attendance/today'),
-        api.get('/workspace-requests/attendance/today')
+        api.get('/workspace-requests/attendance/today'),
+        api.get('/beneficiaries/attendance/today')
       ]);
       const mData  = m.status  === 'fulfilled' ? m.value.data  : null;
       const vData  = v.status  === 'fulfilled' ? v.value.data  : null;
@@ -160,8 +186,24 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
       const trData = tr.status === 'fulfilled' ? tr.value.data : null;
       const wsData = ws.status === 'fulfilled' ? ws.value.data : null;
       const wspData = wsp.status === 'fulfilled' ? wsp.value.data : null;
+      const benData = ben.status === 'fulfilled' ? ben.value.data : null;
 
       const combined = [];
+      // Beneficiaries with appointments — one group per section, each row
+      // carrying the appointment time.
+      if (Array.isArray(benData?.groups)) {
+        benData.groups.forEach(g => combined.push({
+          category: 'beneficiary',
+          course: `${isRTL ? 'المستفيدون' : 'Beneficiaries'} · ${sectionLabel(g.section, isRTL)}`,
+          color: sectionColor(g.section),
+          students: g.students.map(st => ({
+            ...st,
+            note: st.appointmentTime
+              ? `${isRTL ? 'موعد' : 'Appt.'} ${hhmm(st.appointmentTime)}`
+              : (isRTL ? 'بدون موعد' : 'No appt.')
+          }))
+        }));
+      }
       // FabLab staff first — they're the fixed team on-site
       if (Array.isArray(sData?.staff) && sData.staff.length > 0) {
         combined.push({
@@ -246,9 +288,10 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
       const trStats = trData?.stats || { checkins: 0, checkouts: 0 };
       const wsStats = wsData?.stats || { checkins: 0, checkouts: 0 };
       const wspStats = wspData?.stats || { checkins: 0, checkouts: 0 };
+      const benStats = benData?.stats || { checkins: 0, checkouts: 0 };
       setSessionStats(prev => ({
-        checkins:  (mStats.checkins  || 0) + (vStats.checkins  || 0) + (sStats.checkins  || 0) + (iStats.checkins  || 0) + (suStats.checkins  || 0) + (trStats.checkins  || 0) + (wsStats.checkins  || 0) + (wspStats.checkins  || 0),
-        checkouts: (mStats.checkouts || 0) + (vStats.checkouts || 0) + (sStats.checkouts || 0) + (iStats.checkouts || 0) + (suStats.checkouts || 0) + (trStats.checkouts || 0) + (wsStats.checkouts || 0) + (wspStats.checkouts || 0),
+        checkins:  (mStats.checkins  || 0) + (vStats.checkins  || 0) + (sStats.checkins  || 0) + (iStats.checkins  || 0) + (suStats.checkins  || 0) + (trStats.checkins  || 0) + (wsStats.checkins  || 0) + (wspStats.checkins  || 0) + (benStats.checkins  || 0),
+        checkouts: (mStats.checkouts || 0) + (vStats.checkouts || 0) + (sStats.checkouts || 0) + (iStats.checkouts || 0) + (suStats.checkouts || 0) + (trStats.checkouts || 0) + (wsStats.checkouts || 0) + (wspStats.checkouts || 0) + (benStats.checkouts || 0),
         errors: prev.errors
       }));
     } catch (err) {
@@ -285,7 +328,7 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
   const showResult = useCallback((payload) => {
     if (scanPopupTimerRef.current) clearTimeout(scanPopupTimerRef.current);
     setScanPopup(payload);
-    scanPopupTimerRef.current = setTimeout(() => setScanPopup(null), 3000);
+    scanPopupTimerRef.current = setTimeout(() => setScanPopup(null), payload.holdMs || 3000);
     try {
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
       const osc = ctx.createOscillator();
@@ -311,7 +354,38 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
     const s = String(raw || '').trim();
     const m = /^FL:([A-Z]+):(.+)$/.exec(s);
     if (m) return { role: m[1], id: m[2].trim(), raw: s, prefixed: true };
+    // Beneficiary cards carry the bare member ID (U#00001).
+    if (BEN_CODE_RE.test(s)) return { role: 'BEN', id: s, raw: s, prefixed: false };
     return { role: null, id: s, raw: s, prefixed: false };
+  };
+
+  // Flash-card payload for a beneficiary scan: name, the section of
+  // today's appointment and its time — or a clear "no appointment today".
+  const beneficiaryPayload = (data, kind, label, refTime) => {
+    const b = data.beneficiary || {};
+    const ap = data.appointment;
+    const apTime = hhmm(ap?.time);
+    const apEnd = hhmm(ap?.endTime);
+    let detail;
+    if (ap) {
+      const timePart = apTime
+        ? `${isRTL ? 'موعد اليوم' : "Today's appointment"} ${apTime}${apEnd ? `–${apEnd}` : ''}${ap.duration ? ` (${ap.duration} ${isRTL ? 'دقيقة' : 'min'})` : ''}`
+        : (isRTL ? 'موعد اليوم' : "Today's appointment");
+      detail = `${timePart} · ${ap.registrationId}`;
+    } else {
+      detail = isRTL ? '⚠ لا يوجد موعد مسجّل لهذا المستفيد اليوم' : '⚠ No appointment booked for today';
+    }
+    return {
+      kind, label,
+      name: b.name || b.userId || '',
+      badge: ap ? sectionLabel(ap.section, isRTL) : (isRTL ? 'مستفيد' : 'Beneficiary'),
+      badgeType: isRTL ? 'مستفيد' : 'Beneficiary',
+      detail,
+      detailWarn: !ap,
+      time: fmtTimeLong(refTime),
+      color: ap ? sectionColor(ap.section) : BENEFICIARY_COLOR,
+      holdMs: 6000
+    };
   };
 
   // Endpoint map — kept in sync with the server-side ROLE constants.
@@ -323,7 +397,8 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
     MAWHBA:   '/mawhba/attendance/scan',
     SUMMER:   '/summer/attendance/scan',
     WORKSHOP: '/workshops/students/attendance/scan',
-    WSM:      '/workspace-requests/attendance/scan'
+    WSM:      '/workspace-requests/attendance/scan',
+    BEN:      '/beneficiaries/attendance/scan'
   };
 
   const handleScan = useCallback(async (code) => {
@@ -340,6 +415,16 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
         const refTime = data?.record?.[data.action === 'checkout' ? 'checkOutAt' : 'checkInAt']
           || new Date().toISOString();
         const { kind, label } = labelFor(data.action);
+
+        if (parsed.role === 'BEN') {
+          const payload = beneficiaryPayload(data, kind, label, refTime);
+          showResult(payload);
+          if (kind === 'checkin')       setSessionStats(p => ({ ...p, checkins: p.checkins + 1 }));
+          else if (kind === 'checkout') setSessionStats(p => ({ ...p, checkouts: p.checkouts + 1 }));
+          setRecentScans(prev => [payload, ...prev].slice(0, 30));
+          hydrate();
+          return;
+        }
 
         // Common per-role display config so the recent-scans row and
         // the flash card show consistent branding.
@@ -592,6 +677,22 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
       hydrate();
       return;
     } catch (wsErr) {
+      // fall through to beneficiary (e.g. a national ID typed/scanned)
+    }
+
+    try {
+      const { data } = await api.post('/beneficiaries/attendance/scan', { code });
+      const r = data.record || {};
+      const refTime = (data.action === 'checkout' ? r.checkOutAt : r.checkInAt) || new Date().toISOString();
+      const { kind, label } = labelFor(data.action);
+      const payload = beneficiaryPayload(data, kind, label, refTime);
+      showResult(payload);
+      if (kind === 'checkin') setSessionStats(p => ({ ...p, checkins: p.checkins + 1 }));
+      else if (kind === 'checkout') setSessionStats(p => ({ ...p, checkouts: p.checkouts + 1 }));
+      setRecentScans(prev => [payload, ...prev].slice(0, 30));
+      hydrate();
+      return;
+    } catch (benErr) {
       const payload = {
         kind: 'error',
         label: isRTL ? 'لم يتم العثور على المستخدم' : 'Not found',
@@ -636,7 +737,7 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
       : 'This will delete ALL of today\'s attendance records across all sections. Are you sure?')) return;
     setClearingToday(true);
     try {
-      const [m, v, s, i, su, tr, ws, wsp] = await Promise.allSettled([
+      const [m, v, s, i, su, tr, ws, wsp, ben] = await Promise.allSettled([
         api.delete('/mawhba/attendance/today'),
         api.delete('/volunteers/attendance/today'),
         api.delete('/fablab-staff/attendance/today'),
@@ -644,7 +745,8 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
         api.delete('/summer/attendance/today'),
         api.delete('/trainer-assistants/attendance/today'),
         api.delete('/workshops/students/attendance/today'),
-        api.delete('/workspace-requests/attendance/today')
+        api.delete('/workspace-requests/attendance/today'),
+        api.delete('/beneficiaries/attendance/today')
       ]);
       const mCount  = m.status  === 'fulfilled' ? (m.value.data?.count  || 0) : 0;
       const vCount  = v.status  === 'fulfilled' ? (v.value.data?.count  || 0) : 0;
@@ -654,7 +756,8 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
       const trCount = tr.status === 'fulfilled' ? (tr.value.data?.count || 0) : 0;
       const wsCount = ws.status === 'fulfilled' ? (ws.value.data?.count || 0) : 0;
       const wspCount = wsp.status === 'fulfilled' ? (wsp.value.data?.count || 0) : 0;
-      const total   = mCount + vCount + sCount + iCount + suCount + trCount + wsCount + wspCount;
+      const benCount = ben.status === 'fulfilled' ? (ben.value.data?.count || 0) : 0;
+      const total   = mCount + vCount + sCount + iCount + suCount + trCount + wsCount + wspCount + benCount;
       setGroups([]);
       setRecentScans([]);
       setSessionStats({ checkins: 0, checkouts: 0, errors: 0 });
@@ -695,7 +798,8 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
     summer: '☀️',
     mawhba: '📚',
     workshop: '🛠',
-    workspace: '💼'
+    workspace: '💼',
+    beneficiary: '🪪'
   })[cat] || '👤';
 
   const scanIcon = (kind) => ({
@@ -765,8 +869,8 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
             </div>
             <div className="as-ready-hint">
               {isRTL
-                ? 'وجّه الماسح نحو رمز QR على أي بطاقة — متطوع، موظف، مدرب، متدرب، طالب أو عضو مساحة عمل. سيتم تصنيف المسح تلقائياً.'
-                : 'Point the scanner at any QR badge — volunteer, staff, trainer, intern, student or workspace member. The scan will be categorized automatically.'}
+                ? 'وجّه الماسح نحو رمز QR على أي بطاقة — مستفيد، متطوع، موظف، مدرب، متدرب، طالب أو عضو مساحة عمل. سيتم تصنيف المسح تلقائياً.'
+                : 'Point the scanner at any QR badge — beneficiary, volunteer, staff, trainer, intern, student or workspace member. The scan will be categorized automatically.'}
             </div>
           </div>
           <div className="as-stats">
@@ -852,7 +956,10 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
                         <span className={`as-row-badge ${isOut ? 'is-out' : 'is-in'}`}>
                           {isOut ? (isRTL ? 'خرج' : 'Out') : (isRTL ? 'داخل' : 'In')}
                         </span>
-                        <span className="as-row-name">{st.name}</span>
+                        <span className="as-row-name">
+                          {st.name}
+                          {st.note && <span className="as-row-note">{st.note}</span>}
+                        </span>
                         <span className="as-row-times">
                           <span>{isRTL ? 'د' : 'IN'} <b>{fmtTime(st.checkInAt)}</b></span>
                           {st.checkOutAt && (
@@ -982,8 +1089,13 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
             <div className="as-popup-label">{scanPopup.label}</div>
             <div className="as-popup-name">{scanPopup.name}</div>
             {scanPopup.badge && <div className="as-popup-badge">{scanPopup.badge}</div>}
+            {scanPopup.detail && (
+              <div className={`as-popup-detail${scanPopup.detailWarn ? ' is-warn' : ''}`}>{scanPopup.detail}</div>
+            )}
             {scanPopup.time && <div className="as-popup-time">{scanPopup.time}</div>}
-            <div className="as-popup-fadebar"><div /></div>
+            <div className="as-popup-fadebar">
+              <div style={scanPopup.holdMs ? { animationDuration: `${scanPopup.holdMs}ms` } : undefined} />
+            </div>
           </div>
         </div>
       )}

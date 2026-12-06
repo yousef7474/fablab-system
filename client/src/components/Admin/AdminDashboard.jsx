@@ -15,6 +15,8 @@ import './Admin.css';
 import './AdminTabsTheme.css';
 import '../Manager/Manager.css';
 import QRScanner from '../QRScanner/QRScanner';
+import QRCode from 'react-qr-code';
+import { renderToStaticMarkup } from 'react-dom/server';
 import VolunteerManagement from '../Volunteer/VolunteerManagement';
 import WorkerManagement from '../Worker/WorkerManagement';
 import SummerFablab from '../Summer/SummerFablab';
@@ -2992,6 +2994,14 @@ const AdminDashboard = () => {
 
     const na = isRTL ? 'غير محدد' : 'N/A';
 
+    // Attendance QR: the bare member ID (U#00001), scanned at the unified
+    // attendance station. Rendered locally as SVG (no external QR service),
+    // no FL: prefix so USB scanners on Arabic layouts can't drop a colon.
+    const memberId = user.uniqueId || user.userId || '';
+    const qrSvg = memberId
+      ? renderToStaticMarkup(<QRCode value={memberId} size={256} level="M" bgColor="#ffffff" fgColor="#0f172a" />)
+      : '';
+
     const idCardContent = `
       <!DOCTYPE html>
       <html dir="${isRTL ? 'rtl' : 'ltr'}" lang="${isRTL ? 'ar' : 'en'}">
@@ -3033,9 +3043,12 @@ const AdminDashboard = () => {
             align-items: center;
             gap: 2mm;
           }
+          .photo-qr-row { display: flex; align-items: center; justify-content: center; gap: 4mm; }
+          .card-qr { width: 23mm; height: 23mm; padding: 1mm; background: #fff; border: 0.3mm solid #e02529; border-radius: 1.5mm; flex-shrink: 0; }
+          .card-qr svg { width: 100%; height: 100%; display: block; }
           .user-photo {
-            width: 24mm;
-            height: 29mm;
+            width: 20mm;
+            height: 24mm;
             background: linear-gradient(135deg, #fecaca, #fca5a5);
             border-radius: 2mm;
             display: flex;
@@ -3109,11 +3122,14 @@ const AdminDashboard = () => {
               <div class="card-subtitle">${isRTL ? 'مؤسسة عبدالمنعم الراشد الإنسانية' : 'Abdulmonem Al-Rashed Foundation'}</div>
             </div>
             <div class="card-body">
-              <div class="user-photo">
-                ${user.profilePicture
-                  ? `<img src="${user.profilePicture}" alt="${userName}" />`
-                  : `<span class="initials">${userName.charAt(0).toUpperCase()}</span>`
-                }
+              <div class="photo-qr-row">
+                <div class="user-photo">
+                  ${user.profilePicture
+                    ? `<img src="${user.profilePicture}" alt="${userName}" />`
+                    : `<span class="initials">${userName.charAt(0).toUpperCase()}</span>`
+                  }
+                </div>
+                ${qrSvg ? `<div class="card-qr">${qrSvg}</div>` : ''}
               </div>
               <div class="user-name">${userName}</div>
               <div class="user-type-badge">${getAppTypeLabel()}</div>
@@ -9301,8 +9317,8 @@ const AdminDashboard = () => {
                     fontSize: 14, lineHeight: 1.7
                   }}>
                     {isRTL
-                      ? 'محطة موحدة لتسجيل حضور وخروج جميع الفئات (متطوعون، موظفون، مدربون، طلاب ورش، صيف، موهبة، تدريب جامعي). يقبل الماسح أي بطاقة QR ويصنّفها تلقائياً.'
-                      : 'One kiosk for check-in / check-out across all groups (volunteers, staff, trainers, workshop students, summer, mawhba, university interns). The scanner accepts any QR and categorizes it automatically.'}
+                      ? 'محطة موحدة لتسجيل حضور وخروج جميع الفئات (مستفيدون بمواعيدهم، متطوعون، موظفون، مدربون، طلاب ورش، صيف، موهبة، تدريب جامعي). يقبل الماسح أي بطاقة QR ويصنّفها تلقائياً.'
+                      : 'One kiosk for check-in / check-out across all groups (beneficiaries with their appointments, volunteers, staff, trainers, workshop students, summer, mawhba, university interns). The scanner accepts any QR and categorizes it automatically.'}
                   </p>
                   <button
                     onClick={() => setAttendanceKioskOpen(true)}

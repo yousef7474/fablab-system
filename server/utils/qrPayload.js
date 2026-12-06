@@ -15,6 +15,11 @@
 //   FL:INTERN:1234567890     — University intern
 //   FL:TRAINER:1234567890    — Trainer assistant
 //   FL:WORKSHOP:W-2026-001   — Workshop student
+//   FL:BEN:U#00001           — Beneficiary (registered user, member ID)
+//
+// Beneficiary cards print the bare member ID (U#00001) in the QR, like
+// workshop cards, so cheap USB scanners on Arabic keyboard layouts can't
+// mangle a colon. The FL:BEN: form is accepted too.
 //
 // Rationale: the same person can be BOTH staff and a volunteer.
 // Without the role in the QR, a scanner on the volunteer attendance
@@ -27,7 +32,7 @@
 // still work everywhere they already worked.
 
 const KNOWN_ROLES = new Set([
-  'STAFF', 'VOL', 'WORKER', 'MAWHBA', 'SUMMER', 'INTERN', 'TRAINER', 'WORKSHOP', 'WSM'
+  'STAFF', 'VOL', 'WORKER', 'MAWHBA', 'SUMMER', 'INTERN', 'TRAINER', 'WORKSHOP', 'WSM', 'BEN'
 ]);
 
 const ROLE_LABELS_AR = {
@@ -39,7 +44,8 @@ const ROLE_LABELS_AR = {
   INTERN:   'متدرب جامعي',
   TRAINER:  'مدرب معاون',
   WORKSHOP: 'طالب ورشة',
-  WSM:      'عضو مساحة عمل'
+  WSM:      'عضو مساحة عمل',
+  BEN:      'مستفيد'
 };
 
 // Build the QR payload string for a card.

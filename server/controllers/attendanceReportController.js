@@ -15,8 +15,21 @@ const {
   MawhbaStudent, MawhbaAttendance,
   SummerStudent, SummerStudentAttendance, SummerProgram,
   WorkshopStudent, Workshop,
-  WorkspaceAttendance, WorkspaceRequest
+  WorkspaceAttendance, WorkspaceRequest,
+  BeneficiaryAttendance, User
 } = require('../models');
+
+const SECTION_AR = {
+  'Electronics and Programming': 'الإلكترونيات والبرمجة',
+  'CNC Laser': 'الليزر CNC',
+  'CNC Wood': 'الخشب CNC',
+  'CNC Metal': 'المعادن CNC',
+  '3D': 'الطباعة ثلاثية الأبعاد',
+  'Robotic and AI': 'الروبوتات والذكاء الاصطناعي',
+  "Kid's Club": 'نادي الأطفال',
+  'Vinyl Cutting': 'قطع الفينيل',
+  'UV Printing and Sticker Making': 'طباعة UV والملصقات'
+};
 
 // ---- helpers ---------------------------------------------------
 
@@ -276,6 +289,38 @@ const _workshopRows = async (from, to) => {
   return out;
 };
 
+// Beneficiaries (card QR = member ID U#00001), grouped by the section of
+// the appointment they came for.
+const _beneficiaryRows = async (from, to) => {
+  try {
+    const records = await BeneficiaryAttendance.findAll({
+      where: _dateWhere('date', from, to),
+      include: [{ model: User, as: 'user', required: false }],
+      order: [['date', 'ASC'], ['checkInAt', 'ASC']]
+    });
+    return records.map(r => {
+      const u = r.user || {};
+      const name = `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.name || r.userId;
+      const section = r.section ? (SECTION_AR[r.section] || r.section) : 'بدون موعد';
+      const time = r.appointmentTime ? String(r.appointmentTime).slice(0, 5) : '';
+      return {
+        category: 'المستفيدون',
+        group: time ? `${section} · موعد ${time}` : section,
+        name,
+        nationalId: u.nationalId || '',
+        phone: u.phoneNumber || '',
+        date: _isoDate(r.date),
+        checkIn: _fmtTime(r.checkInAt),
+        checkOut: _fmtTime(r.checkOutAt),
+        durationMin: _durationMin(r.checkInAt, r.checkOutAt)
+      };
+    });
+  } catch (e) {
+    console.warn('beneficiary attendance export skipped:', e.message);
+    return [];
+  }
+};
+
 // ---- endpoint ---------------------------------------------------
 
 // GET /api/attendance/report?from=YYYY-MM-DD&to=YYYY-MM-DD
@@ -309,6 +354,7 @@ exports.exportUnifiedAttendance = async (req, res) => {
     if (pick('summer'))    tasks.push(_summerRows(from, to));
     if (pick('workshop'))  tasks.push(_workshopRows(from, to));
     if (pick('workspace')) tasks.push(_workspaceRows(from, to));
+    if (pick('beneficiary')) tasks.push(_beneficiaryRows(from, to));
 
     const results = await Promise.all(tasks);
     const rows = results.flat();

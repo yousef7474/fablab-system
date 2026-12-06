@@ -28,6 +28,7 @@ const employeeRoutes = require('./routes/employeeRoutes');
 const evaluationRoutes = require('./routes/evaluationRoutes');
 const workshopMgmtRoutes = require('./routes/workshopMgmtRoutes');
 const userHistoryRoutes = require('./routes/userHistoryRoutes');
+const beneficiaryAttendanceRoutes = require('./routes/beneficiaryAttendanceRoutes');
 const registrationClosureRoutes = require('./routes/registrationClosureRoutes');
 const summerRoutes = require('./routes/summerRoutes');
 const mawhbaRoutes = require('./routes/mawhbaRoutes');
@@ -136,6 +137,8 @@ app.use('/api/employee', employeeRoutes);
 app.use('/api/evaluations', evaluationRoutes);
 app.use('/api/workshops', workshopMgmtRoutes);
 app.use('/api/user-history', userHistoryRoutes);
+// Beneficiary card scans at the unified attendance station
+app.use('/api/beneficiaries', beneficiaryAttendanceRoutes);
 // Public, no-auth endpoints for external volunteer report share links.
 // Anything under /api/public/* is unauthenticated — protect the tokens.
 app.use('/api/public', publicRoutes);

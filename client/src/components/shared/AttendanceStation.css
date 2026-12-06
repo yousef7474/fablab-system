@@ -453,6 +453,22 @@
   letter-spacing: 0.06em;
   margin-bottom: 16px;
 }
+/* Beneficiary scans: today's appointment (section · time · R#). */
+.as-popup-detail {
+  font-size: 16px; font-weight: 700;
+  color: var(--as-text);
+  margin: -4px 0 16px;
+  line-height: 1.5;
+}
+.as-popup-detail.is-warn { color: var(--as-amber); }
+.as-row-note {
+  margin-inline-start: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px; font-weight: 700;
+  color: var(--group-color, var(--as-text-soft));
+  background: color-mix(in srgb, var(--group-color, #64748b) 12%, transparent);
+}
 .as-popup-time {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 20px; font-weight: 700;
@@ -579,4 +595,6 @@ body[data-attendance-theme="dark"] .as-popup-time {
   color: #f2f4fa;
 }
 body[data-attendance-theme="dark"] .as-popup-fadebar { background: rgba(255, 255, 255, 0.06); }
+body[data-attendance-theme="dark"] .as-popup-detail { color: #f2f4fa; }
+body[data-attendance-theme="dark"] .as-popup-detail.is-warn { color: #fbbf24; }
 body[data-attendance-theme="dark"] .as-popup-overlay { background: rgba(0, 0, 0, 0.65); }
