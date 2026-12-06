@@ -446,6 +446,27 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
     };
   };
 
+  // Refused scan: unknown card, or a known person with nothing booked today
+  // (the server then sends their name and the reason). Entry not allowed.
+  const showDenied = (err, fallbackName) => {
+    const data = err?.response?.data || {};
+    const payload = {
+      kind: 'error',
+      label: (isRTL ? data.messageAr : data.message) || data.messageAr || data.message
+        || (isRTL ? 'لم يتم العثور على المستخدم' : 'Not found'),
+      name: data.name || fallbackName,
+      badge: '',
+      time: '',
+      detail: isRTL ? '⛔ لا يُسمح بالدخول — يرجى مراجعة الاستقبال' : '⛔ Entry not allowed — please see reception',
+      detailWarn: true,
+      color: '#ef4444',
+      holdMs: 5000
+    };
+    showResult(payload);
+    setSessionStats(p => ({ ...p, errors: p.errors + 1 }));
+    setRecentScans(prev => [payload, ...prev].slice(0, 30));
+  };
+
   // Volunteer check-out may auto-mark attendance in today's opportunities.
   const toastAutoMarked = (data, kind) => {
     if (kind === 'checkout' && Array.isArray(data.autoMarked) && data.autoMarked.length > 0) {
@@ -531,20 +552,7 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
         // 404 = person not found for this role. 409 shouldn't happen
         // here because we sent to the role's own endpoint, but if it
         // does, surface the server's Arabic message.
-        const msg = err?.response?.data?.messageAr
-          || err?.response?.data?.message
-          || (isRTL ? 'لم يتم العثور على المستخدم' : 'Not found');
-        showResult({
-          kind: 'error', label: msg, name: parsed.id, badge: '', time: '',
-          detail: isRTL ? '⛔ لا يُسمح بالدخول — يرجى مراجعة الاستقبال' : '⛔ Entry not allowed — please see reception',
-          detailWarn: true,
-          color: '#ef4444',
-          holdMs: 5000
-        });
-        setSessionStats(p => ({ ...p, errors: p.errors + 1 }));
-        setRecentScans(prev => [{
-          kind: 'error', label: msg, name: parsed.id, badge: '', time: '', color: '#ef4444'
-        }, ...prev].slice(0, 30));
+        showDenied(err, parsed.id);
         return;
       }
     }
@@ -622,7 +630,10 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
       hydrate();
       return;
     } catch (vErr) {
-      // fall through to staff
+      // 403 = a known volunteer with no opportunity today: refuse entry
+      // here instead of falling through to the other roles.
+      if (vErr?.response?.status === 403) { showDenied(vErr, code); return; }
+      // otherwise fall through to staff
     }
 
     try {
@@ -740,20 +751,9 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
       hydrate();
       return;
     } catch (benErr) {
-      const payload = {
-        kind: 'error',
-        label: isRTL ? 'لم يتم العثور على المستخدم' : 'Not found',
-        name: code,
-        badge: '',
-        time: '',
-        detail: isRTL ? '⛔ لا يُسمح بالدخول — يرجى مراجعة الاستقبال' : '⛔ Entry not allowed — please see reception',
-        detailWarn: true,
-        color: '#ef4444',
-        holdMs: 5000
-      };
-      showResult(payload);
-      setSessionStats(p => ({ ...p, errors: p.errors + 1 }));
-      setRecentScans(prev => [payload, ...prev].slice(0, 30));
+      // 403 = known beneficiary without an approved appointment today;
+      // anything else = the card matched nobody.
+      showDenied(benErr?.response?.status === 403 ? benErr : null, code);
     }
   }, [isRTL, fmtTimeLong, showResult, hydrate, labelFor]);
 

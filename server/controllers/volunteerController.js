@@ -1092,6 +1092,18 @@ exports.scanAttendance = async (req, res) => {
 
     let action = null;
     if (!record) {
+      // Strict entry: a volunteer is only let in on a day covered by one of
+      // their active opportunities. Nothing is recorded otherwise. (Someone
+      // already checked in today can always check out below.)
+      if (opportunities.length === 0) {
+        return res.status(403).json({
+          error: 'no_opportunity_today',
+          message: 'No volunteering opportunity scheduled today — entry not allowed',
+          messageAr: 'لا توجد فرصة تطوعية مجدولة لهذا المتطوع اليوم',
+          name: volunteer.name,
+          code: nid
+        });
+      }
       record = await VolunteerAttendance.create({
         volunteerId: volunteer.volunteerId,
         date,

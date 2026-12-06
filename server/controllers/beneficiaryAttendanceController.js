@@ -3,13 +3,13 @@
 // A beneficiary's printed FabLab card carries their member ID (U#00001)
 // in its QR. Scanning it here:
 //   - finds the user,
-//   - finds their appointment for TODAY (Registration.appointmentDate or
-//     visitDate = today, not rejected; approved ones win, then the one
-//     closest to now),
+//   - finds their APPROVED appointment for TODAY (Registration.appointmentDate
+//     or visitDate = today; the one closest to now if several),
 //   - checks them in (or out on a later scan), same lifecycle as the
 //     workshop students: check-in → 15 min cooldown → check-out → done.
-// A beneficiary with no appointment today is still checked in, but the
-// response flags it (appointment: null) so the door operator sees it.
+// Entry is strict: with no approved appointment today the scan is refused
+// (403) and nothing is recorded. Someone already checked in can always
+// check out.
 
 const { Op } = require('sequelize');
 const { User, Registration, BeneficiaryAttendance } = require('../models');
@@ -64,12 +64,13 @@ const _resolveUserByCode = async (id) => {
   return null;
 };
 
-// Today's appointment for a user, or null.
+// Today's APPROVED appointment for a user, or null. Entry is strict: only
+// an approved registration for today lets a beneficiary in.
 const _todaysAppointment = async (userId, date) => {
   const regs = await Registration.findAll({
     where: {
       userId,
-      status: { [Op.ne]: 'rejected' },
+      status: 'approved',
       [Op.or]: [{ appointmentDate: date }, { visitDate: date }]
     }
   });
@@ -151,6 +152,29 @@ exports.scanAttendance = async (req, res) => {
 
     if (!record) {
       reg = await _todaysAppointment(user.userId, date);
+      if (!reg) {
+        // Strict entry: no approved appointment today → not let in, nothing
+        // recorded. Say why (not approved yet vs. nothing booked today).
+        const pending = await Registration.findOne({
+          where: {
+            userId: user.userId,
+            status: { [Op.in]: ['pending', 'on-hold'] },
+            [Op.or]: [{ appointmentDate: date }, { visitDate: date }]
+          }
+        });
+        return res.status(403).json({
+          error: pending ? 'appointment_not_approved' : 'no_appointment_today',
+          message: pending
+            ? "Today's appointment is not approved yet — entry not allowed"
+            : 'No appointment today — entry not allowed',
+          messageAr: pending
+            ? 'موعد اليوم لم تتم الموافقة عليه بعد'
+            : 'لا يوجد موعد لهذا المستفيد اليوم',
+          name: _userName(user),
+          userId: user.userId,
+          registrationId: pending?.registrationId || null
+        });
+      }
       record = await BeneficiaryAttendance.create({
         userId: user.userId,
         registrationId: reg?.registrationId || null,

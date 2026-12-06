@@ -233,6 +233,22 @@ const QRScanner = ({ onClose }) => {
             }, 6000);
             return;
           } catch (volErr) {
+            // Known volunteer with no opportunity today → entry refused.
+            if (volErr?.response?.status === 403) {
+              const d = volErr.response.data || {};
+              setWelcome({
+                name: d.name || raw,
+                workshop: `⛔ ${(isRTL ? d.messageAr : d.message) || d.messageAr || ''}`,
+                color: '#ef4444',
+                phone: ''
+              });
+              if (welcomeTimerRef.current) clearTimeout(welcomeTimerRef.current);
+              welcomeTimerRef.current = setTimeout(() => {
+                setWelcome(null);
+                cooldownRef.current = false;
+              }, 6000);
+              return;
+            }
             // Neither student nor volunteer — try FabLab staff as a last resort
             try {
               const sRes = await api.post('/fablab-staff/attendance/scan', { code: raw });
