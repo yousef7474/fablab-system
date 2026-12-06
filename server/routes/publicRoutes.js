@@ -21,6 +21,14 @@ const customerAuth = require('../middleware/customerAuth');
 router.get('/volunteer/:token', volunteerController.publicGetVolunteerByToken);
 router.get('/attendance-report/:masterToken', volunteerController.publicGetMasterReport);
 
+// Manager overview — read-only page of everything going on in the
+// system, opened through a secret link the admin shares.
+const overviewController = require('../controllers/overviewController');
+router.get('/overview/:token',                    overviewController.requireToken, overviewController.getOverview);
+router.get('/overview/:token/calendar/events',    overviewController.requireToken, overviewController.calendarEvents);
+router.get('/overview/:token/calendar/holidays',  overviewController.requireToken, overviewController.calendarHolidays);
+router.get('/overview/:token/calendar/schedule',  overviewController.requireToken, overviewController.calendarSchedule);
+
 // Overtime approval — email-link flow. Manager clicks the link in
 // the notification, previews the request, and hits approve/reject
 // without needing to log in.

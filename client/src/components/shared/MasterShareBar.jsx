@@ -7,8 +7,20 @@ import api from '../../config/api';
  * master share-report URL, with copy + rotate actions. The master
  * report page lists every volunteer whose per-volunteer share toggle
  * is ON.
+ *
+ * The same bar shares other secret links: pass the token endpoints,
+ * the page path and the texts (the defaults are the volunteer report).
  */
-const MasterShareBar = ({ isRTL }) => {
+const MasterShareBar = ({
+  isRTL,
+  tokenUrl = '/volunteers/share/master-token',
+  rotateUrl = '/volunteers/share/master-token/rotate',
+  tokenField = 'masterToken',
+  pagePath = '/public/report/',
+  title,
+  hint,
+  copiedMessage
+}) => {
   const [token, setToken] = useState(null);
   const [rotating, setRotating] = useState(false);
 
@@ -16,22 +28,22 @@ const MasterShareBar = ({ isRTL }) => {
     let cancelled = false;
     (async () => {
       try {
-        const { data } = await api.get('/volunteers/share/master-token');
-        if (!cancelled) setToken(data.masterToken);
+        const { data } = await api.get(tokenUrl);
+        if (!cancelled) setToken(data[tokenField]);
       } catch (err) {
         console.error('Master token fetch failed', err);
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [tokenUrl, tokenField]);
 
-  const url = token ? `${window.location.origin}/public/report/${token}` : '';
+  const url = token ? `${window.location.origin}${pagePath}${token}` : '';
 
   const handleCopy = async () => {
     if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
-      toast.success(isRTL ? 'تم نسخ رابط التقرير العام' : 'Master report link copied');
+      toast.success(copiedMessage || (isRTL ? 'تم نسخ رابط التقرير العام' : 'Master report link copied'));
     } catch {
       window.prompt(isRTL ? 'انسخ الرابط:' : 'Copy the link:', url);
     }
@@ -43,8 +55,8 @@ const MasterShareBar = ({ isRTL }) => {
       : 'The current link will be invalidated and a new one issued. Continue?')) return;
     setRotating(true);
     try {
-      const { data } = await api.post('/volunteers/share/master-token/rotate');
-      setToken(data.masterToken);
+      const { data } = await api.post(rotateUrl);
+      setToken(data[tokenField]);
       toast.success(isRTL ? 'تم توليد رابط جديد' : 'New master link generated');
     } catch (err) {
       console.error('Master rotate failed', err);
@@ -62,12 +74,12 @@ const MasterShareBar = ({ isRTL }) => {
     <div className="mshare-bar">
       <div className="mshare-left">
         <div className="mshare-kicker">
-          {isRTL ? 'رابط التقرير العام' : 'Master Report Link'}
+          {title || (isRTL ? 'رابط التقرير العام' : 'Master Report Link')}
         </div>
         <div className="mshare-hint">
-          {isRTL
+          {hint || (isRTL
             ? 'رابط واحد يعرض بيانات كل المتطوعين الذين فعّلوا المشاركة — للمراجع الخارجي.'
-            : 'One link that shows every share-enabled volunteer — for the external reviewer.'}
+            : 'One link that shows every share-enabled volunteer — for the external reviewer.')}
         </div>
       </div>
       <div className="mshare-right">

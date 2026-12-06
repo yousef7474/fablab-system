@@ -58,7 +58,9 @@ const inRange = (iso, start, end) => iso >= start && iso <= (end || start);
 //   readOnly   — hides create/edit/delete UI + skips write-side
 //                endpoints (admin/schedule overlay + calendar prefs).
 //                Fetches use /employee/calendar-events instead.
-const YearCalendar = ({ apiClient, readOnly = false } = {}) => {
+//   showSchedule — with readOnly: still show the registrations + tasks
+//                overlay (read from the client's /admin/schedule).
+const YearCalendar = ({ apiClient, readOnly = false, showSchedule = false } = {}) => {
   const { i18n } = useTranslation();
   const isRTL = i18n.language === 'ar';
 
@@ -97,9 +99,9 @@ const YearCalendar = ({ apiClient, readOnly = false } = {}) => {
       const [e, h, s, p] = await Promise.all([
         client.get(`${eventsBasePath}?year=${year}`),
         client.get(`${eventsBasePath}/saudi-holidays?year=${year}`),
-        readOnly
+        readOnly && !showSchedule
           ? Promise.resolve({ data: [] })
-          : client.get('/admin/schedule?includeTasks=true').catch(() => ({ data: [] })),
+          : client.get(`/admin/schedule?includeTasks=true&year=${year}`).catch(() => ({ data: [] })),
         readOnly
           ? Promise.resolve({ data: { showScheduleOverlay: true } })
           : client.get('/settings/calendar-prefs').catch(() => ({ data: { showScheduleOverlay: true } }))
@@ -114,7 +116,7 @@ const YearCalendar = ({ apiClient, readOnly = false } = {}) => {
     } finally {
       setLoading(false);
     }
-  }, [year, isRTL, client, eventsBasePath, readOnly]);
+  }, [year, isRTL, client, eventsBasePath, readOnly, showSchedule]);
 
   const toggleScheduleOverlay = async () => {
     if (readOnly) return;

@@ -33,6 +33,12 @@ router.delete('/employees/:id', authMiddleware, adminController.deleteEmployee);
 // Schedule routes
 router.get('/schedule', authMiddleware, adminController.getSchedule);
 
+// Secret link to the read-only manager overview page
+const overviewController = require('../controllers/overviewController');
+const { requireManager } = require('../middleware/roleMiddleware');
+router.get('/overview-share', authMiddleware, requireManager, overviewController.getShareToken);
+router.post('/overview-share/rotate', authMiddleware, requireManager, overviewController.rotateShareToken);
+
 // Analytics routes
 router.get('/analytics', authMiddleware, adminController.getAnalytics);
 router.get('/analytics/enhanced', authMiddleware, adminController.getEnhancedAnalytics);

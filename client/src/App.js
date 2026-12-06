@@ -27,6 +27,7 @@ const WorkshopRegistration = lazy(() => import('./components/WorkshopRegistratio
 const WorkshopSurvey = lazy(() => import('./components/WorkshopSurvey/WorkshopSurvey'));
 const PublicVolunteerReport = lazy(() => import('./components/Public/PublicVolunteerReport'));
 const PublicAttendanceReport = lazy(() => import('./components/Public/PublicAttendanceReport'));
+const ManagerOverview = lazy(() => import('./components/Public/ManagerOverview'));
 const PublicOvertimeApproval = lazy(() => import('./components/Public/PublicOvertimeApproval'));
 const FablabVisitForm = lazy(() => import('./components/FablabVisit/FablabVisitForm'));
 const PublicFablabVisitApproval = lazy(() => import('./components/Public/PublicFablabVisitApproval'));
@@ -72,6 +73,7 @@ const boardIsDark = (path) => {
   try {
     if (/^\/(admin\/dashboard|manager\/)/.test(path)) return (localStorage.getItem('adminTheme') || 'dark') === 'dark';
     if (/^\/(employee\/dashboard|projects)/.test(path)) return (localStorage.getItem('employeeTheme') || 'dark') === 'dark';
+    if (/^\/public\/overview\//.test(path)) return (localStorage.getItem('overviewTheme') || 'dark') === 'dark';
   } catch { /* storage blocked */ }
   return false;
 };
@@ -156,6 +158,7 @@ const AppContent = () => {
           {/* Public no-login volunteer report pages (token-gated) */}
           <Route path="/public/volunteer/:token" element={<PublicVolunteerReport />} />
           <Route path="/public/report/:token" element={<PublicAttendanceReport />} />
+          <Route path="/public/overview/:token" element={<ManagerOverview />} />
           <Route path="/public/overtime/:token" element={<PublicOvertimeApproval />} />
           <Route path="/fablab-visit" element={<FablabVisitForm />} />
           <Route path="/workspace" element={<WorkspaceRegistration />} />

@@ -16,6 +16,7 @@ import './AdminTabsTheme.css';
 import '../Manager/Manager.css';
 import QRScanner from '../QRScanner/QRScanner';
 import { buildIdCard, printIdCards } from '../shared/idCard';
+import MasterShareBar from '../shared/MasterShareBar';
 import VolunteerManagement from '../Volunteer/VolunteerManagement';
 import WorkerManagement from '../Worker/WorkerManagement';
 import SummerFablab from '../Summer/SummerFablab';
@@ -4317,6 +4318,22 @@ const AdminDashboard = () => {
                     </div>
                   </div>
                 </div>
+
+                {/* Secret link to the read-only overview page for the manager */}
+                {['admin', 'manager'].includes(adminData?.role) && (
+                  <MasterShareBar
+                    isRTL={isRTL}
+                    tokenUrl="/admin/overview-share"
+                    rotateUrl="/admin/overview-share/rotate"
+                    tokenField="token"
+                    pagePath="/public/overview/"
+                    title={isRTL ? 'رابط النظرة الشاملة للمدير' : 'Manager overview link'}
+                    hint={isRTL
+                      ? 'صفحة للعرض فقط تجمع الحضور الآن، التسجيلات، جداول الموظفين، مساحات العمل، الورش والتقويم. شاركها مع المدير — و«رابط جديد» يُبطل الرابط القديم.'
+                      : 'A view-only page with who is in now, registrations, employee schedules, workspaces, workshops and the calendar. Share it with the manager — "Rotate" cancels the old link.'}
+                    copiedMessage={isRTL ? 'تم نسخ رابط النظرة الشاملة' : 'Overview link copied'}
+                  />
+                )}
 
                 {/* Quick Actions */}
                 <div className="dashboard-section">
