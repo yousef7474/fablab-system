@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { toast } from 'react-toastify';
 import api from '../../config/api';
 import UnifiedAttendancePage from '../shared/UnifiedAttendancePage';
+import { buildIdCard, printIdCards } from '../shared/idCard';
 
 const EMPTY_STAFF = {
   name: '', nationalId: '', phone: '', email: '',
@@ -258,170 +259,31 @@ const FablabStaffManagement = () => {
     else setSelected(new Set(staff.map(s => s.staffId)));
   };
 
-  // ─── ID card print (72×102mm, 4 per A4, purple) ─────────────────
-  const buildStaffCardStyles = () => `
-    @page { size: A4 portrait; margin: 10mm 8mm; }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #f1f5f9; }
-    body { padding: 6mm 0; }
-    .print-note {
-      font-size: 12px; color: #475569; background: white;
-      border: 1px dashed #cbd5e1; border-radius: 8px;
-      padding: 8px 14px; margin: 0 auto 8mm; text-align: center; max-width: 120mm;
-    }
-    .page {
-      display: grid; grid-template-columns: 72mm 72mm;
-      grid-auto-rows: 102mm; column-gap: 6mm; row-gap: 6mm;
-      justify-content: center; align-content: start; width: 100%;
-    }
-    .page + .page { page-break-before: always; }
+  // ─── ID card print: shared FABLAB card design, 4 per A4 ─────────
+  // QR image from the server (FL:STAFF:<nationalId>).
+  const buildStaffCardHTML = (row, qrDataUrl) => buildIdCard({
+    type: 'staff',
+    roleAr: row.position || undefined,
+    roleEn: 'Staff',
+    name: row.name,
+    photo: row.profilePhoto || row.nationalIdPhoto,
+    qrSrc: qrDataUrl,
+    rows: [
+      { label: isRTL ? 'رقم الهوية' : 'National ID', value: row.nationalId, ltr: true },
+      { label: isRTL ? 'الجوال' : 'Phone', value: row.phone, ltr: true },
+    ],
+    isRTL,
+  });
 
-    .id-card {
-      width: 72mm; height: 102mm;
-      background: linear-gradient(180deg, #ffffff 0%, #f5f3ff 100%);
-      border: 0.45mm dashed #475569;
-      overflow: hidden; position: relative;
-      display: flex; flex-direction: column;
-      color: #1a1a2e; box-sizing: border-box;
-    }
-    .card-header {
-      background: linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%);
-      padding: 2.5mm 3.5mm; text-align: center;
-    }
-    .card-title { color: white; font-size: 9pt; font-weight: 700; line-height: 1.15; }
-    .card-subtitle { color: rgba(255,255,255,0.88); font-size: 6.5pt; margin-top: 0.6mm; }
-
-    .card-body {
-      flex: 1; padding: 2.5mm 3mm 0;
-      display: flex; flex-direction: column; align-items: center; gap: 1.4mm;
-    }
-    .user-photo {
-      width: 22mm; height: 26mm;
-      background: linear-gradient(135deg, #ddd6fe, #c4b5fd);
-      border-radius: 2mm; display: flex; align-items: center; justify-content: center;
-      color: #5b21b6; font-weight: bold;
-      border: 0.6mm solid #7c3aed;
-      overflow: hidden; flex-shrink: 0;
-    }
-    .user-photo img { width: 100%; height: 100%; object-fit: cover; }
-    .user-photo .initials { font-size: 18pt; font-weight: bold; color: #5b21b6; }
-
-    .user-name {
-      font-size: 10.5pt; font-weight: 800; color: #1a1a2e;
-      text-align: center; line-height: 1.15; max-height: 10mm; overflow: hidden;
-      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-    }
-    .user-type-badge {
-      display: inline-block;
-      background: linear-gradient(135deg, #7c3aed, #5b21b6);
-      color: white; font-size: 7.5pt; padding: 0.6mm 3.5mm;
-      border-radius: 999px; font-weight: 700;
-    }
-
-    .info-section { width: 100%; display: flex; flex-direction: column; gap: 0.6mm; margin-top: 1mm; }
-    .info-row {
-      display: flex; justify-content: space-between; align-items: center;
-      font-size: 7.2pt; padding: 0.6mm 0; border-bottom: 0.2mm dotted #d4d4d8;
-    }
-    .info-row:last-child { border-bottom: none; }
-    .info-label { font-weight: 700; color: #555; }
-    .info-value {
-      color: #1a1a2e; font-weight: 600; text-align: ${isRTL ? 'left' : 'right'};
-      max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-
-    .card-qr { display: flex; align-items: center; justify-content: center; margin-top: 1mm; }
-    .card-qr img { width: 26mm; height: 26mm; background: white; padding: 0.8mm; border-radius: 1mm; box-shadow: 0 0 0 0.3mm #7c3aed inset; }
-
-    .card-footer {
-      background: #ffffff; padding: 1.5mm 3mm;
-      display: flex; align-items: center; justify-content: space-between;
-      border-top: 0.3mm solid #e0e0e0;
-    }
-    .card-footer .logo { height: 7mm; width: auto; flex-shrink: 0; }
-    .card-footer .qr-label { font-size: 6pt; color: #7c3aed; font-weight: 700; }
-
-    .decorative-stripe {
-      position: absolute; top: 40%; ${isRTL ? 'right' : 'left'}: 0;
-      width: 1mm; height: 25%;
-      background: linear-gradient(to bottom, transparent, #7c3aed, transparent);
-    }
-
-    @media print {
-      html, body { background: white; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-      body { padding: 0; }
-      .print-note { display: none; }
-      .id-card { box-shadow: none; break-inside: avoid; }
-    }
-  `;
-
-  const buildStaffCardHTML = (row, qrDataUrl) => {
-    const na = isRTL ? 'غير محدد' : 'N/A';
-    const nm = row.name || (isRTL ? 'غير متوفر' : 'N/A');
-    const qrImg = qrDataUrl ? `<img src="${qrDataUrl}" alt="QR" />` : '';
-    return `
-      <div class="id-card">
-        <div class="card-header">
-          <div class="card-title">${isRTL ? 'بطاقة موظف فاب لاب الأحساء' : 'FABLAB Al-Ahsa Staff Card'}</div>
-          <div class="card-subtitle">${isRTL ? 'مؤسسة عبدالمنعم الراشد الإنسانية' : 'Abdulmonem Al-Rashed Foundation'}</div>
-        </div>
-        <div class="card-body">
-          <div class="user-photo">
-            ${(row.profilePhoto || row.nationalIdPhoto)
-              ? `<img src="${row.profilePhoto || row.nationalIdPhoto}" alt="${nm}" />`
-              : `<span class="initials">${nm.charAt(0).toUpperCase()}</span>`}
-          </div>
-          <div class="user-name">${nm}</div>
-          <div class="user-type-badge">${row.position || (isRTL ? 'موظف' : 'Staff')}</div>
-          <div class="info-section">
-            <div class="info-row">
-              <span class="info-label">${isRTL ? 'رقم الهوية' : 'National ID'}</span>
-              <span class="info-value">${row.nationalId || na}</span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">${isRTL ? 'الهاتف' : 'Phone'}</span>
-              <span class="info-value">${row.phone || na}</span>
-            </div>
-          </div>
-          <div class="card-qr">${qrImg}</div>
-        </div>
-        <div class="decorative-stripe"></div>
-        <div class="card-footer">
-          <img src="/found.png" alt="Foundation" class="logo">
-          <span class="qr-label">${isRTL ? 'رمز الحضور' : 'Attendance QR'}</span>
-          <img src="/fablab.png" alt="FABLAB" class="logo">
-        </div>
-      </div>
-    `;
-  };
-
-  const openStaffPrintWindow = (cardsHtml) => {
-    const w = window.open('', '_blank');
-    if (!w) { toast.error(isRTL ? 'يرجى السماح بالنوافذ المنبثقة' : 'Please allow popups'); return; }
-    w.document.write(`<!DOCTYPE html>
-      <html dir="${isRTL ? 'rtl' : 'ltr'}" lang="${isRTL ? 'ar' : 'en'}">
-      <head><meta charset="UTF-8"><title>${isRTL ? 'بطاقات الموظفين' : 'Staff ID Cards'}</title>
-      <style>${buildStaffCardStyles()}</style></head>
-      <body>
-        <div class="print-note">${isRTL ? 'حجم البطاقة 72×102 ملم — اقطع حسب الخط المتقطع' : 'Card size 72×102 mm — cut along the dashed line'}</div>
-        ${cardsHtml}
-      </body></html>`);
-    w.document.close();
-    w.focus();
-    setTimeout(() => { w.print(); }, 400);
-  };
-
-  const chunkCards = (cards, size = 4) => {
-    const pages = [];
-    for (let i = 0; i < cards.length; i += size) pages.push(cards.slice(i, i + size));
-    return pages;
+  const openStaffPrintWindow = (cards) => {
+    const w = printIdCards(cards, { isRTL, title: isRTL ? 'بطاقات الموظفين' : 'Staff ID Cards' });
+    if (!w) toast.error(isRTL ? 'يرجى السماح بالنوافذ المنبثقة' : 'Please allow popups');
   };
 
   const handlePrintOne = async (row) => {
     try {
       const { data } = await api.get(`/fablab-staff/${row.staffId}/card`);
-      const html = `<div class="page">${buildStaffCardHTML(data.staff, data.qrDataUrl)}</div>`;
-      openStaffPrintWindow(html);
+      openStaffPrintWindow([buildStaffCardHTML(data.staff, data.qrDataUrl)]);
     } catch (err) {
       console.error(err);
       toast.error(isRTL ? 'فشل الطباعة' : 'Print failed');
@@ -438,10 +300,7 @@ const FablabStaffManagement = () => {
       toast.info(isRTL ? 'جارٍ توليد البطاقات...' : 'Generating cards...');
       const { data } = await api.post('/fablab-staff/cards', { staffIds: ids });
       const cardHtmls = (data.cards || []).map(c => buildStaffCardHTML(c.staff, c.qrDataUrl));
-      const pages = chunkCards(cardHtmls, 4)
-        .map(p => `<div class="page">${p.join('')}</div>`)
-        .join('');
-      openStaffPrintWindow(pages);
+      openStaffPrintWindow(cardHtmls);
     } catch (err) {
       console.error(err);
       toast.error(isRTL ? 'فشل الطباعة' : 'Print failed');

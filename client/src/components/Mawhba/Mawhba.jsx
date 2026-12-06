@@ -4,6 +4,7 @@ import { toast } from 'react-toastify';
 import api from '../../config/api';
 import QRScanner from '../QRScanner/QRScanner';
 import UnifiedAttendancePage from '../shared/UnifiedAttendancePage';
+import { buildIdCard, printIdCards } from '../shared/idCard';
 import './Mawhba.css';
 
 const EMPTY_STUDENT = {
@@ -368,257 +369,36 @@ const Mawhba = () => {
     [students, selected]
   );
 
-  const darkenHex = (hex, amount = 0.55) => {
-    const m = /^#?([0-9a-fA-F]{6})$/.exec(hex || '');
-    if (!m) return '#0f172a';
-    const n = parseInt(m[1], 16);
-    const r = Math.max(0, Math.round(((n >> 16) & 0xff) * (1 - amount)));
-    const g = Math.max(0, Math.round(((n >> 8) & 0xff) * (1 - amount)));
-    const b = Math.max(0, Math.round((n & 0xff) * (1 - amount)));
-    return '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
-  };
+  // ID card: shared FABLAB card design (components/shared/idCard.js),
+  // Mawhiba color. QR image from the server (FL:MAWHBA:<nationalId>).
+  const renderCardHtml = (student, qrDataUrl) => buildIdCard({
+    type: 'mawhiba',
+    name: student.nameAr || student.nameEn || '',
+    photo: student.profilePhoto || student.photo,
+    qrSrc: qrDataUrl,
+    rows: [
+      { label: 'البرنامج', value: student.courseName, wrap: true },
+      { label: 'رقم الهوية', value: student.nationalId, ltr: true },
+      { label: 'جوال ولي الأمر', value: student.guardianPhone || student.studentPhone, ltr: true },
+      { label: 'الصف', value: student.schoolGrade },
+    ],
+    isRTL: true,
+  });
 
-  const renderCardHtml = (student, qrDataUrl, color) => {
-    const name = student.nameAr || student.nameEn || '';
-    const nid = student.nationalId || '';
-    const guardian = student.guardianPhone || student.studentPhone || '';
-    const course = student.courseName || '';
-    const grade = student.schoolGrade || '';
-    const c = color || colorMap[student.courseName] || '#8b5cf6';
-    const cDark = darkenHex(c, 0.55);
-    const logoSrc = `${window.location.origin}/fablab.png`;
-    return `
-      <div class="mawhba-card" dir="rtl" style="--course-color:${c}; --course-color-dark:${cDark};">
-        <div class="mawhba-card-top">
-          <div class="mawhba-card-brand">
-            <img src="${logoSrc}" alt="FabLab" class="mawhba-card-logo" />
-            <div>
-              <div class="mawhba-card-fablab">فاب لاب الأحساء</div>
-              <div class="mawhba-card-fablab-en">FABLAB</div>
-            </div>
-          </div>
-          <div class="mawhba-card-program">
-            <div class="mawhba-card-program-ar">برنامج موهبة</div>
-            <div class="mawhba-card-program-en">MAWHBA</div>
-          </div>
-        </div>
-        <div class="mawhba-card-body">
-          <div class="mawhba-card-name">${name}</div>
-          <div class="mawhba-card-field">
-            <span class="mawhba-card-field-label">الهوية</span>
-            <span class="mawhba-card-field-value mono">${nid}</span>
-          </div>
-          <div class="mawhba-card-field">
-            <span class="mawhba-card-field-label">ولي الأمر</span>
-            <span class="mawhba-card-field-value mono">${guardian || '—'}</span>
-          </div>
-          ${grade ? `<div class="mawhba-card-field">
-            <span class="mawhba-card-field-label">الصف</span>
-            <span class="mawhba-card-field-value">${grade}</span>
-          </div>` : ''}
-        </div>
-        <div class="mawhba-card-course">
-          <div class="mawhba-card-course-name">${course || '—'}</div>
-        </div>
-        <div class="mawhba-card-bottom">
-          <img src="${qrDataUrl}" alt="QR" class="mawhba-card-qr" />
-          <div class="mawhba-card-qr-label">رمز الحضور</div>
-        </div>
-      </div>`;
-  };
-
-  // Print layout: A4 portrait, 2×2 grid of 72×102mm cards (= 4 per page),
-  // with a dashed cut guide around each card.
-  const CARD_PRINT_CSS = `
-    @page { size: A4 portrait; margin: 14mm 12mm; }
-    html, body { margin: 0; padding: 0; background: #f1f5f9; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
-    body { padding: 18mm 0; }
-
-    .mawhba-print-page {
-      width: 186mm;
-      margin: 0 auto;
-      display: grid;
-      grid-template-columns: 72mm 72mm;
-      grid-template-rows: 102mm 102mm;
-      column-gap: 18mm;
-      row-gap: 14mm;
-      justify-content: center;
-      page-break-after: always;
-    }
-    .mawhba-print-page:last-child { page-break-after: auto; }
-
-    .mawhba-card {
-      width: 72mm;
-      height: 102mm;
-      background: white;
-      box-sizing: border-box;
-      overflow: hidden;
-      color: #0f172a;
-      position: relative;
-      border: 0.45mm dashed #475569; /* cut guide */
-    }
-    .mawhba-card::after {
-      content: '';
-      position: absolute;
-      left: 0; right: 0; bottom: 0;
-      height: 1.5mm;
-      background: var(--course-color, #8b5cf6);
-    }
-
-    .mawhba-card-top {
-      background: var(--course-color, #8b5cf6);
-      background-image: linear-gradient(135deg, var(--course-color, #8b5cf6) 0%, var(--course-color-dark, #0f172a) 100%);
-      padding: 2.5mm 3.5mm;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      color: white;
-      height: 13mm;
-      box-sizing: border-box;
-    }
-    .mawhba-card-brand { display: flex; align-items: center; gap: 2mm; }
-    .mawhba-card-logo {
-      width: 8mm; height: 8mm;
-      background: white;
-      border-radius: 1.5mm;
-      padding: 0.6mm;
-      object-fit: contain;
-      box-sizing: border-box;
-    }
-    .mawhba-card-fablab { font-size: 7pt; font-weight: 800; line-height: 1.1; color: white; }
-    .mawhba-card-fablab-en { font-size: 5pt; letter-spacing: 0.8px; color: rgba(255,255,255,0.78); margin-top: 0.3mm; }
-    .mawhba-card-program { text-align: end; }
-    .mawhba-card-program-ar { font-size: 10pt; font-weight: 800; color: white; line-height: 1; }
-    .mawhba-card-program-en { font-size: 4.5pt; letter-spacing: 1.5px; color: rgba(255,255,255,0.75); margin-top: 0.6mm; }
-
-    .mawhba-card-body {
-      padding: 3mm 4mm 0;
-    }
-    .mawhba-card-name {
-      font-size: 11pt;
-      font-weight: 800;
-      text-align: center;
-      padding-bottom: 2mm;
-      border-bottom: 0.4mm solid var(--course-color, #8b5cf6);
-      margin-bottom: 3mm;
-      line-height: 1.2;
-      color: #0f172a;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-    }
-    .mawhba-card-field {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      margin-bottom: 1.8mm;
-      gap: 2mm;
-    }
-    .mawhba-card-field-label {
-      font-size: 6pt;
-      color: var(--course-color, #8b5cf6);
-      font-weight: 800;
-      letter-spacing: 0.4px;
-      white-space: nowrap;
-    }
-    .mawhba-card-field-value {
-      font-size: 8.5pt;
-      font-weight: 700;
-      color: #0f172a;
-      text-align: end;
-      word-break: break-word;
-    }
-    .mawhba-card-field-value.mono {
-      font-family: 'Consolas', 'Courier New', monospace;
-      letter-spacing: 0.3px;
-    }
-
-    .mawhba-card-course {
-      background: var(--course-color, #8b5cf6);
-      color: white;
-      text-align: center;
-      padding: 1.8mm 2mm;
-      margin: 3mm 4mm 3mm;
-      border-radius: 1.5mm;
-    }
-    .mawhba-card-course-name { font-size: 9pt; font-weight: 800; color: white; line-height: 1.15; }
-
-    .mawhba-card-bottom {
-      text-align: center;
-      padding: 0 2mm 3mm;
-    }
-    .mawhba-card-qr {
-      width: 40mm;
-      height: 40mm;
-      display: block;
-      margin: 0 auto;
-      background: white;
-      padding: 1mm;
-      border: 0.3mm solid #cbd5e1;
-      border-radius: 1.5mm;
-      box-sizing: border-box;
-    }
-    .mawhba-card-qr-label {
-      margin-top: 1.8mm;
-      font-size: 7pt;
-      letter-spacing: 1.5px;
-      color: var(--course-color-dark, #0f172a);
-      font-weight: 800;
-    }
-
-    /* Page preview (non-print) */
-    .mawhba-print-page-screen-note {
-      max-width: 186mm;
-      margin: 0 auto 8mm;
-      padding: 8px 14px;
-      background: white;
-      border-radius: 8px;
-      font-size: 12px;
-      color: #475569;
-      text-align: center;
-      border: 1px dashed #cbd5e1;
-    }
-
-    @media print {
-      body { background: white; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-      .mawhba-print-page { margin: 0 auto; }
-      .mawhba-print-page-screen-note { display: none; }
-      .mawhba-card { box-shadow: none; break-inside: avoid; }
-    }
-  `;
-
-  // cardsHtmlArray: string[] — each item is one card's HTML.
-  // We chunk into pages of 4 (2×2 grid, A4 portrait, 72×102mm each).
-  const openPrintWindow = (cardsHtmlArray) => {
-    const cards = Array.isArray(cardsHtmlArray) ? cardsHtmlArray : [cardsHtmlArray];
-    if (cards.length === 0) {
+  const openPrintWindow = (cards) => {
+    if (!cards.length) {
       toast.error(isRTL ? 'لا توجد بطاقات للطباعة' : 'No cards to print');
       return;
     }
-    const win = window.open('', '_blank', 'width=900,height=1100');
-    if (!win) {
-      toast.error(isRTL ? 'تم منع النوافذ المنبثقة' : 'Pop-up blocked — allow pop-ups for this site');
-      return;
-    }
-    const pages = [];
-    for (let i = 0; i < cards.length; i += 4) {
-      pages.push(`<div class="mawhba-print-page">${cards.slice(i, i + 4).join('')}</div>`);
-    }
-    const note = isRTL
-      ? `${cards.length} بطاقة · ${pages.length} صفحة · حجم البطاقة: 72×102 ملم · اقطع حسب الخط المتقطع`
-      : `${cards.length} card(s) · ${pages.length} page(s) · Card size: 72×102 mm · Cut along the dashed line`;
-    win.document.open();
-    win.document.write(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${isRTL ? 'بطاقات موهبة' : 'Mawhba Cards'}</title><style>${CARD_PRINT_CSS}</style></head><body><div class="mawhba-print-page-screen-note">${note}</div>${pages.join('')}<script>window.onload=function(){setTimeout(function(){window.print()},500)}</script></body></html>`);
-    win.document.close();
+    const win = printIdCards(cards, { isRTL: true, title: isRTL ? 'بطاقات موهبة' : 'Mawhba Cards' });
+    if (!win) toast.error(isRTL ? 'تم منع النوافذ المنبثقة' : 'Pop-up blocked — allow pop-ups for this site');
   };
 
   const printOne = async (s) => {
     setPrinting(true);
     try {
       const { data } = await api.get(`/mawhba/students/${s.studentId}/card`);
-      openPrintWindow([renderCardHtml(data.student, data.qrDataUrl, data.color)]);
+      openPrintWindow([renderCardHtml(data.student, data.qrDataUrl)]);
     } catch (err) {
       console.error(err);
       toast.error(isRTL ? 'تعذر تحضير البطاقة' : 'Failed to prepare card');
@@ -632,7 +412,7 @@ const Mawhba = () => {
     setPrinting(true);
     try {
       const { data } = await api.post('/mawhba/cards', { studentIds: [...selected] });
-      const cards = (data || []).map(d => renderCardHtml(d.student, d.qrDataUrl, d.color));
+      const cards = (data || []).map(d => renderCardHtml(d.student, d.qrDataUrl));
       if (!cards.length) { toast.error(isRTL ? 'لا توجد بطاقات' : 'No cards'); return; }
       openPrintWindow(cards);
     } catch (err) {

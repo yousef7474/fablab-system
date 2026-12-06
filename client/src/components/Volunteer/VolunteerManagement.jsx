@@ -14,6 +14,7 @@ import VolunteerContractModal from '../shared/VolunteerContractModal';
 // "سجل الحضور" modal, not inline per-opportunity. If you need the
 // legacy component back, `import AttendanceLog from '../shared/AttendanceLog';`.
 import VolunteerShareControls from '../shared/VolunteerShareControls';
+import { buildIdCard, printIdCards } from '../shared/idCard';
 import MasterShareBar from '../shared/MasterShareBar';
 import VolunteerOpportunityRequestModal from './VolunteerOpportunityRequestModal';
 
@@ -1405,192 +1406,29 @@ const VolunteerManagement = () => {
 
   // Builds the styles + a single card body. Used by both the single
   // print and the 4-per-A4 bulk print.
-  const buildVolunteerCardStyles = () => `
-    @page { size: A4 portrait; margin: 10mm 8mm; }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #f1f5f9; }
-    body { padding: 6mm 0; }
-
-    .print-note {
-      font-size: 12px; color: #475569; background: white;
-      border: 1px dashed #cbd5e1; border-radius: 8px;
-      padding: 8px 14px; margin: 0 auto 8mm; text-align: center; max-width: 120mm;
-    }
-
-    /* 4-up A4 page: 2 columns × 2 rows */
-    .page {
-      display: grid;
-      grid-template-columns: 72mm 72mm;
-      grid-auto-rows: 102mm;
-      column-gap: 6mm;
-      row-gap: 6mm;
-      justify-content: center;
-      align-content: start;
-      width: 100%;
-    }
-    .page + .page { page-break-before: always; }
-
-    .id-card {
-      width: 72mm; height: 102mm;
-      background: linear-gradient(180deg, #ffffff 0%, #fff7ed 100%);
-      border: 0.45mm dashed #475569;
-      overflow: hidden; position: relative;
-      display: flex; flex-direction: column;
-      color: #1a1a2e; box-sizing: border-box;
-    }
-    .card-header {
-      background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
-      padding: 2.5mm 3.5mm; text-align: center;
-    }
-    .card-title { color: white; font-size: 9pt; font-weight: 700; line-height: 1.15; }
-    .card-subtitle { color: rgba(255,255,255,0.88); font-size: 6.5pt; margin-top: 0.6mm; }
-
-    .card-body {
-      flex: 1; padding: 2.5mm 3mm 0;
-      display: flex; flex-direction: column; align-items: center; gap: 1.4mm;
-    }
-    .user-photo {
-      width: 22mm; height: 26mm;
-      background: linear-gradient(135deg, #fed7aa, #fdba74);
-      border-radius: 2mm; display: flex; align-items: center; justify-content: center;
-      color: #ea580c; font-weight: bold;
-      border: 0.6mm solid #f97316;
-      overflow: hidden; flex-shrink: 0;
-    }
-    .user-photo img { width: 100%; height: 100%; object-fit: cover; }
-    .user-photo .initials { font-size: 18pt; font-weight: bold; color: #ea580c; }
-
-    .user-name {
-      font-size: 10.5pt; font-weight: 800; color: #1a1a2e;
-      text-align: center; line-height: 1.15; max-height: 10mm; overflow: hidden;
-      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-    }
-    .user-type-badge {
-      display: inline-block;
-      background: linear-gradient(135deg, #f97316, #ea580c);
-      color: white; font-size: 7.5pt; padding: 0.6mm 3.5mm;
-      border-radius: 999px; font-weight: 700;
-    }
-
-    .info-section { width: 100%; display: flex; flex-direction: column; gap: 0.6mm; margin-top: 1mm; }
-    .info-row {
-      display: flex; justify-content: space-between; align-items: center;
-      font-size: 7.2pt; padding: 0.6mm 0; border-bottom: 0.2mm dotted #d4d4d8;
-    }
-    .info-row:last-child { border-bottom: none; }
-    .info-label { font-weight: 700; color: #555; }
-    .info-value {
-      color: #1a1a2e; font-weight: 600; text-align: ${isRTL ? 'left' : 'right'};
-      max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-
-    .card-qr {
-      display: flex; align-items: center; justify-content: center;
-      margin-top: 1mm;
-    }
-    .card-qr img { width: 26mm; height: 26mm; background: white; padding: 0.8mm; border-radius: 1mm; box-shadow: 0 0 0 0.3mm #f97316 inset; }
-
-    .card-footer {
-      background: #ffffff; padding: 1.5mm 3mm;
-      display: flex; align-items: center; justify-content: space-between;
-      border-top: 0.3mm solid #e0e0e0;
-    }
-    .card-footer .logo { height: 7mm; width: auto; flex-shrink: 0; }
-    .card-footer .qr-label { font-size: 6pt; color: #ea580c; font-weight: 700; }
-
-    .decorative-stripe {
-      position: absolute; top: 40%; ${isRTL ? 'right' : 'left'}: 0;
-      width: 1mm; height: 25%;
-      background: linear-gradient(to bottom, transparent, #f97316, transparent);
-    }
-
-    @media print {
-      html, body { background: white; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-      body { padding: 0; }
-      .print-note { display: none; }
-      .id-card { box-shadow: none; break-inside: avoid; }
-    }
-  `;
-
-  const buildVolunteerCardHTML = (volunteer, qrDataUrl) => {
-    const na = isRTL ? 'غير محدد' : 'N/A';
-    const volunteerName = volunteer.name || (isRTL ? 'غير متوفر' : 'N/A');
-    const qrImg = qrDataUrl ? `<img src="${qrDataUrl}" alt="QR" />` : '';
+  // Volunteer ID card: shared FABLAB card design (components/shared/idCard.js).
+  // The QR image comes from the server (FL:VOL:<nationalId>).
+  const buildVolunteerCardHTML = (volunteer, qrDataUrl) => buildIdCard({
+    type: 'volunteer',
+    name: volunteer.name,
     // Prefer the dedicated profile photo; fall back to nationalIdPhoto
     // for volunteers who existed before the profilePhoto field shipped.
-    const photoSrc = volunteer.profilePhoto || volunteer.nationalIdPhoto;
-    return `
-      <div class="id-card">
-        <div class="card-header">
-          <div class="card-title">${isRTL ? 'بطاقة متطوع فاب لاب الأحساء' : 'FABLAB Al-Ahsa Volunteer Card'}</div>
-          <div class="card-subtitle">${isRTL ? 'مؤسسة عبدالمنعم الراشد الإنسانية' : 'Abdulmonem Al-Rashed Foundation'}</div>
-        </div>
-        <div class="card-body">
-          <div class="user-photo">
-            ${photoSrc
-              ? `<img src="${photoSrc}" alt="${volunteerName}" />`
-              : `<span class="initials">${volunteerName.charAt(0).toUpperCase()}</span>`
-            }
-          </div>
-          <div class="user-name">${volunteerName}</div>
-          <div class="user-type-badge">${isRTL ? 'متطوع' : 'Volunteer'}</div>
-          <div class="info-section">
-            <div class="info-row">
-              <span class="info-label">${isRTL ? 'رقم الهوية' : 'National ID'}</span>
-              <span class="info-value">${volunteer.nationalId || na}</span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">${isRTL ? 'الهاتف' : 'Phone'}</span>
-              <span class="info-value">${volunteer.phone || na}</span>
-            </div>
-          </div>
-          <div class="card-qr">${qrImg}</div>
-        </div>
-        <div class="decorative-stripe"></div>
-        <div class="card-footer">
-          <img src="/found.png" alt="Foundation" class="logo">
-          <span class="qr-label">${isRTL ? 'رمز الحضور' : 'Attendance QR'}</span>
-          <img src="/fablab.png" alt="FABLAB" class="logo">
-        </div>
-      </div>
-    `;
-  };
+    photo: volunteer.profilePhoto || volunteer.nationalIdPhoto,
+    qrSrc: qrDataUrl,
+    rows: [
+      { label: isRTL ? 'رقم الهوية' : 'National ID', value: volunteer.nationalId, ltr: true },
+      { label: isRTL ? 'الجوال' : 'Phone', value: volunteer.phone, ltr: true },
+    ],
+    isRTL,
+  });
 
-  const openVolunteerPrintWindow = (cardsHtml) => {
-    const printWindow = window.open('', '_blank');
-    const html = `
-      <!DOCTYPE html>
-      <html dir="${isRTL ? 'rtl' : 'ltr'}" lang="${isRTL ? 'ar' : 'en'}">
-      <head>
-        <meta charset="UTF-8">
-        <title>${isRTL ? 'بطاقات المتطوعين' : 'Volunteer ID Cards'}</title>
-        <style>${buildVolunteerCardStyles()}</style>
-      </head>
-      <body>
-        <div class="print-note">
-          ${isRTL ? 'حجم البطاقة 72×102 ملم — اقطع حسب الخط المتقطع' : 'Card size 72×102 mm — cut along the dashed line'}
-        </div>
-        ${cardsHtml}
-      </body>
-      </html>
-    `;
-    printWindow.document.write(html);
-    printWindow.document.close();
-    printWindow.focus();
-    setTimeout(() => { printWindow.print(); }, 400);
-  };
-
-  const chunkCards = (cards, size = 4) => {
-    const pages = [];
-    for (let i = 0; i < cards.length; i += size) pages.push(cards.slice(i, i + size));
-    return pages;
-  };
+  const openVolunteerPrintWindow = (cards) =>
+    printIdCards(cards, { isRTL, title: isRTL ? 'بطاقات المتطوعين' : 'Volunteer ID Cards' });
 
   const handlePrintVolunteerIDCard = async (volunteer) => {
     try {
       const { data } = await api.get(`/volunteers/${volunteer.volunteerId}/card`);
-      const cardHtml = `<div class="page">${buildVolunteerCardHTML(data.volunteer, data.qrDataUrl)}</div>`;
-      openVolunteerPrintWindow(cardHtml);
+      openVolunteerPrintWindow([buildVolunteerCardHTML(data.volunteer, data.qrDataUrl)]);
     } catch (err) {
       console.error('Error printing volunteer card:', err);
       toast.error(isRTL ? 'فشل توليد رمز الاستجابة السريعة' : 'Failed to generate QR');
@@ -1608,10 +1446,7 @@ const VolunteerManagement = () => {
         volunteerIds: volunteers.map(v => v.volunteerId)
       });
       const cardHtmls = (data.cards || []).map(c => buildVolunteerCardHTML(c.volunteer, c.qrDataUrl));
-      const pages = chunkCards(cardHtmls, 4)
-        .map(page => `<div class="page">${page.join('')}</div>`)
-        .join('');
-      openVolunteerPrintWindow(pages);
+      openVolunteerPrintWindow(cardHtmls);
     } catch (err) {
       console.error('Error printing bulk volunteer cards:', err);
       toast.error(isRTL ? 'فشل طباعة البطاقات' : 'Failed to print cards');
@@ -1652,12 +1487,8 @@ const VolunteerManagement = () => {
         toast.error(isRTL ? 'لا توجد بطاقات للطباعة' : 'No cards to print');
         return;
       }
-      // 4 cards per A4 portrait; any extras spill to next pages
-      // automatically via chunkCards + `.page + .page { page-break-before }`.
-      const pages = chunkCards(cardHtmls, 4)
-        .map(page => `<div class="page">${page.join('')}</div>`)
-        .join('');
-      openVolunteerPrintWindow(pages);
+      // 4 cards per A4 portrait; printIdCards pages the rest.
+      openVolunteerPrintWindow(cardHtmls);
     } catch (err) {
       console.error('Error printing selected volunteer cards:', err);
       toast.error(isRTL ? 'فشل طباعة البطاقات' : 'Failed to print cards');

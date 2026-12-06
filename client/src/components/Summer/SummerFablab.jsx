@@ -5,194 +5,33 @@ import api from '../../config/api';
 import UnifiedAttendancePage from '../shared/UnifiedAttendancePage';
 import VolunteerShareControls from '../shared/VolunteerShareControls';
 import MasterShareBar from '../shared/MasterShareBar';
+import { buildIdCard, printIdCards } from '../shared/idCard';
 import './SummerFablab.css';
 
-// ID-card constants + helpers shared between single + bulk print flows.
-// The card is designed to fit at 72×102 mm so 4 fit on one A4 portrait
-// page (2×2 grid) — same physical size Mawhba uses so the ID cards
-// look consistent across programs.
-const CARD_PRINT_CSS = `
-  @page { size: A4 portrait; margin: 14mm 12mm; }
-  html, body { margin: 0; padding: 0; background: #f1f5f9; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
-  body { padding: 18mm 0; }
-
-  .sf-print-page {
-    width: 186mm;
-    margin: 0 auto;
-    display: grid;
-    grid-template-columns: 72mm 72mm;
-    grid-template-rows: 102mm 102mm;
-    column-gap: 18mm;
-    row-gap: 14mm;
-    justify-content: center;
-    page-break-after: always;
-  }
-  .sf-print-page:last-child { page-break-after: auto; }
-
-  .sf-card {
-    width: 72mm; height: 102mm;
-    background: white;
-    box-sizing: border-box;
-    overflow: hidden;
-    color: #0f172a;
-    position: relative;
-    border: 0.45mm dashed #475569;
-  }
-  .sf-card::after {
-    content: '';
-    position: absolute; left: 0; right: 0; bottom: 0;
-    height: 1.5mm;
-    background: var(--sc, #f97316);
-  }
-  .sf-card-top {
-    background: linear-gradient(135deg, var(--sc, #f97316) 0%, var(--scd, #7c2d12) 100%);
-    padding: 2.5mm 3.5mm;
-    display: flex; justify-content: space-between; align-items: center;
-    color: white; height: 13mm;
-    box-sizing: border-box;
-  }
-  .sf-card-brand { display: flex; align-items: center; gap: 2mm; }
-  .sf-card-logo {
-    width: 8mm; height: 8mm;
-    background: white; border-radius: 1.5mm;
-    padding: 0.6mm; object-fit: contain;
-    box-sizing: border-box;
-  }
-  .sf-card-fablab { font-size: 7pt; font-weight: 800; line-height: 1.1; color: white; }
-  .sf-card-fablab-en { font-size: 5pt; letter-spacing: 0.8px; color: rgba(255,255,255,0.78); margin-top: 0.3mm; }
-  .sf-card-program-title { text-align: end; }
-  .sf-card-program-ar { font-size: 10pt; font-weight: 800; color: white; line-height: 1; }
-  .sf-card-program-en { font-size: 4.5pt; letter-spacing: 1.5px; color: rgba(255,255,255,0.75); margin-top: 0.6mm; }
-
-  .sf-card-body { padding: 3mm 4mm 0; }
-  .sf-card-name {
-    font-size: 11pt; font-weight: 800; text-align: center;
-    padding-bottom: 2mm;
-    border-bottom: 0.4mm solid var(--sc, #f97316);
-    margin-bottom: 3mm;
-    line-height: 1.2; color: #0f172a;
-    overflow: hidden; text-overflow: ellipsis;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-  }
-  .sf-card-field {
-    display: flex; justify-content: space-between; align-items: baseline;
-    margin-bottom: 1.8mm; gap: 2mm;
-  }
-  .sf-card-field-label {
-    font-size: 6pt; color: var(--sc, #f97316);
-    font-weight: 800; letter-spacing: 0.4px; white-space: nowrap;
-  }
-  .sf-card-field-value {
-    font-size: 8.5pt; font-weight: 700; color: #0f172a;
-    text-align: end; word-break: break-word;
-  }
-  .sf-card-field-value.mono {
-    font-family: 'Consolas', 'Courier New', monospace;
-    letter-spacing: 0.3px;
-  }
-  .sf-card-course {
-    background: var(--sc, #f97316); color: white;
-    text-align: center;
-    padding: 1.8mm 2mm;
-    margin: 3mm 4mm 3mm;
-    border-radius: 1.5mm;
-  }
-  .sf-card-course-name { font-size: 9pt; font-weight: 800; color: white; line-height: 1.15; }
-
-  .sf-card-bottom { text-align: center; padding: 0 2mm 3mm; }
-  .sf-card-qr {
-    width: 40mm; height: 40mm; display: block; margin: 0 auto;
-    background: white; padding: 1mm;
-    border: 0.3mm solid #cbd5e1;
-    border-radius: 1.5mm;
-    box-sizing: border-box;
-  }
-  .sf-card-qr-label {
-    margin-top: 1.8mm;
-    font-size: 7pt; letter-spacing: 1.5px;
-    color: var(--scd, #0f172a);
-    font-weight: 800;
-  }
-
-  .sf-print-note {
-    max-width: 186mm; margin: 0 auto 8mm;
-    padding: 8px 14px; background: white; border-radius: 8px;
-    font-size: 12px; color: #475569;
-    text-align: center; border: 1px dashed #cbd5e1;
-  }
-  @media print {
-    body { background: white; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .sf-print-page { margin: 0 auto; }
-    .sf-print-note { display: none; }
-    .sf-card { box-shadow: none; break-inside: avoid; }
-  }
-`;
-
-const renderSummerCardHtml = ({ student, qrDataUrl, color, colorDark, programName }) => {
-  const logoSrc = `${window.location.origin}/fablab.png`;
-  const safe = (s) => String(s ?? '').replace(/[&<>"']/g, c => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-  ));
-  return `
-    <div class="sf-card" dir="rtl" style="--sc:${color}; --scd:${colorDark};">
-      <div class="sf-card-top">
-        <div class="sf-card-brand">
-          <img src="${logoSrc}" alt="FabLab" class="sf-card-logo" />
-          <div>
-            <div class="sf-card-fablab">فاب لاب الأحساء</div>
-            <div class="sf-card-fablab-en">FABLAB</div>
-          </div>
-        </div>
-        <div class="sf-card-program-title">
-          <div class="sf-card-program-ar">صيف فاب لاب</div>
-          <div class="sf-card-program-en">SUMMER</div>
-        </div>
-      </div>
-      <div class="sf-card-body">
-        <div class="sf-card-name">${safe(student.name || '')}</div>
-        <div class="sf-card-field">
-          <span class="sf-card-field-label">الهوية</span>
-          <span class="sf-card-field-value mono">${safe(student.nationalId || '—')}</span>
-        </div>
-        ${student.age ? `<div class="sf-card-field">
-          <span class="sf-card-field-label">العمر</span>
-          <span class="sf-card-field-value">${safe(student.age)}</span>
-        </div>` : ''}
-        ${student.phone ? `<div class="sf-card-field">
-          <span class="sf-card-field-label">الجوال</span>
-          <span class="sf-card-field-value mono">${safe(student.phone)}</span>
-        </div>` : ''}
-      </div>
-      <div class="sf-card-course">
-        <div class="sf-card-course-name">${safe(programName || '—')}</div>
-      </div>
-      <div class="sf-card-bottom">
-        <img src="${qrDataUrl}" alt="QR" class="sf-card-qr" />
-        <div class="sf-card-qr-label">رمز الحضور</div>
-      </div>
-    </div>`;
-};
+// ID card: shared FABLAB card design (components/shared/idCard.js), 4 per
+// A4. Takes the server's card payload { student, qrDataUrl, programName }
+// (QR = FL:SUMMER:<nationalId>).
+const renderSummerCardHtml = ({ student, qrDataUrl, programName }) => buildIdCard({
+  type: 'summer',
+  name: student.name,
+  photo: student.profilePhoto || student.photo,
+  qrSrc: qrDataUrl,
+  rows: [
+    { label: 'البرنامج', value: programName, wrap: true },
+    { label: 'رقم الهوية', value: student.nationalId, ltr: true },
+    { label: 'الجوال', value: student.phone, ltr: true },
+    { label: 'العمر', value: student.age },
+  ],
+  isRTL: true,
+});
 
 const openCardsPrintWindow = (cards, isRTL) => {
   if (cards.length === 0) {
     toast.error(isRTL ? 'لا توجد بطاقات للطباعة' : 'No cards to print');
     return;
   }
-  const win = window.open('', '_blank', 'width=900,height=1100');
-  if (!win) {
-    toast.error(isRTL ? 'تم منع النوافذ المنبثقة' : 'Pop-up blocked — allow pop-ups');
-    return;
-  }
-  const pages = [];
-  for (let i = 0; i < cards.length; i += 4) {
-    pages.push(`<div class="sf-print-page">${cards.slice(i, i + 4).join('')}</div>`);
-  }
-  const note = isRTL
-    ? `${cards.length} بطاقة · ${pages.length} صفحة · حجم البطاقة: 72×102 ملم · اقطع حسب الخط المتقطع`
-    : `${cards.length} card(s) · ${pages.length} page(s) · Card size: 72×102 mm · Cut along the dashed line`;
-  win.document.open();
-  win.document.write(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${isRTL ? 'بطاقات صيف فاب لاب' : 'Summer FabLab Cards'}</title><style>${CARD_PRINT_CSS}</style></head><body><div class="sf-print-note">${note}</div>${pages.join('')}<script>window.onload=function(){setTimeout(function(){window.print()},500)}</script></body></html>`);
-  win.document.close();
+  const win = printIdCards(cards, { isRTL: true, title: isRTL ? 'بطاقات صيف فاب لاب' : 'Summer FabLab Cards' });
+  if (!win) toast.error(isRTL ? 'تم منع النوافذ المنبثقة' : 'Pop-up blocked — allow pop-ups');
 };
 
 const durationMin = (rec) => {

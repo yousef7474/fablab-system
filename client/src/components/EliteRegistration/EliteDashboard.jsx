@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-toastify';
 import { format } from 'date-fns';
 import api from '../../config/api';
+import { buildIdCard, printIdCards, ID_CARD_CSS } from '../shared/idCard';
 import './EliteDashboard.css';
 
 const EliteDashboard = () => {
@@ -1155,6 +1156,21 @@ const EliteDashboard = () => {
       return created.getMonth() === now.getMonth() && created.getFullYear() === now.getFullYear();
     }).length
   };
+
+  // Elite membership card (shared FABLAB card design). Elite members have
+  // no attendance QR, so the details fill the lower half of the card.
+  const buildEliteCard = (u) => buildIdCard({
+    type: 'elite',
+    name: `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.name,
+    photo: u.profilePicture,
+    memberId: u.uniqueId,
+    rows: [
+      { label: isRTL ? 'رقم الهوية' : 'National ID', value: u.nationalId, ltr: true },
+      { label: isRTL ? 'الجوال' : 'Phone', value: u.phoneNumber, ltr: true },
+      { label: isRTL ? 'تاريخ الانضمام' : 'Joined', value: u.createdAt ? formatDate(u.createdAt) : '', full: true },
+    ],
+    isRTL,
+  });
 
   const formatDate = (date) => {
     if (!date) return '-';
@@ -2631,237 +2647,14 @@ const EliteDashboard = () => {
                 </button>
               </div>
 
-              {/* Printable ID Card - Portrait */}
+              {/* Printable ID card: shared FABLAB card design (components/shared/idCard.js) */}
               <div className="id-card-wrapper">
-                <div className="elite-id-card" id="elite-id-card">
-                  <div className="id-card-front">
-                    {/* Green Header with Logos */}
-                    <div className="id-card-header">
-                      <img src="/fablab.png" alt="FABLAB" className="id-logo fablab-logo" />
-                      <div className="id-header-text">
-                        <span className="id-header-title">FABLAB Al-Ahsa</span>
-                        <span className="id-header-subtitle">{text.eliteMember}</span>
-                      </div>
-                      <img src="/found.png" alt="Foundation" className="id-logo found-logo" />
-                    </div>
-
-                    {/* Photo - Centered */}
-                    <div className="id-photo-section">
-                      {showIdCard.profilePicture ? (
-                        <img src={showIdCard.profilePicture} alt="" className="id-photo" />
-                      ) : (
-                        <div className="id-photo-placeholder">
-                          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                            <circle cx="12" cy="7" r="4"/>
-                          </svg>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Member Info - Centered */}
-                    <div className="id-info-section" dir="rtl">
-                      <div className="id-name">{showIdCard.firstName} {showIdCard.lastName}</div>
-                      <div className="id-member-number">{showIdCard.uniqueId}</div>
-                      <div className="id-details">
-                        <div className="id-detail-row">
-                          <span className="id-label">الهوية:</span>
-                          <span className="id-value">{showIdCard.nationalId}</span>
-                        </div>
-                        <div className="id-detail-row">
-                          <span className="id-label">الهاتف:</span>
-                          <span className="id-value">{showIdCard.phoneNumber}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Footer */}
-                    <div className="id-card-footer" dir="rtl">
-                      <div className="id-valid-date">
-                        <span>:تاريخ الانضمام</span>
-                        <span>{formatDate(showIdCard.createdAt)}</span>
-                      </div>
-                      <div className="id-star-badge">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                          <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
-                        </svg>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <style>{ID_CARD_CSS}</style>
+                <div dangerouslySetInnerHTML={{ __html: buildEliteCard(showIdCard) }} />
               </div>
 
               <div className="modal-footer">
-                <button className="btn-print" onClick={() => {
-                  const printContent = document.getElementById('elite-id-card');
-                  const printWindow = window.open('', '', 'width=400,height=600');
-                  printWindow.document.write(`
-                    <html>
-                      <head>
-                        <title>Elite Member ID Card</title>
-                        <style>
-                          @page { size: 53.98mm 85.6mm; margin: 0; }
-                          * { margin: 0; padding: 0; box-sizing: border-box; }
-                          body {
-                            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-                            display: flex;
-                            justify-content: center;
-                            align-items: center;
-                            min-height: 100vh;
-                            background: #f0f0f0;
-                          }
-                          .elite-id-card {
-                            width: 53.98mm;
-                            height: 85.6mm;
-                            background: white;
-                            border-radius: 10px;
-                            overflow: hidden;
-                            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
-                          }
-                          .id-card-front {
-                            height: 100%;
-                            display: flex;
-                            flex-direction: column;
-                          }
-                          .id-card-header {
-                            background: linear-gradient(135deg, #006c35 0%, #00a651 100%);
-                            padding: 8px 10px;
-                            display: flex;
-                            align-items: center;
-                            justify-content: space-between;
-                            gap: 4px;
-                          }
-                          .id-logo {
-                            width: 28px;
-                            height: 28px;
-                            object-fit: contain;
-                            background: white;
-                            border-radius: 5px;
-                            padding: 2px;
-                          }
-                          .id-header-text {
-                            flex: 1;
-                            text-align: center;
-                            color: white;
-                          }
-                          .id-header-title {
-                            display: block;
-                            font-size: 10px;
-                            font-weight: 700;
-                            letter-spacing: 0.3px;
-                          }
-                          .id-header-subtitle {
-                            display: block;
-                            font-size: 8px;
-                            opacity: 0.9;
-                            margin-top: 1px;
-                          }
-                          .id-photo-section {
-                            display: flex;
-                            justify-content: center;
-                            padding: 10px 10px 6px;
-                            background: linear-gradient(180deg, #f8fdf9 0%, #ffffff 100%);
-                          }
-                          .id-photo {
-                            width: 70px;
-                            height: 85px;
-                            object-fit: cover;
-                            border-radius: 6px;
-                            border: 2px solid #006c35;
-                          }
-                          .id-photo-placeholder {
-                            width: 70px;
-                            height: 85px;
-                            background: #e8f5e9;
-                            border: 2px solid #006c35;
-                            border-radius: 6px;
-                            display: flex;
-                            align-items: center;
-                            justify-content: center;
-                            color: #006c35;
-                          }
-                          .id-info-section {
-                            flex: 1;
-                            display: flex;
-                            flex-direction: column;
-                            align-items: center;
-                            text-align: center;
-                            padding: 6px 10px;
-                            direction: rtl;
-                          }
-                          .id-name {
-                            font-size: 12px;
-                            font-weight: 700;
-                            color: #1a1a1a;
-                            margin-bottom: 2px;
-                            white-space: nowrap;
-                            overflow: hidden;
-                            text-overflow: ellipsis;
-                            max-width: 100%;
-                          }
-                          .id-member-number {
-                            font-size: 10px;
-                            font-weight: 600;
-                            color: #006c35;
-                            margin-bottom: 6px;
-                            letter-spacing: 1px;
-                          }
-                          .id-details {
-                            font-size: 8px;
-                            color: #444;
-                            width: 100%;
-                          }
-                          .id-detail-row {
-                            display: flex;
-                            gap: 4px;
-                            margin-bottom: 2px;
-                            justify-content: center;
-                            direction: rtl;
-                          }
-                          .id-label {
-                            color: #666;
-                            font-weight: 500;
-                          }
-                          .id-value {
-                            color: #1a1a1a;
-                            font-weight: 600;
-                          }
-                          .id-card-footer {
-                            background: linear-gradient(135deg, #006c35 0%, #00a651 100%);
-                            padding: 6px 10px;
-                            display: flex;
-                            justify-content: space-between;
-                            align-items: center;
-                            direction: rtl;
-                          }
-                          .id-valid-date {
-                            color: white;
-                            font-size: 7px;
-                            display: flex;
-                            flex-direction: column;
-                            text-align: right;
-                          }
-                          .id-star-badge {
-                            color: #ffd700;
-                          }
-                          @media print {
-                            body { background: white; }
-                            .elite-id-card { box-shadow: none; }
-                          }
-                        </style>
-                      </head>
-                      <body>
-                        ${printContent.outerHTML}
-                      </body>
-                    </html>
-                  `);
-                  printWindow.document.close();
-                  printWindow.focus();
-                  setTimeout(() => {
-                    printWindow.print();
-                    printWindow.close();
-                  }, 250);
-                }}>
+                <button className="btn-print" onClick={() => printIdCards([buildEliteCard(showIdCard)], { isRTL, title: 'Elite Member ID Card' })}>
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <polyline points="6 9 6 2 18 2 18 9"/>
                     <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>

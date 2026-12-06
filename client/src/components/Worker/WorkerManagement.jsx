@@ -6,6 +6,7 @@ import api from '../../config/api';
 import ReceiptModal from '../shared/ReceiptModal';
 import ReceiptArchiveModal from '../shared/ReceiptArchiveModal';
 import AttendanceLog from '../shared/AttendanceLog';
+import { buildIdCard, printIdCards } from '../shared/idCard';
 
 // Worker hourly rate — pass to AttendanceLog so it shows the cost column.
 const WORKER_HOURLY_RATE = 15;
@@ -1047,167 +1048,22 @@ const WorkerManagement = () => {
   // Print intern profile
 
   const handlePrintWorkerIDCard = (worker) => {
-    const printWindow = window.open('', '_blank');
-    const workerName = worker.name || (isRTL ? 'غير متوفر' : 'N/A');
-    const na = isRTL ? 'غير محدد' : 'N/A';
-
-    const idCardContent = `
-      <!DOCTYPE html>
-      <html dir="${isRTL ? 'rtl' : 'ltr'}" lang="${isRTL ? 'ar' : 'en'}">
-      <head>
-        <meta charset="UTF-8">
-        <title>${isRTL ? 'بطاقة عامل' : 'Worker ID Card'}</title>
-        <style>
-          @page { size: A4 portrait; margin: 14mm 12mm; }
-          * { margin: 0; padding: 0; box-sizing: border-box; }
-          html, body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #f1f5f9; }
-          body { padding: 24mm 0; display: flex; justify-content: center; }
-          .print-note { font-size: 12px; color: #475569; background: white; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 8px 14px; margin-bottom: 8mm; text-align: center; max-width: 80mm; }
-          .id-card-wrapper { display: flex; flex-direction: column; align-items: center; }
-
-          .id-card {
-            width: 72mm;
-            height: 102mm;
-            background: linear-gradient(180deg, #ffffff 0%, #f3f4f6 100%);
-            border: 0.45mm dashed #475569;
-            overflow: hidden;
-            position: relative;
-            display: flex;
-            flex-direction: column;
-            color: #0f172a;
-            box-sizing: border-box;
-          }
-          .card-header {
-            background: linear-gradient(135deg, #111827 0%, #000000 100%);
-            padding: 3mm 3.5mm;
-            text-align: center;
-          }
-          .card-title { color: white; font-size: 10pt; font-weight: 700; letter-spacing: 0.4px; line-height: 1.15; }
-          .card-subtitle { color: rgba(255,255,255,0.78); font-size: 7pt; margin-top: 1mm; }
-          .card-body {
-            flex: 1;
-            padding: 3.5mm 4mm 0;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 2mm;
-          }
-          .user-photo {
-            width: 24mm;
-            height: 29mm;
-            background: linear-gradient(135deg, #e5e7eb, #9ca3af);
-            border-radius: 2mm;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: #0f172a;
-            font-weight: bold;
-            border: 0.8mm solid #0f172a;
-            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
-            overflow: hidden;
-            flex-shrink: 0;
-          }
-          .user-photo img { width: 100%; height: 100%; object-fit: cover; }
-          .user-photo .initials { font-size: 22pt; font-weight: bold; color: #0f172a; }
-          .user-name {
-            font-size: 12pt;
-            font-weight: 800;
-            color: #0f172a;
-            text-align: center;
-            line-height: 1.2;
-            max-height: 11mm;
-            overflow: hidden;
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
-          }
-          .user-type-badge {
-            display: inline-block;
-            background: linear-gradient(135deg, #1f2937, #000000);
-            color: white;
-            font-size: 8pt;
-            padding: 0.8mm 4mm;
-            border-radius: 999px;
-            font-weight: 700;
-          }
-          .info-section { width: 100%; display: flex; flex-direction: column; gap: 1mm; margin-top: 1.5mm; }
-          .info-row { display: flex; justify-content: space-between; font-size: 8pt; padding: 1mm 0; border-bottom: 0.2mm dotted #d4d4d8; }
-          .info-row:last-child { border-bottom: none; }
-          .info-label { font-weight: 700; color: #525252; }
-          .info-value { color: #0f172a; font-weight: 600; text-align: ${isRTL ? 'left' : 'right'}; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-          .card-footer {
-            background: #ffffff;
-            padding: 2mm 3mm;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            border-top: 0.3mm solid #e5e7eb;
-          }
-          .card-footer .logo { height: 8mm; width: auto; flex-shrink: 0; }
-          .decorative-stripe {
-            position: absolute;
-            top: 40%;
-            ${isRTL ? 'right' : 'left'}: 0;
-            width: 1mm;
-            height: 25%;
-            background: linear-gradient(to bottom, transparent, #000000, transparent);
-          }
-          @media print {
-            html, body { background: white; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-            body { padding: 0; }
-            .print-note { display: none; }
-            .id-card { box-shadow: none; break-inside: avoid; }
-          }
-        </style>
-      </head>
-      <body>
-        <div class="id-card-wrapper">
-          <div class="print-note">${isRTL ? 'حجم البطاقة 72×102 ملم — اقطع حسب الخط المتقطع' : 'Card size 72×102 mm — cut along the dashed line'}</div>
-          <div class="id-card">
-            <div class="card-header">
-              <div class="card-title">${isRTL ? 'بطاقة عامل فاب لاب الأحساء' : 'FABLAB Al-Ahsa Worker Card'}</div>
-              <div class="card-subtitle">${isRTL ? 'مؤسسة عبدالمنعم الراشد الإنسانية' : 'Abdulmonem Al-Rashed Foundation'}</div>
-            </div>
-            <div class="card-body">
-              <div class="user-photo">
-                ${worker.nationalIdPhoto
-                  ? `<img src="${worker.nationalIdPhoto}" alt="${workerName}" />`
-                  : `<span class="initials">${workerName.charAt(0).toUpperCase()}</span>`
-                }
-              </div>
-              <div class="user-name">${workerName}</div>
-              <div class="user-type-badge">${isRTL ? 'عامل' : 'Worker'}</div>
-
-              <div class="info-section">
-                <div class="info-row">
-                  <span class="info-label">${isRTL ? 'رقم الهوية' : 'National ID'}</span>
-                  <span class="info-value">${worker.nationalId || na}</span>
-                </div>
-                <div class="info-row">
-                  <span class="info-label">${isRTL ? 'الهاتف' : 'Phone'}</span>
-                  <span class="info-value">${worker.phone || na}</span>
-                </div>
-                <div class="info-row">
-                  <span class="info-label">${isRTL ? 'البريد' : 'Email'}</span>
-                  <span class="info-value">${worker.email || na}</span>
-                </div>
-              </div>
-            </div>
-            <div class="decorative-stripe"></div>
-            <div class="card-footer">
-              <img src="/found.png" alt="Foundation" class="logo">
-              <img src="/fablab.png" alt="FABLAB" class="logo">
-            </div>
-          </div>
-        </div>
-      </body>
-      </html>
-    `;
-
-    printWindow.document.write(idCardContent);
-    printWindow.document.close();
-    printWindow.focus();
-    setTimeout(() => { printWindow.print(); }, 300);
+    // Shared FABLAB card design (components/shared/idCard.js). Workers have
+    // no attendance QR, so the details take the lower half of the card.
+    const card = buildIdCard({
+      type: 'worker',
+      roleAr: 'عامل',
+      roleEn: 'Worker',
+      name: worker.name,
+      photo: worker.nationalIdPhoto,
+      rows: [
+        { label: isRTL ? 'رقم الهوية' : 'National ID', value: worker.nationalId, ltr: true },
+        { label: isRTL ? 'الجوال' : 'Phone', value: worker.phone, ltr: true },
+        { label: isRTL ? 'البريد الإلكتروني' : 'Email', value: worker.email, ltr: true, full: true },
+      ],
+      isRTL,
+    });
+    printIdCards([card], { isRTL, title: isRTL ? 'بطاقة عامل' : 'Worker ID Card' });
   };
 
   const handleExportAllWorkers = () => {

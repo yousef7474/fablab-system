@@ -15,8 +15,7 @@ import './Admin.css';
 import './AdminTabsTheme.css';
 import '../Manager/Manager.css';
 import QRScanner from '../QRScanner/QRScanner';
-import QRCode from 'react-qr-code';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { buildIdCard, printIdCards } from '../shared/idCard';
 import VolunteerManagement from '../Volunteer/VolunteerManagement';
 import WorkerManagement from '../Worker/WorkerManagement';
 import SummerFablab from '../Summer/SummerFablab';
@@ -1109,115 +1108,9 @@ const AdminDashboard = () => {
     }
   };
 
-  // Print student ID card
-  // Print student ID card - matches volunteer/workspace ID card style
+  // Print student ID card (same shared card as the workshop attendance ID)
   const handlePrintStudentIDCard = (student, workshop) => {
-    const printWindow = window.open('', '_blank');
-    const na = isRTL ? 'غير محدد' : 'N/A';
-    const studentName = `${student.firstName || ''} ${student.lastName || ''}`.trim() || na;
-    const studentCode = 'WS-' + (student.studentId?.substring(0, 8).toUpperCase() || Date.now());
-
-    const idCardContent = `
-      <!DOCTYPE html>
-      <html dir="${isRTL ? 'rtl' : 'ltr'}" lang="${isRTL ? 'ar' : 'en'}">
-      <head>
-        <meta charset="UTF-8">
-        <title>${isRTL ? 'بطاقة متدرب' : 'Student ID Card'}</title>
-        <style>
-          @page { size: 53.98mm 100mm; margin: 0; }
-          * { margin: 0; padding: 0; box-sizing: border-box; }
-          body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #f0f0f0; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 20px; }
-          .id-card-wrapper { display: flex; flex-direction: column; align-items: center; }
-          .card-holder-area { width: 53.98mm; height: 15mm; background: #f8f9fa; border: 2px dashed #ccc; border-bottom: none; border-radius: 10px 10px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2mm; }
-          .punch-hole { width: 8mm; height: 8mm; border: 2px dashed #999; border-radius: 50%; background: white; }
-          .cut-line-text { font-size: 7px; color: #999; text-transform: uppercase; letter-spacing: 1px; }
-          .id-card { width: 53.98mm; height: 85.6mm; background: linear-gradient(180deg, #ffffff 0%, #f0f9ff 100%); border-radius: 0 0 10px 10px; overflow: hidden; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15); position: relative; display: flex; flex-direction: column; }
-          .card-header { background: linear-gradient(135deg, #0ea5e9 0%, #0369a1 100%); padding: 10px 8px; text-align: center; }
-          .card-title { color: white; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; }
-          .card-subtitle { color: rgba(255,255,255,0.85); font-size: 8px; margin-top: 2px; }
-          .card-body { flex: 1; padding: 10px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-          .user-photo { width: 70px; height: 85px; background: linear-gradient(135deg, #bae6fd, #7dd3fc); border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #0369a1; font-size: 32px; font-weight: bold; border: 3px solid #0ea5e9; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.15); overflow: hidden; }
-          .user-photo .initials { font-size: 32px; font-weight: bold; color: #0369a1; }
-          .user-name { font-size: 13px; font-weight: 700; color: #1a1a2e; text-align: center; line-height: 1.2; }
-          .user-type-badge { display: inline-block; background: linear-gradient(135deg, #0ea5e9, #0369a1); color: white; font-size: 9px; padding: 3px 12px; border-radius: 12px; font-weight: 600; }
-          .workshop-badge { display: inline-block; background: linear-gradient(135deg, #38bdf8, #0ea5e9); color: white; font-size: 8px; padding: 2px 10px; border-radius: 10px; font-weight: 600; margin-top: 2px; text-align: center; line-height: 1.2; max-width: 95%; }
-          .info-section { width: 100%; display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
-          .info-row { display: flex; justify-content: space-between; font-size: 9px; padding: 3px 0; border-bottom: 1px dotted #ddd; }
-          .info-row:last-child { border-bottom: none; }
-          .info-label { font-weight: 600; color: #555; }
-          .info-value { color: #1a1a2e; font-weight: 500; text-align: ${isRTL ? 'left' : 'right'}; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-          .card-footer { background: #ffffff; padding: 8px 6px; display: flex; flex-direction: row; align-items: center; justify-content: space-between; border-top: 1px solid #e0e0e0; }
-          .card-footer .logo { height: 24px; width: auto; flex-shrink: 0; }
-          .card-footer .logo-left { order: 1; }
-          .card-footer .logo-right { order: 3; }
-          .member-id-section { display: flex; flex-direction: column; align-items: center; gap: 1px; order: 2; flex: 1; text-align: center; }
-          .member-id-label { font-size: 6px; color: #666; text-transform: uppercase; letter-spacing: 0.5px; }
-          .member-id-value { font-size: 10px; font-weight: 700; color: #0ea5e9; font-family: 'Consolas', 'Courier New', monospace; }
-          .decorative-stripe { position: absolute; top: 40%; ${isRTL ? 'right' : 'left'}: 0; width: 3px; height: 25%; background: linear-gradient(to bottom, transparent, #0ea5e9, transparent); }
-          @media print { body { background: none; padding: 0; min-height: auto; } .id-card-wrapper { box-shadow: none; margin: 0; } .card-holder-area { border: 2px dashed #ccc; border-bottom: none; } .punch-hole { border: 2px dashed #999; } }
-        </style>
-      </head>
-      <body>
-        <div class="id-card-wrapper">
-          <div class="card-holder-area">
-            <div class="punch-hole"></div>
-            <span class="cut-line-text">${isRTL ? '✂ خط القطع' : '✂ CUT LINE'}</span>
-          </div>
-          <div class="id-card">
-            <div class="card-header">
-              <div class="card-title">${isRTL ? 'بطاقة متدرب فاب لاب الأحساء' : 'FABLAB Al-Ahsa Student Card'}</div>
-              <div class="card-subtitle">${isRTL ? 'مؤسسة عبدالمنعم الراشد الإنسانية' : 'Abdulmonem Al-Rashed Foundation'}</div>
-            </div>
-            <div class="card-body">
-              <div class="user-photo">
-                <span class="initials">${studentName.charAt(0).toUpperCase()}</span>
-              </div>
-              <div class="user-name">${studentName}</div>
-              <div class="user-type-badge">${isRTL ? 'متدرب ورشة' : 'Workshop Student'}</div>
-              <div class="workshop-badge">${workshop.title || ''}</div>
-
-              <div class="info-section">
-                ${student.phone ? `<div class="info-row">
-                  <span class="info-label">${isRTL ? 'الهاتف' : 'Phone'}</span>
-                  <span class="info-value" dir="ltr">${student.phone}</span>
-                </div>` : ''}
-                ${student.email ? `<div class="info-row">
-                  <span class="info-label">${isRTL ? 'البريد' : 'Email'}</span>
-                  <span class="info-value">${student.email}</span>
-                </div>` : ''}
-                ${workshop.startDate ? `<div class="info-row">
-                  <span class="info-label">${isRTL ? 'من' : 'From'}</span>
-                  <span class="info-value">${workshop.startDate}</span>
-                </div>` : ''}
-                ${workshop.endDate ? `<div class="info-row">
-                  <span class="info-label">${isRTL ? 'إلى' : 'To'}</span>
-                  <span class="info-value">${workshop.endDate}</span>
-                </div>` : ''}
-                ${workshop.totalHours ? `<div class="info-row">
-                  <span class="info-label">${isRTL ? 'المدة' : 'Hours'}</span>
-                  <span class="info-value">${workshop.totalHours} ${isRTL ? 'ساعة' : 'hrs'}</span>
-                </div>` : ''}
-              </div>
-            </div>
-            <div class="decorative-stripe"></div>
-            <div class="card-footer">
-              <img src="/found.png" alt="Foundation" class="logo logo-left">
-              <div class="member-id-section">
-                <div class="member-id-label">${isRTL ? 'رقم البطاقة' : 'Card ID'}</div>
-                <div class="member-id-value">${studentCode}</div>
-              </div>
-              <img src="/fablab.png" alt="FABLAB" class="logo logo-right">
-            </div>
-          </div>
-        </div>
-      </body>
-      </html>
-    `;
-
-    printWindow.document.write(idCardContent);
-    printWindow.document.close();
-    printWindow.focus();
-    setTimeout(() => { printWindow.print(); }, 250);
+    printIdCards([buildWorkshopAttendanceCard(student, workshop)], { isRTL, title: isRTL ? 'بطاقة طالب ورشة' : 'Workshop Student Card' });
   };
 
   // Alias for JSX compatibility
@@ -1715,178 +1608,34 @@ const AdminDashboard = () => {
     }
   };
 
-  // Build one workshop attendance-ID card HTML matching the volunteer
-  // card layout. Colored by the workshop's own color. Used by both
-  // the single-print and 4-per-A4 bulk-print flows.
+  // Workshop attendance ID card: shared FABLAB card design
+  // (components/shared/idCard.js). Used by both the single-print and the
+  // 4-per-A4 bulk-print flows.
   const buildWorkshopAttendanceCard = (student, workshop) => {
-    const color = workshop?.color || '#1a56db';
-    const name = `${student.firstName || ''} ${student.lastName || ''}`.trim() || 'Student';
-    const initial = (name.charAt(0) || 'S').toUpperCase();
+    const name = `${student.firstName || ''} ${student.lastName || ''}`.trim();
     // Encode just the studentId UUID. Cheap USB HID scanners can
     // mangle JSON payloads (curly braces / quotes / colons drop on
     // non-English keyboard layouts). UUIDs use only [0-9a-f-] which
     // survive every keyboard mapping. The server's scan endpoint
     // still accepts old JSON-encoded cards via its JSON branch.
-    const qrPayload = student.studentId || '';
-    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(qrPayload)}`;
-    return `<div class="id-card" style="
-      background: linear-gradient(180deg, #ffffff 0%, ${color}10 100%);
-    ">
-      <div class="card-header" style="background: linear-gradient(135deg, ${color} 0%, ${color} 100%);">
-        <div class="card-title">${isRTL ? 'بطاقة حضور فاب لاب الأحساء' : 'FABLAB Al-Ahsa Attendance Card'}</div>
-        <div class="card-subtitle">${isRTL ? 'مؤسسة عبدالمنعم الراشد الإنسانية' : 'Abdulmonem Al-Rashed Foundation'}</div>
-      </div>
-      <div class="card-body">
-        <div class="user-photo" style="background: linear-gradient(135deg, ${color}22, ${color}11); border: 0.6mm solid ${color};">
-          <span class="initials" style="color: ${color};">${initial}</span>
-        </div>
-        <div class="user-name">${name}</div>
-        <div class="user-type-badge" style="background: linear-gradient(135deg, ${color}, ${color});">${workshop?.title || (isRTL ? 'ورشة تدريبية' : 'Workshop')}</div>
-        <div class="info-section">
-          ${student.nationalId ? `<div class="info-row"><span class="info-label">${isRTL ? 'رقم الهوية' : 'National ID'}</span><span class="info-value" dir="ltr">${student.nationalId}</span></div>` : ''}
-          ${student.phone ? `<div class="info-row"><span class="info-label">${isRTL ? 'الهاتف' : 'Phone'}</span><span class="info-value" dir="ltr">${student.phone}</span></div>` : ''}
-        </div>
-        <div class="card-qr"><img src="${qrUrl}" alt="QR" style="box-shadow: 0 0 0 0.3mm ${color} inset;" /></div>
-      </div>
-      <div class="decorative-stripe" style="background: linear-gradient(to bottom, transparent, ${color}, transparent);"></div>
-      <div class="card-footer">
-        <img src="/found.png" alt="Foundation" class="logo">
-        <span class="qr-label" style="color: ${color};">${isRTL ? 'رمز الحضور' : 'Attendance QR'}</span>
-        <img src="/fablab.png" alt="FABLAB" class="logo">
-      </div>
-    </div>`;
+    // Rendered locally (no external QR service).
+    return buildIdCard({
+      type: 'workshop',
+      name,
+      photo: student.profilePicture || student.photo,
+      qrValue: student.studentId || '',
+      rows: [
+        { label: isRTL ? 'الورشة' : 'Workshop', value: workshop?.title, wrap: true },
+        { label: isRTL ? 'رقم الهوية' : 'National ID', value: student.nationalId, ltr: true },
+        { label: isRTL ? 'الجوال' : 'Phone', value: student.phone, ltr: true },
+      ],
+      isRTL,
+    });
   };
 
-  // Static styles shared by every workshop-attendance-ID print window.
-  // Card-specific color tint values are inlined in the card HTML.
-  const workshopAttendanceCardStyles = (accentColor) => `
-    @page { size: A4 portrait; margin: 10mm 8mm; }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #f1f5f9; }
-    body { padding: 6mm 0; }
-    .print-note {
-      font-size: 12px; color: #475569; background: white;
-      border: 1px dashed #cbd5e1; border-radius: 8px;
-      padding: 8px 14px; margin: 0 auto 8mm; text-align: center; max-width: 120mm;
-    }
-    .page {
-      display: grid;
-      grid-template-columns: 72mm 72mm;
-      grid-auto-rows: 102mm;
-      column-gap: 6mm; row-gap: 6mm;
-      justify-content: center; align-content: start;
-      width: 100%;
-    }
-    .page + .page { page-break-before: always; }
-    .id-card {
-      width: 72mm; height: 102mm;
-      border: 0.45mm dashed #475569;
-      overflow: hidden; position: relative;
-      display: flex; flex-direction: column;
-      color: #1a1a2e; box-sizing: border-box;
-    }
-    .card-header { padding: 2.5mm 3.5mm; text-align: center; }
-    .card-title { color: white; font-size: 9pt; font-weight: 700; line-height: 1.15; }
-    .card-subtitle { color: rgba(255,255,255,0.88); font-size: 6.5pt; margin-top: 0.6mm; }
-    .card-body {
-      flex: 1; padding: 2.5mm 3mm 0;
-      display: flex; flex-direction: column; align-items: center; gap: 1.4mm;
-    }
-    .user-photo {
-      width: 22mm; height: 26mm;
-      border-radius: 2mm; display: flex; align-items: center; justify-content: center;
-      font-weight: bold;
-      overflow: hidden; flex-shrink: 0;
-    }
-    .user-photo .initials { font-size: 18pt; font-weight: bold; }
-    .user-name {
-      font-size: 10.5pt; font-weight: 800; color: #1a1a2e;
-      text-align: center; line-height: 1.15; max-height: 10mm; overflow: hidden;
-      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-    }
-    .user-type-badge {
-      display: inline-block;
-      color: white; font-size: 7.5pt; padding: 0.6mm 3.5mm;
-      border-radius: 999px; font-weight: 700;
-      max-width: 60mm; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-    .info-section { width: 100%; display: flex; flex-direction: column; gap: 0.6mm; margin-top: 1mm; }
-    .info-row {
-      display: flex; justify-content: space-between; align-items: center;
-      font-size: 7.2pt; padding: 0.6mm 0; border-bottom: 0.2mm dotted #d4d4d8;
-    }
-    .info-row:last-child { border-bottom: none; }
-    .info-label { font-weight: 700; color: #555; }
-    .info-value {
-      color: #1a1a2e; font-weight: 600; text-align: ${isRTL ? 'left' : 'right'};
-      max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-    .card-qr { display: flex; align-items: center; justify-content: center; margin-top: 1mm; }
-    .card-qr img {
-      width: 26mm; height: 26mm; background: white; padding: 0.8mm; border-radius: 1mm;
-    }
-    .card-footer {
-      background: #ffffff; padding: 1mm 2mm;
-      display: flex; align-items: center; justify-content: space-between;
-      gap: 1mm;
-      border-top: 0.3mm solid #e0e0e0;
-      /* footer stays glued to the card bottom edge inside the border */
-      overflow: hidden;
-    }
-    .card-footer .logo {
-      max-height: 6mm;
-      max-width: 22mm;
-      width: auto; height: auto;
-      object-fit: contain;
-      flex-shrink: 0;
-    }
-    .card-footer .qr-label {
-      font-size: 5.5pt; font-weight: 700;
-      white-space: nowrap;
-      overflow: hidden; text-overflow: ellipsis;
-      min-width: 0; flex: 0 1 auto;
-    }
-    .decorative-stripe {
-      position: absolute; top: 40%; ${isRTL ? 'right' : 'left'}: 0;
-      width: 1mm; height: 25%;
-    }
-    .print-btn {
-      position: fixed; bottom: 20px; ${isRTL ? 'left' : 'right'}: 20px;
-      padding: 12px 28px; background: ${accentColor}; color: #fff; border: none;
-      border-radius: 10px; font-size: 14px; font-weight: 700; cursor: pointer;
-      box-shadow: 0 4px 14px ${accentColor}55;
-    }
-    @media print {
-      html, body { background: white; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-      body { padding: 0; }
-      .print-note, .print-btn { display: none; }
-      .id-card { box-shadow: none; break-inside: avoid; }
-    }
-  `;
-
-  // Chunk an array of card-HTMLs into 4-per-A4 pages
-  const chunkWorkshopCards = (cards, per = 4) => {
-    const pages = [];
-    for (let i = 0; i < cards.length; i += per) pages.push(cards.slice(i, i + per));
-    return pages;
-  };
-
-  const openWorkshopCardsPrintWindow = (cardsHtml, accentColor) => {
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) return toast.error(isRTL ? 'فشل فتح نافذة الطباعة' : 'Popup blocked');
-    printWindow.document.write(`<!DOCTYPE html><html dir="${isRTL ? 'rtl' : 'ltr'}" lang="${isRTL ? 'ar' : 'en'}">
-<head><meta charset="UTF-8"><title>${isRTL ? 'بطاقات حضور طلاب' : 'Workshop Student Attendance IDs'}</title>
-<style>${workshopAttendanceCardStyles(accentColor)}</style>
-</head>
-<body>
-  <div class="print-note">
-    ${isRTL ? 'حجم البطاقة 72×102 ملم — اقطع حسب الخط المتقطع' : 'Card size 72×102 mm — cut along the dashed line'}
-  </div>
-  ${cardsHtml}
-  <button class="print-btn" onclick="window.print()">${isRTL ? 'طباعة' : 'Print'}</button>
-</body></html>`);
-    printWindow.document.close();
-    printWindow.focus();
+  const openWorkshopCardsPrintWindow = (cards) => {
+    const win = printIdCards(cards, { isRTL, title: isRTL ? 'بطاقات حضور طلاب' : 'Workshop Student Attendance IDs' });
+    if (!win) toast.error(isRTL ? 'فشل فتح نافذة الطباعة' : 'Popup blocked');
   };
 
   // Print a single student — still hits the server so the payment-
@@ -1896,8 +1645,7 @@ const AdminDashboard = () => {
       const res = await api.get(`/workshops/students/${studentId}/attendance-id`);
       const student = res.data.student || {};
       const workshop = res.data.workshop || {};
-      const cardHtml = `<div class="page">${buildWorkshopAttendanceCard(student, workshop)}</div>`;
-      openWorkshopCardsPrintWindow(cardHtml, workshop.color || '#1a56db');
+      openWorkshopCardsPrintWindow([buildWorkshopAttendanceCard(student, workshop)]);
     } catch (error) {
       toast.error(isRTL ? 'خطأ' : 'Error');
     }
@@ -1913,11 +1661,7 @@ const AdminDashboard = () => {
     if (chosen.length === 0) {
       return toast.error(isRTL ? 'لم يتم اختيار أي طالب' : 'No students selected');
     }
-    const cards = chosen.map(s => buildWorkshopAttendanceCard(s, workshop));
-    const pages = chunkWorkshopCards(cards, 4)
-      .map(page => `<div class="page">${page.join('')}</div>`)
-      .join('');
-    openWorkshopCardsPrintWindow(pages, workshop.color || '#1a56db');
+    openWorkshopCardsPrintWindow(chosen.map(s => buildWorkshopAttendanceCard(s, workshop)));
   };
 
   const toggleWorkshopStudentSelect = (studentId) => {
@@ -2973,203 +2717,36 @@ const AdminDashboard = () => {
 
   // Print User ID Card function
   const handlePrintUserIDCard = (user) => {
-    const printWindow = window.open('', '_blank');
-
     const userName = user.firstName && user.lastName
       ? `${user.firstName} ${user.lastName}`
-      : user.name || (isRTL ? 'غير متوفر' : 'N/A');
-
-    // Get application type label
-    const getAppTypeLabel = () => {
-      const labels = {
-        'Beneficiary': isRTL ? 'مستفيد' : 'Beneficiary',
-        'Visitor': isRTL ? 'زائر' : 'Visitor',
-        'Volunteer': isRTL ? 'متطوع' : 'Volunteer',
-        'Talented': isRTL ? 'موهوب' : 'Talented',
-        'Entity': isRTL ? 'جهة' : 'Entity',
-        'FABLAB Visit': isRTL ? 'زيارة فاب لاب' : 'FABLAB Visit'
-      };
-      return labels[user.applicationType] || user.applicationType || (isRTL ? 'غير متوفر' : 'N/A');
-    };
-
-    const na = isRTL ? 'غير محدد' : 'N/A';
-
-    // Attendance QR: the bare member ID (U#00001), scanned at the unified
-    // attendance station. Rendered locally as SVG (no external QR service),
-    // no FL: prefix so USB scanners on Arabic layouts can't drop a colon.
+      : user.name || '';
+    // Attendance QR = the bare member ID (U#00001), scanned at the unified
+    // attendance station (no FL: prefix: USB scanners on an Arabic layout can drop the colon).
     const memberId = user.uniqueId || user.userId || '';
-    const qrSvg = memberId
-      ? renderToStaticMarkup(<QRCode value={memberId} size={256} level="M" bgColor="#ffffff" fgColor="#0f172a" />)
-      : '';
-
-    const idCardContent = `
-      <!DOCTYPE html>
-      <html dir="${isRTL ? 'rtl' : 'ltr'}" lang="${isRTL ? 'ar' : 'en'}">
-      <head>
-        <meta charset="UTF-8">
-        <title>${isRTL ? 'بطاقة تعريف المستخدم' : 'User ID Card'}</title>
-        <style>
-          @page { size: A4 portrait; margin: 14mm 12mm; }
-          * { margin: 0; padding: 0; box-sizing: border-box; }
-          html, body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #f1f5f9; }
-          body { padding: 24mm 0; display: flex; justify-content: center; }
-          .print-note { font-size: 12px; color: #475569; background: white; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 8px 14px; margin-bottom: 8mm; text-align: center; max-width: 80mm; }
-          .id-card-wrapper { display: flex; flex-direction: column; align-items: center; }
-
-          .id-card {
-            width: 72mm;
-            height: 102mm;
-            background: linear-gradient(180deg, #ffffff 0%, #fef2f2 100%);
-            border: 0.45mm dashed #475569;
-            overflow: hidden;
-            position: relative;
-            display: flex;
-            flex-direction: column;
-            color: #0f172a;
-            box-sizing: border-box;
-          }
-          .card-header {
-            background: linear-gradient(135deg, #e02529 0%, #c41e24 100%);
-            padding: 3mm 3.5mm;
-            text-align: center;
-          }
-          .card-title { color: white; font-size: 10pt; font-weight: 700; letter-spacing: 0.4px; line-height: 1.15; }
-          .card-subtitle { color: rgba(255,255,255,0.88); font-size: 7pt; margin-top: 1mm; }
-          .card-body {
-            flex: 1;
-            padding: 3.5mm 4mm 0;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 2mm;
-          }
-          .photo-qr-row { display: flex; align-items: center; justify-content: center; gap: 4mm; }
-          .card-qr { width: 23mm; height: 23mm; padding: 1mm; background: #fff; border: 0.3mm solid #e02529; border-radius: 1.5mm; flex-shrink: 0; }
-          .card-qr svg { width: 100%; height: 100%; display: block; }
-          .user-photo {
-            width: 20mm;
-            height: 24mm;
-            background: linear-gradient(135deg, #fecaca, #fca5a5);
-            border-radius: 2mm;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: #e02529;
-            font-weight: bold;
-            border: 0.8mm solid #e02529;
-            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.15);
-            overflow: hidden;
-            flex-shrink: 0;
-          }
-          .user-photo img { width: 100%; height: 100%; object-fit: cover; }
-          .user-photo .initials { font-size: 22pt; font-weight: bold; color: #e02529; }
-          .user-name {
-            font-size: 12pt;
-            font-weight: 800;
-            color: #1a1a2e;
-            text-align: center;
-            line-height: 1.2;
-            max-height: 11mm;
-            overflow: hidden;
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
-          }
-          .user-type-badge {
-            display: inline-block;
-            background: linear-gradient(135deg, #e02529, #c41e24);
-            color: white;
-            font-size: 8pt;
-            padding: 0.8mm 4mm;
-            border-radius: 999px;
-            font-weight: 700;
-          }
-          .info-section { width: 100%; display: flex; flex-direction: column; gap: 1mm; margin-top: 1.5mm; }
-          .info-row { display: flex; justify-content: space-between; font-size: 8pt; padding: 1mm 0; border-bottom: 0.2mm dotted #ddd; }
-          .info-row:last-child { border-bottom: none; }
-          .info-label { font-weight: 700; color: #555; }
-          .info-value { color: #1a1a2e; font-weight: 600; text-align: ${isRTL ? 'left' : 'right'}; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-          .card-footer {
-            background: #ffffff;
-            padding: 2mm 3mm;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            border-top: 0.3mm solid #e0e0e0;
-            gap: 1.5mm;
-          }
-          .card-footer .logo { height: 8mm; width: auto; flex-shrink: 0; }
-          .card-footer .logo-left { order: 1; }
-          .card-footer .logo-right { order: 3; }
-          .member-id-section { display: flex; flex-direction: column; align-items: center; order: 2; flex: 1; text-align: center; gap: 0.3mm; }
-          .member-id-label { font-size: 5.5pt; color: #666; text-transform: uppercase; letter-spacing: 0.5px; }
-          .member-id-value { font-size: 8.5pt; font-weight: 700; color: #e02529; font-family: 'Consolas', 'Courier New', monospace; }
-          .decorative-stripe { position: absolute; top: 40%; ${isRTL ? 'right' : 'left'}: 0; width: 1mm; height: 25%; background: linear-gradient(to bottom, transparent, #e02529, transparent); }
-          @media print {
-            html, body { background: white; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-            body { padding: 0; }
-            .print-note { display: none; }
-            .id-card { box-shadow: none; break-inside: avoid; }
-          }
-        </style>
-      </head>
-      <body>
-        <div class="id-card-wrapper">
-          <div class="print-note">${isRTL ? 'حجم البطاقة 72×102 ملم — اقطع حسب الخط المتقطع' : 'Card size 72×102 mm — cut along the dashed line'}</div>
-          <div class="id-card">
-            <div class="card-header">
-              <div class="card-title">${isRTL ? 'بطاقة مستفيد فاب لاب الأحساء' : 'FABLAB Al-Ahsa Beneficiary Card'}</div>
-              <div class="card-subtitle">${isRTL ? 'مؤسسة عبدالمنعم الراشد الإنسانية' : 'Abdulmonem Al-Rashed Foundation'}</div>
-            </div>
-            <div class="card-body">
-              <div class="photo-qr-row">
-                <div class="user-photo">
-                  ${user.profilePicture
-                    ? `<img src="${user.profilePicture}" alt="${userName}" />`
-                    : `<span class="initials">${userName.charAt(0).toUpperCase()}</span>`
-                  }
-                </div>
-                ${qrSvg ? `<div class="card-qr">${qrSvg}</div>` : ''}
-              </div>
-              <div class="user-name">${userName}</div>
-              <div class="user-type-badge">${getAppTypeLabel()}</div>
-
-              <div class="info-section">
-                <div class="info-row">
-                  <span class="info-label">${isRTL ? 'رقم الهوية' : 'National ID'}</span>
-                  <span class="info-value">${user.nationalId || na}</span>
-                </div>
-                <div class="info-row">
-                  <span class="info-label">${isRTL ? 'الهاتف' : 'Phone'}</span>
-                  <span class="info-value">${user.phoneNumber || na}</span>
-                </div>
-                <div class="info-row">
-                  <span class="info-label">${isRTL ? 'الجنسية' : 'Nationality'}</span>
-                  <span class="info-value">${user.nationality || na}</span>
-                </div>
-              </div>
-            </div>
-            <div class="decorative-stripe"></div>
-            <div class="card-footer">
-              <img src="/found.png" alt="Foundation" class="logo logo-left">
-              <div class="member-id-section">
-                <span class="member-id-label">${isRTL ? 'رقم العضوية' : 'Member ID'}</span>
-                <span class="member-id-value">${user.uniqueId || user.userId || 'N/A'}</span>
-              </div>
-              <img src="/fablab.png" alt="FABLAB" class="logo logo-right">
-            </div>
-          </div>
-        </div>
-      </body>
-      </html>
-    `;
-
-    printWindow.document.write(idCardContent);
-    printWindow.document.close();
-    printWindow.focus();
-    setTimeout(() => {
-      printWindow.print();
-    }, 250);
+    const otherTypes = {
+      Visitor: ['زائر', 'Visitor'],
+      Volunteer: ['متطوع', 'Volunteer'],
+      Talented: ['موهوب', 'Talented'],
+      Entity: ['جهة', 'Entity'],
+      'FABLAB Visit': ['زيارة فاب لاب', 'FABLAB Visit'],
+    };
+    const role = otherTypes[user.applicationType];
+    const card = buildIdCard({
+      type: 'beneficiary',
+      roleAr: role?.[0],
+      roleEn: role?.[1],
+      name: userName,
+      photo: user.profilePicture,
+      memberId,
+      qrValue: memberId,
+      rows: [
+        { label: isRTL ? 'رقم الهوية' : 'National ID', value: user.nationalId, ltr: true },
+        { label: isRTL ? 'الجوال' : 'Phone', value: user.phoneNumber, ltr: true },
+        { label: isRTL ? 'الجنسية' : 'Nationality', value: user.nationality },
+      ],
+      isRTL,
+    });
+    printIdCards([card], { isRTL, title: isRTL ? 'بطاقة مستفيد' : 'Beneficiary ID Card' });
   };
 
   // Print Terms and Conditions Document
@@ -3937,77 +3514,20 @@ const AdminDashboard = () => {
   };
 
   const handlePrintStudentIdCard = (student, education) => {
-    const printWindow = window.open('', '_blank');
-    printWindow.document.write(`<!DOCTYPE html><html dir="rtl"><head><meta charset="UTF-8"><title>ID Card - ${student.fullName}</title><style>
-      @page { size: 54mm 85mm; margin: 0; }
-      * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, sans-serif; }
-      body { display: flex; justify-content: center; align-items: center; min-height: 100vh; background: #f0f0f0; }
-      .card { width: 54mm; height: 85mm; background: linear-gradient(170deg, #f8f6ff 0%, #ffffff 40%, #f3f0ff 100%); overflow: hidden; display: flex; flex-direction: column; position: relative; border: 1.5px solid #e9e2ff; }
-      .card::before { content: ''; position: absolute; top: 0; right: 0; width: 40px; height: 40px; background: radial-gradient(circle at top right, rgba(109,40,217,0.06) 0%, transparent 70%); }
-      .card::after { content: ''; position: absolute; bottom: 20px; left: 0; width: 30px; height: 30px; background: radial-gradient(circle at bottom left, rgba(124,58,237,0.05) 0%, transparent 70%); }
-      .card-header { background: linear-gradient(135deg, #5b21b6, #6d28d9, #7c3aed); color: white; padding: 6px 6px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
-      .card-header img { width: 26px; height: 26px; object-fit: contain; }
-      .card-header .header-center { text-align: center; flex: 1; }
-      .card-header .header-center .title { font-size: 8px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }
-      .card-header .header-center .subtitle { font-size: 5.5px; opacity: 0.85; margin-top: 1px; letter-spacing: 0.5px; }
-      .photo-area { flex-shrink: 0; display: flex; justify-content: center; padding: 8px 0 4px 0; position: relative; }
-      .photo-ring { width: 82px; height: 82px; border-radius: 50%; background: linear-gradient(135deg, #6d28d9, #8b5cf6, #6d28d9); padding: 2.5px; }
-      .photo-ring img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; border: 2px solid white; }
-      .name-bar { text-align: center; padding: 4px 6px 2px; flex-shrink: 0; }
-      .name-bar h2 { font-size: 11px; font-weight: 800; color: #1e1b4b; letter-spacing: 0.3px; margin-bottom: 1px; }
-      .name-bar .role { font-size: 6px; text-transform: uppercase; letter-spacing: 1.5px; color: #6d28d9; font-weight: 700; }
-      .info-widgets { flex: 1; display: flex; flex-direction: column; gap: 3px; padding: 4px 5px 3px; position: relative; z-index: 1; }
-      .widget { display: flex; align-items: center; gap: 5px; background: white; border: 1px solid #ede9fe; border-radius: 6px; padding: 3.5px 6px; }
-      .widget-icon { width: 16px; height: 16px; border-radius: 4px; background: linear-gradient(135deg, #ede9fe, #ddd6fe); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-      .widget-icon svg { width: 9px; height: 9px; }
-      .widget-content { flex: 1; min-width: 0; }
-      .widget-label { font-size: 5.5px; color: #8b5cf6; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
-      .widget-value { font-size: 8px; font-weight: 700; color: #1e1b4b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .card-footer { background: linear-gradient(135deg, #5b21b6, #6d28d9); color: white; padding: 4px; text-align: center; font-size: 6px; font-weight: 600; flex-shrink: 0; letter-spacing: 1px; text-transform: uppercase; display: flex; align-items: center; justify-content: center; gap: 6px; }
-      .footer-dot { width: 3px; height: 3px; border-radius: 50%; background: rgba(255,255,255,0.5); }
-      @media print { body { min-height: auto; background: white; } .card { border-color: #ddd6fe; } -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
-    </style></head><body>
-      <div class="card">
-        <div class="card-header">
-          <img src="/fablab.png" alt="FABLAB" />
-          <div class="header-center">
-            <div class="title">FABLAB Al-Ahsa</div>
-            <div class="subtitle">فاب لاب الأحساء</div>
-          </div>
-          <img src="/found.png" alt="Foundation" />
-        </div>
-        <div class="photo-area">
-          <div class="photo-ring"><img src="${student.personalPhoto}" alt="Photo" /></div>
-        </div>
-        <div class="name-bar">
-          <h2>${student.fullName}</h2>
-          <div class="role">Student / طالب</div>
-        </div>
-        <div class="info-widgets">
-          <div class="widget">
-            <div class="widget-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#6d28d9" stroke-width="2.5"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h6"/></svg></div>
-            <div class="widget-content"><div class="widget-label">الهوية / ID</div><div class="widget-value">${student.nationalId}</div></div>
-          </div>
-          <div class="widget">
-            <div class="widget-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#6d28d9" stroke-width="2.5"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></div>
-            <div class="widget-content"><div class="widget-label">المدرسة / School</div><div class="widget-value">${student.schoolName}</div></div>
-          </div>
-          <div class="widget">
-            <div class="widget-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#6d28d9" stroke-width="2.5"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.362 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91"/></svg></div>
-            <div class="widget-content"><div class="widget-label">ولي الأمر / Parent</div><div class="widget-value">${student.parentPhoneNumber}</div></div>
-          </div>
-        </div>
-        <div class="card-footer">
-          <span class="footer-dot"></span>
-          Student ID Card
-          <span class="footer-dot"></span>
-          بطاقة هوية الطالب
-          <span class="footer-dot"></span>
-        </div>
-      </div>
-    </body></html>`);
-    printWindow.document.close();
-    setTimeout(() => printWindow.print(), 500);
+    // Shared FABLAB card design (components/shared/idCard.js). Education
+    // students have no attendance QR, so the details fill the lower half.
+    const card = buildIdCard({
+      type: 'education',
+      name: student.fullName,
+      photo: student.personalPhoto,
+      rows: [
+        { label: isRTL ? 'رقم الهوية' : 'National ID', value: student.nationalId, ltr: true },
+        { label: isRTL ? 'جوال ولي الأمر' : 'Parent phone', value: student.parentPhoneNumber, ltr: true },
+        { label: isRTL ? 'المدرسة' : 'School', value: student.schoolName, wrap: true, full: true },
+      ],
+      isRTL,
+    });
+    printIdCards([card], { isRTL, title: isRTL ? 'بطاقة طالب' : 'Student ID Card' });
   };
 
   const handlePrintAllStudentsList = (students, education) => {

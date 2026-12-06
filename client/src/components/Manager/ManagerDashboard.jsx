@@ -27,6 +27,7 @@ import YearCalendar from '../YearCalendar/YearCalendar';
 import '../Admin/Admin.css';
 import './Manager.css';
 import WorkspaceRequests from '../shared/WorkspaceRequests';
+import { buildIdCard, printIdCards } from '../shared/idCard';
 // Dashboard theme — imported last so it sits on top of the CSS above.
 import '../../styles/fx.css';
 import '../../styles/fx-manager.css';
@@ -1230,202 +1231,32 @@ const ManagerDashboard = () => {
 
   // ---------- Intern QR ID card + attendance ----------
 
-  // Sky-blue ID card that mirrors the volunteer 72×102mm layout so
-  // 4-up printing lines up on the same A4 grid.
-  const buildInternCardStyles = (bulk = false) => `
-    <style>
-      @page { size: A4 portrait; margin: 10mm 8mm; }
-      * { margin: 0; padding: 0; box-sizing: border-box; }
-      html, body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #f1f5f9; }
-      body { padding: 6mm 0; }
-      ${bulk ? `
-        .a4-page {
-          display: grid;
-          grid-template-columns: 72mm 72mm;
-          grid-auto-rows: 102mm;
-          column-gap: 6mm; row-gap: 6mm;
-          justify-content: center; align-content: start;
-          width: 100%;
-        }
-        .a4-page + .a4-page { page-break-before: always; }
-      ` : ''}
-      .id-card {
-        width: 72mm; height: 102mm;
-        background: linear-gradient(180deg, #ffffff 0%, #f0f9ff 100%);
-        border: 0.45mm dashed #475569;
-        overflow: hidden; position: relative;
-        display: flex; flex-direction: column;
-        color: #0f172a; box-sizing: border-box;
-        ${bulk ? '' : 'margin: 0 auto;'}
-      }
-      .card-header {
-        background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
-        padding: 2.5mm 3.5mm; text-align: center;
-      }
-      .card-title { color: white; font-size: 9pt; font-weight: 700; line-height: 1.15; }
-      .card-subtitle { color: rgba(255,255,255,0.88); font-size: 6.5pt; margin-top: 0.6mm; }
-      .card-body {
-        flex: 1; padding: 2.5mm 3mm 13mm;
-        display: flex; flex-direction: column; align-items: center; gap: 1.4mm;
-      }
-      .user-photo {
-        width: 20mm; height: 22mm;
-        background: linear-gradient(135deg, #bae6fd, #7dd3fc);
-        border-radius: 2mm; display: flex; align-items: center; justify-content: center;
-        color: #0284c7; font-weight: bold;
-        border: 0.6mm solid #0ea5e9;
-        overflow: hidden; flex-shrink: 0;
-      }
-      .user-photo img { width: 100%; height: 100%; object-fit: cover; }
-      .user-photo .initials { font-size: 18pt; font-weight: bold; color: #0284c7; }
-      .user-name {
-        font-size: 10.5pt; font-weight: 800; color: #0f172a;
-        text-align: center; line-height: 1.15; max-height: 10mm; overflow: hidden;
-        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-      }
-      .user-type-badge {
-        display: inline-block;
-        background: linear-gradient(135deg, #0ea5e9, #0284c7);
-        color: white; font-size: 7.5pt; padding: 0.6mm 3.5mm;
-        border-radius: 999px; font-weight: 700;
-      }
-      .info-section { width: 100%; display: flex; flex-direction: column; gap: 0.6mm; margin-top: 1mm; }
-      .info-row {
-        display: flex; justify-content: space-between; align-items: center;
-        font-size: 7.2pt; padding: 0.6mm 0; border-bottom: 0.2mm dotted #d4d4d8;
-      }
-      .info-row:last-child { border-bottom: none; }
-      .info-label { font-weight: 700; color: #555; }
-      .info-value {
-        color: #0f172a; font-weight: 600; text-align: ${isRTL ? 'left' : 'right'};
-        max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      }
-      .card-qr { display: flex; align-items: center; justify-content: center; margin-top: 1mm; }
-      .card-qr img { width: 22mm; height: 22mm; background: white; padding: 0.8mm; border-radius: 1mm; box-shadow: 0 0 0 0.3mm #0ea5e9 inset; }
-      /* Absolute-position the footer at the bottom of the card so it
-         can never be pushed past overflow:hidden by a tall body. The
-         card-body reserves matching bottom padding so its content
-         doesn't overlap the footer band. */
-      .card-footer {
-        position: absolute;
-        bottom: 0; left: 0; right: 0;
-        background: #ffffff; padding: 1.5mm 3mm;
-        display: flex; align-items: center; justify-content: space-between;
-        gap: 2mm;
-        border-top: 0.3mm solid #e0e0e0;
-        z-index: 2;
-      }
-      /* object-fit + explicit max-width so wide logos (fablab wordmark
-         is a wide horizontal graphic) don't overflow the 72mm card and
-         get cropped by .id-card overflow:hidden. */
-      .card-footer .logo {
-        height: 7mm;
-        max-width: 22mm;
-        width: auto;
-        object-fit: contain;
-        flex: 0 1 auto;
-      }
-      .card-footer .qr-label {
-        font-size: 6pt; color: #0284c7; font-weight: 700;
-        flex: 0 1 auto; text-align: center; min-width: 0;
-      }
-      .decorative-stripe {
-        position: absolute; top: 40%; ${isRTL ? 'right' : 'left'}: 0;
-        width: 1mm; height: 25%;
-        background: linear-gradient(to bottom, transparent, #0ea5e9, transparent);
-      }
-      @media print {
-        html, body { background: white; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        body { padding: 0; }
-        .id-card { box-shadow: none; break-inside: avoid; }
-      }
-    </style>
-  `;
+  // Intern ID card: shared FABLAB card design (components/shared/idCard.js).
+  // QR image from the server (FL:INTERN:<nationalId>).
+  const buildInternCard = (intern, qrDataUrl) => buildIdCard({
+    type: 'intern',
+    roleAr: 'متدرب جامعي',
+    roleEn: 'Intern',
+    name: intern.name,
+    photo: intern.profilePhoto || intern.nationalIdPhoto,
+    qrSrc: qrDataUrl,
+    rows: [
+      { label: isRTL ? 'رقم الهوية' : 'National ID', value: intern.nationalId, ltr: true },
+      { label: isRTL ? 'الجامعة' : 'University', value: intern.university, wrap: true },
+      { label: isRTL ? 'الجوال' : 'Phone', value: intern.phone, ltr: true },
+    ],
+    isRTL,
+  });
 
-  const buildInternCardHTML = (intern, qrDataUrl, safe, logos) => {
-    const na = isRTL ? 'غير محدد' : 'N/A';
-    const name = intern.name || na;
-    const qrImg = qrDataUrl ? `<img src="${qrDataUrl}" alt="QR" />` : '';
-    return `
-      <div class="id-card">
-        <div class="card-header">
-          <div class="card-title">${isRTL ? 'بطاقة تدريب جامعي - فاب لاب الأحساء' : 'FABLAB Al-Ahsa University Training'}</div>
-          <div class="card-subtitle">${isRTL ? 'مؤسسة عبدالمنعم الراشد الإنسانية' : 'Abdulmonem Al-Rashed Foundation'}</div>
-        </div>
-        <div class="card-body">
-          <div class="user-photo">
-            ${intern.nationalIdPhoto
-              ? `<img src="${intern.nationalIdPhoto}" alt="${safe(name)}" />`
-              : `<span class="initials">${safe(name.charAt(0).toUpperCase())}</span>`
-            }
-          </div>
-          <div class="user-name">${safe(name)}</div>
-          <div class="user-type-badge">${isRTL ? 'متدرب' : 'Trainee'}</div>
-          <div class="info-section">
-            <div class="info-row">
-              <span class="info-label">${isRTL ? 'رقم الهوية' : 'National ID'}</span>
-              <span class="info-value">${safe(intern.nationalId || na)}</span>
-            </div>
-            ${intern.university ? `
-              <div class="info-row">
-                <span class="info-label">${isRTL ? 'الجامعة' : 'University'}</span>
-                <span class="info-value">${safe(intern.university)}</span>
-              </div>` : ''}
-            <div class="info-row">
-              <span class="info-label">${isRTL ? 'الهاتف' : 'Phone'}</span>
-              <span class="info-value">${safe(intern.phone || na)}</span>
-            </div>
-          </div>
-          <div class="card-qr">${qrImg}</div>
-        </div>
-        <div class="decorative-stripe"></div>
-        <div class="card-footer">
-          <img src="${logos && logos.found ? logos.found : `${window.location.origin}/found.png`}" alt="Foundation" class="logo">
-          <span class="qr-label">${isRTL ? 'رمز الحضور' : 'Attendance QR'}</span>
-          <img src="${logos && logos.fablab ? logos.fablab : `${window.location.origin}/fablab.png`}" alt="FABLAB" class="logo">
-        </div>
-      </div>
-    `;
-  };
-
-  // Print one ID card. Fetches server-rendered QR (data URL) so
-  // clients don't need a QR library.
-  // Fetch the two footer logos as base64 data URLs. Data URLs sidestep
-  // any base-URL / caching issues in the print pop-up window.
-  const loadInternCardLogos = async () => {
-    const fetchAsDataUrl = async (url) => {
-      try {
-        const res = await fetch(url);
-        if (!res.ok) return '';
-        const blob = await res.blob();
-        return await new Promise((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result);
-          reader.onerror = () => resolve('');
-          reader.readAsDataURL(blob);
-        });
-      } catch { return ''; }
-    };
-    const [found, fablab] = await Promise.all([
-      fetchAsDataUrl('/found.png'),
-      fetchAsDataUrl('/fablab.png')
-    ]);
-    return { found, fablab };
+  const openInternCardsWindow = (cards) => {
+    const win = printIdCards(cards, { isRTL, title: isRTL ? 'بطاقات المتدربين' : 'Intern ID Cards' });
+    if (!win) toast.error(isRTL ? 'يرجى السماح بالنوافذ المنبثقة' : 'Please allow pop-ups');
   };
 
   const handlePrintInternIDCard = async (intern) => {
     try {
-      const [{ data }, logos] = await Promise.all([
-        api.get(`/interns/${intern.internId}/card`),
-        loadInternCardLogos()
-      ]);
-      const qr = data.qrDataUrl;
-      const it = data.intern || intern;
-      const win = window.open('', '_blank', 'width=520,height=760');
-      if (!win) { toast.error(isRTL ? 'يرجى السماح بالنوافذ المنبثقة' : 'Please allow pop-ups'); return; }
-      const safe = (s) => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-      win.document.write(buildInternCardStyles() + buildInternCardHTML(it, qr, safe, logos) + `<script>window.onload=()=>setTimeout(()=>window.print(),200)</script>`);
-      win.document.close();
+      const { data } = await api.get(`/interns/${intern.internId}/card`);
+      openInternCardsWindow([buildInternCard(data.intern || intern, data.qrDataUrl)]);
     } catch (err) {
       console.error('handlePrintInternIDCard:', err);
       toast.error(isRTL ? 'تعذر تحضير البطاقة' : 'Failed to prepare card');
@@ -1439,24 +1270,10 @@ const ManagerDashboard = () => {
       return;
     }
     try {
-      const [{ data }, logos] = await Promise.all([
-        api.post('/interns/cards', { internIds: interns.map(i => i.internId) }),
-        loadInternCardLogos()
-      ]);
+      const { data } = await api.post('/interns/cards', { internIds: interns.map(i => i.internId) });
       const cards = Array.isArray(data.cards) ? data.cards : [];
       if (!cards.length) { toast.error(isRTL ? 'لا توجد بطاقات' : 'No cards'); return; }
-      const safe = (s) => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-      const chunks = [];
-      for (let i = 0; i < cards.length; i += 4) chunks.push(cards.slice(i, i + 4));
-      const pages = chunks.map(chunk => `
-        <div class="a4-page">
-          ${chunk.map(c => buildInternCardHTML(c.intern, c.qrDataUrl, safe, logos)).join('')}
-        </div>
-      `).join('');
-      const win = window.open('', '_blank', 'width=900,height=1200');
-      if (!win) { toast.error(isRTL ? 'يرجى السماح بالنوافذ المنبثقة' : 'Please allow pop-ups'); return; }
-      win.document.write(buildInternCardStyles(true) + pages + `<script>window.onload=()=>setTimeout(()=>window.print(),250)</script>`);
-      win.document.close();
+      openInternCardsWindow(cards.map(c => buildInternCard(c.intern, c.qrDataUrl)));
     } catch (err) {
       console.error('handlePrintAllInternIDCards:', err);
       toast.error(isRTL ? 'خطأ في الطباعة' : 'Print failed');
@@ -2501,77 +2318,20 @@ const ManagerDashboard = () => {
   };
 
   const handlePrintStudentIdCard = (student, education) => {
-    const printWindow = window.open('', '_blank');
-    printWindow.document.write(`<!DOCTYPE html><html dir="rtl"><head><meta charset="UTF-8"><title>ID Card - ${student.fullName}</title><style>
-      @page { size: 54mm 85mm; margin: 0; }
-      * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, sans-serif; }
-      body { display: flex; justify-content: center; align-items: center; min-height: 100vh; background: #f0f0f0; }
-      .card { width: 54mm; height: 85mm; background: linear-gradient(170deg, #f8f6ff 0%, #ffffff 40%, #f3f0ff 100%); overflow: hidden; display: flex; flex-direction: column; position: relative; border: 1.5px solid #e9e2ff; }
-      .card::before { content: ''; position: absolute; top: 0; right: 0; width: 40px; height: 40px; background: radial-gradient(circle at top right, rgba(109,40,217,0.06) 0%, transparent 70%); }
-      .card::after { content: ''; position: absolute; bottom: 20px; left: 0; width: 30px; height: 30px; background: radial-gradient(circle at bottom left, rgba(124,58,237,0.05) 0%, transparent 70%); }
-      .card-header { background: linear-gradient(135deg, #5b21b6, #6d28d9, #7c3aed); color: white; padding: 6px 6px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
-      .card-header img { width: 26px; height: 26px; object-fit: contain; }
-      .card-header .header-center { text-align: center; flex: 1; }
-      .card-header .header-center .title { font-size: 8px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }
-      .card-header .header-center .subtitle { font-size: 5.5px; opacity: 0.85; margin-top: 1px; letter-spacing: 0.5px; }
-      .photo-area { flex-shrink: 0; display: flex; justify-content: center; padding: 8px 0 4px 0; position: relative; }
-      .photo-ring { width: 82px; height: 82px; border-radius: 50%; background: linear-gradient(135deg, #6d28d9, #8b5cf6, #6d28d9); padding: 2.5px; }
-      .photo-ring img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; border: 2px solid white; }
-      .name-bar { text-align: center; padding: 4px 6px 2px; flex-shrink: 0; }
-      .name-bar h2 { font-size: 11px; font-weight: 800; color: #1e1b4b; letter-spacing: 0.3px; margin-bottom: 1px; }
-      .name-bar .role { font-size: 6px; text-transform: uppercase; letter-spacing: 1.5px; color: #6d28d9; font-weight: 700; }
-      .info-widgets { flex: 1; display: flex; flex-direction: column; gap: 3px; padding: 4px 5px 3px; position: relative; z-index: 1; }
-      .widget { display: flex; align-items: center; gap: 5px; background: white; border: 1px solid #ede9fe; border-radius: 6px; padding: 3.5px 6px; }
-      .widget-icon { width: 16px; height: 16px; border-radius: 4px; background: linear-gradient(135deg, #ede9fe, #ddd6fe); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-      .widget-icon svg { width: 9px; height: 9px; }
-      .widget-content { flex: 1; min-width: 0; }
-      .widget-label { font-size: 5.5px; color: #8b5cf6; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
-      .widget-value { font-size: 8px; font-weight: 700; color: #1e1b4b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .card-footer { background: linear-gradient(135deg, #5b21b6, #6d28d9); color: white; padding: 4px; text-align: center; font-size: 6px; font-weight: 600; flex-shrink: 0; letter-spacing: 1px; text-transform: uppercase; display: flex; align-items: center; justify-content: center; gap: 6px; }
-      .footer-dot { width: 3px; height: 3px; border-radius: 50%; background: rgba(255,255,255,0.5); }
-      @media print { body { min-height: auto; background: white; } .card { border-color: #ddd6fe; } -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
-    </style></head><body>
-      <div class="card">
-        <div class="card-header">
-          <img src="/fablab.png" alt="FABLAB" />
-          <div class="header-center">
-            <div class="title">FABLAB Al-Ahsa</div>
-            <div class="subtitle">فاب لاب الأحساء</div>
-          </div>
-          <img src="/found.png" alt="Foundation" />
-        </div>
-        <div class="photo-area">
-          <div class="photo-ring"><img src="${student.personalPhoto}" alt="Photo" /></div>
-        </div>
-        <div class="name-bar">
-          <h2>${student.fullName}</h2>
-          <div class="role">Student / طالب</div>
-        </div>
-        <div class="info-widgets">
-          <div class="widget">
-            <div class="widget-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#6d28d9" stroke-width="2.5"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h6"/></svg></div>
-            <div class="widget-content"><div class="widget-label">الهوية / ID</div><div class="widget-value">${student.nationalId}</div></div>
-          </div>
-          <div class="widget">
-            <div class="widget-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#6d28d9" stroke-width="2.5"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></div>
-            <div class="widget-content"><div class="widget-label">المدرسة / School</div><div class="widget-value">${student.schoolName}</div></div>
-          </div>
-          <div class="widget">
-            <div class="widget-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#6d28d9" stroke-width="2.5"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.362 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91"/></svg></div>
-            <div class="widget-content"><div class="widget-label">ولي الأمر / Parent</div><div class="widget-value">${student.parentPhoneNumber}</div></div>
-          </div>
-        </div>
-        <div class="card-footer">
-          <span class="footer-dot"></span>
-          Student ID Card
-          <span class="footer-dot"></span>
-          بطاقة هوية الطالب
-          <span class="footer-dot"></span>
-        </div>
-      </div>
-    </body></html>`);
-    printWindow.document.close();
-    setTimeout(() => printWindow.print(), 500);
+    // Shared FABLAB card design (components/shared/idCard.js). Education
+    // students have no attendance QR, so the details fill the lower half.
+    const card = buildIdCard({
+      type: 'education',
+      name: student.fullName,
+      photo: student.personalPhoto,
+      rows: [
+        { label: isRTL ? 'رقم الهوية' : 'National ID', value: student.nationalId, ltr: true },
+        { label: isRTL ? 'جوال ولي الأمر' : 'Parent phone', value: student.parentPhoneNumber, ltr: true },
+        { label: isRTL ? 'المدرسة' : 'School', value: student.schoolName, wrap: true, full: true },
+      ],
+      isRTL,
+    });
+    printIdCards([card], { isRTL, title: isRTL ? 'بطاقة طالب' : 'Student ID Card' });
   };
 
   const handlePrintAllStudentsList = (students, education) => {

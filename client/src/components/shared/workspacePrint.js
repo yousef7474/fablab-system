@@ -3,6 +3,7 @@
 // (QR FL:WSM:<national ID>, scanned at «محطة الحضور»). Each opens a print
 // window with its own HTML.
 import { RULES } from '../WorkspaceRegistration/workspaceTerms';
+import { buildIdCard, printIdCards } from './idCard';
 
 const esc = (v) => String(v == null ? '' : v)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -115,50 +116,31 @@ export function printWorkspaceBanner(req) {
   return openPrint(`لوحة ${req.requestNumber}`, html);
 }
 
-// ---------- members' ID cards (4 per A4) ----------
+// ---------- members' ID cards (4 per A4, shared FABLAB card design) ----------
+const dm = (ymd) => { const [y, m, d] = String(ymd || '').split('-'); return y ? { y, md: `${d}/${m}` } : null; };
+const shortRange = (from, to) => {
+  const a = dm(from), b = dm(to);
+  if (!a || !b) return '';
+  return a.y === b.y ? `${a.md} – ${b.md}/${b.y}` : `${a.md}/${a.y} – ${b.md}/${b.y}`;
+};
+const hm = (t) => String(t || '').slice(0, 5);
+
 export function printWorkspaceCards(request, cards, win = null) {
-  const card = ({ member: m, qrDataUrl }, i) => `
-    <div class="card">
-      <div class="hd"><b>بطاقة عضو مساحة عمل</b><small>فاب لاب الأحساء</small></div>
-      <div class="bd">
-        <div class="av">${esc((m.name || '؟').trim().charAt(0))}</div>
-        <h3>${esc(m.name)}</h3>
-        <div class="tags"><span class="t1">${i === 0 ? 'قائد الفريق' : 'عضو الفريق'}</span><span class="t2">مساحة العمل ${esc(unitNo(request.unitCode))}</span></div>
-        <div class="rows">
-          ${m.nationalId ? `<div><small>رقم الهوية</small><b dir="ltr">${esc(m.nationalId)}</b></div>` : ''}
-          <div><small>الفترة</small><b>${esc(request.startDate)} ← ${esc(request.endDate)}</b></div>
-          <div><small>الوقت</small><b dir="ltr">${esc(request.startTime)}–${esc(request.endTime)}</b></div>
-        </div>
-        ${qrDataUrl ? `<img class="qr" src="${qrDataUrl}" alt="QR">` : '<p class="noqr">لا يوجد رقم هوية</p>'}
-      </div>
-      <div class="ft"><img src="${origin()}/found.png"><span>رمز الحضور · ${esc(request.requestNumber)}</span><img src="${origin()}/fablab.png"></div>
-    </div>`;
-  const pages = [];
-  for (let i = 0; i < cards.length; i += 4) pages.push(`<div class="page">${cards.slice(i, i + 4).map((c, k) => card(c, i + k)).join('')}</div>`);
-  const css = `<style>
-    @page { size: A4; margin: 10mm; }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: 'Readex Pro', Tahoma, sans-serif; color: #0f1b2d; }
-    .page { display: grid; grid-template-columns: repeat(2, 72mm); gap: 8mm 12mm; justify-content: center; padding-top: 4mm; }
-    .page + .page { page-break-before: always; }
-    .card { width: 72mm; height: 102mm; border: 1px dashed #b8c2d3; border-radius: 4mm; overflow: hidden; display: flex; flex-direction: column; }
-    .hd { padding: 3mm 4mm; color: #fff; background: linear-gradient(150deg, #0b1729, #1f3d63); text-align: center; }
-    .hd b { display: block; font-size: 10.5pt; } .hd small { font-size: 8pt; opacity: .8; }
-    .bd { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 2.5mm 4mm 0; gap: 1.2mm; }
-    .av { display: grid; place-items: center; width: 13mm; height: 13mm; border-radius: 4mm; background: linear-gradient(135deg, #b3121a, #e0262c); color: #fff; font-size: 15pt; font-weight: 700; }
-    h3 { margin: 0; font-size: 11.5pt; text-align: center; line-height: 1.3; }
-    .tags { display: flex; gap: 1.5mm; }
-    .tags span { font-size: 7.5pt; padding: .4mm 2.2mm; border-radius: 99px; }
-    .t1 { background: #fde8e9; color: #c8161d; } .t2 { background: #e5edf7; color: #1f3d63; }
-    .rows { width: 100%; display: grid; gap: .6mm; margin-top: .5mm; }
-    .rows div { display: flex; justify-content: space-between; font-size: 8pt; border-bottom: 1px solid #eef1f6; padding-bottom: .4mm; }
-    .rows small { color: #5f6c82; }
-    .qr { width: 24mm; height: 24mm; margin-top: 1mm; }
-    .noqr { font-size: 8pt; color: #c8161d; }
-    .ft { display: flex; align-items: center; justify-content: space-between; padding: 1.5mm 3mm; border-top: 1px solid #eef1f6; font-size: 7pt; color: #5f6c82; }
-    .ft img { height: 6mm; }
-    .bar { position: fixed; top: 10px; left: 10px; } .bar button { padding: 10px 18px; border: 0; border-radius: 10px; background: #EE2329; color: #fff; font: 600 14px 'Readex Pro'; cursor: pointer; }
-    @media print { .bar { display: none; } }
-  </style>`;
-  return openPrint(`بطاقات ${request.requestNumber}`, `${css}</head><body><div class="bar"><button onclick="window.print()">طباعة البطاقات</button></div>${pages.join('')}</body>`, win);
+  const time = request.startTime && request.endTime ? `${hm(request.startTime)}–${hm(request.endTime)}` : '';
+  const list = (cards || []).map(({ member: m, qrDataUrl }, i) => buildIdCard({
+    type: 'workspace',
+    roleAr: i === 0 ? 'قائد الفريق' : 'عضو الفريق',
+    roleEn: 'Workspace',
+    name: m.name,
+    memberId: request.requestNumber,
+    memberIdLabel: 'رقم الحجز',
+    qrSrc: qrDataUrl,
+    rows: [
+      { label: 'مساحة العمل', value: request.unitCode ? `WS ${unitNo(request.unitCode)}` : '', ltr: true },
+      { label: 'الفترة', value: shortRange(request.startDate, request.endDate), ltr: true },
+      { label: 'الوقت', value: time, ltr: true },
+    ],
+    isRTL: true,
+  }));
+  return !!printIdCards(list, { isRTL: true, title: `بطاقات ${request.requestNumber}`, win });
 }
