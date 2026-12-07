@@ -565,4 +565,4 @@ const adminSaveSettings = async (req, res) => {
   }
 };
 
-module.exports = { createReviewFlow, pmStatus, requirePM, adminSettings, adminSaveSettings };
+module.exports = { createReviewFlow, pmStatus, requirePM, adminSettings, adminSaveSettings, pmEmployee, isPM };

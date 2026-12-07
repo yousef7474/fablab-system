@@ -113,11 +113,13 @@ exports.getProfile = async (req, res) => {
     const netPoints = totalAwards - totalDeductions;
 
     // Get task stats
-    const tasks = await Task.findAll({
+    const tasks = (await Task.findAll({
       where: { employeeId: employee.employeeId }
-    });
+    })).filter(t => t.acceptance !== 'rejected');
     const taskStats = {
       total: tasks.length,
+      awaiting: tasks.filter(t => t.acceptance === 'awaiting').length,
+      overdue: tasks.filter(t => t.status === 'overdue').length,
       pending: tasks.filter(t => t.status === 'pending').length,
       in_progress: tasks.filter(t => t.status === 'in_progress').length,
       completed: tasks.filter(t => t.status === 'completed').length,
@@ -147,186 +149,7 @@ exports.getProfile = async (req, res) => {
   }
 };
 
-// Get own tasks
-exports.getMyTasks = async (req, res) => {
-  try {
-    const { status } = req.query;
-    const whereClause = { employeeId: req.employee.employeeId };
-    if (status && status !== 'all') whereClause.status = status;
-
-    const tasks = await Task.findAll({
-      where: whereClause,
-      include: [
-        { model: Admin, as: 'creator', attributes: ['fullName', 'role'] },
-        { model: Employee, as: 'employeeCreator', attributes: ['name', 'email'] }
-      ],
-      order: [['dueDate', 'DESC'], ['createdAt', 'DESC']]
-    });
-
-    const formattedTasks = tasks.map(task => {
-      const startDate = task.dueDate;
-      const endDate = task.dueDateEnd || task.dueDate;
-      const start = new Date(startDate);
-      const end = new Date(endDate);
-      const dayCount = Math.ceil((end - start) / (1000 * 60 * 60 * 24)) + 1;
-
-      return {
-        taskId: task.taskId,
-        title: task.title,
-        description: task.description,
-        priority: task.priority,
-        status: task.status,
-        section: task.section,
-        notes: task.notes,
-        creator: task.creator,
-        employeeCreator: task.employeeCreator,
-        createdById: task.createdById,
-        createdByEmployeeId: task.createdByEmployeeId,
-        selfCreated: task.createdByEmployeeId === req.employee.employeeId,
-        startDate,
-        endDate,
-        dueTime: task.dueTime,
-        dayCount,
-        createdAt: task.createdAt
-      };
-    });
-
-    res.json(formattedTasks);
-  } catch (error) {
-    console.error('Get my tasks error:', error);
-    res.status(500).json({ message: 'Server error' });
-  }
-};
-
-// Update own task status
-exports.updateMyTaskStatus = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { status } = req.body;
-    const employee = req.employee;
-
-    if (!['pending', 'in_progress', 'completed', 'cancelled', 'uncompleted', 'pending_review'].includes(status)) {
-      return res.status(400).json({ message: 'Invalid status' });
-    }
-
-    const task = await Task.findOne({
-      where: { taskId: id, employeeId: employee.employeeId },
-      include: [
-        { model: Admin, as: 'creator', attributes: ['adminId', 'fullName', 'email'] }
-      ]
-    });
-
-    if (!task) {
-      return res.status(404).json({ message: 'Task not found or not assigned to you' });
-    }
-
-    // Employees can now change the status of BOTH their self-created
-    // tasks AND tasks the manager assigned to them — the manager
-    // gets notified so they can track progress in real time.
-
-    const previousStatus = task.status;
-    task.status = status;
-    await task.save();
-
-    // Notify the assigning manager on any status change of a
-    // manager-assigned task (fire-and-forget). Skipped for self-created
-    // tasks and for no-op status changes.
-    if (task.createdByEmployeeId !== employee.employeeId
-        && previousStatus !== status
-        && task.creator?.email) {
-      const { sendTaskStatusChangedEmail } = require('../utils/emailService');
-      sendTaskStatusChangedEmail({
-        managerEmail: task.creator.email,
-        managerName: task.creator.fullName,
-        employeeName: employee.name,
-        taskTitle: task.title,
-        previousStatus,
-        newStatus: status,
-        dueDate: task.dueDate,
-        dueDateEnd: task.dueDateEnd
-      }).catch(() => {});
-    }
-
-    // Auto-award point when completed
-    let ratingMessage = null;
-    if (status === 'completed' && previousStatus !== 'completed') {
-      try {
-        await Rating.create({
-          employeeId: employee.employeeId,
-          createdById: task.createdById,
-          type: 'award',
-          points: 1,
-          criteria: 'Task Completed',
-          notes: `Auto-awarded for completing task: ${task.title}`,
-          ratingDate: new Date()
-        });
-        ratingMessage = 'awarded';
-      } catch (e) {
-        console.error('Auto-award error:', e);
-      }
-    }
-
-    // Auto-deduct point when uncompleted
-    if (status === 'uncompleted' && previousStatus !== 'uncompleted') {
-      try {
-        await Rating.create({
-          employeeId: employee.employeeId,
-          createdById: task.createdById,
-          type: 'deduction',
-          points: 1,
-          criteria: 'Task Uncompleted',
-          notes: `Auto-deducted for uncompleted task: ${task.title}`,
-          ratingDate: new Date()
-        });
-        ratingMessage = 'deducted';
-      } catch (e) {
-        console.error('Auto-deduct error:', e);
-      }
-    }
-
-    res.json({
-      task,
-      ratingMessage,
-      awardedRating: ratingMessage === 'awarded',
-      deductedRating: ratingMessage === 'deducted'
-    });
-  } catch (error) {
-    console.error('Update task status error:', error);
-    res.status(500).json({ message: 'Server error' });
-  }
-};
-
-// Create task for self
-exports.createMyTask = async (req, res) => {
-  try {
-    const employee = req.employee;
-    const { title, description, dueDate, dueDateEnd, dueTime, priority, section, notes } = req.body;
-
-    if (!title || !dueDate) {
-      return res.status(400).json({ message: 'Title and due date are required' });
-    }
-
-    const task = await Task.create({
-      title,
-      description: description || null,
-      employeeId: employee.employeeId,
-      createdById: null,
-      createdByEmployeeId: employee.employeeId,
-      dueDate,
-      dueDateEnd: dueDateEnd || null,
-      dueTime: dueTime || null,
-      priority: priority || 'medium',
-      section: section || employee.section,
-      notes: notes || null,
-      status: 'pending'
-    });
-
-    res.status(201).json(task);
-  } catch (error) {
-    console.error('Create my task error:', error);
-    res.status(500).json({ message: 'Server error', error: error.message });
-  }
-};
+// Own tasks: controllers/employeeTaskController.js
 
 // Get own evaluations
 exports.getMyEvaluations = async (req, res) => {
@@ -395,29 +218,40 @@ exports.getMySchedule = async (req, res) => {
     const tasks = await Task.findAll({
       where: {
         employeeId: employee.employeeId,
-        status: { [Op.notIn]: ['cancelled'] }
+        status: { [Op.notIn]: ['cancelled'] },
+        acceptance: { [Op.ne]: 'rejected' }
       },
-      include: [{ model: Admin, as: 'creator', attributes: ['fullName'] }],
+      include: [
+        { model: Admin, as: 'creator', attributes: ['fullName'] },
+        { model: Employee, as: 'employeeCreator', attributes: ['name'] }
+      ],
       order: [['dueDate', 'ASC']]
     });
 
-    const taskEvents = tasks.map(task => ({
-      id: task.taskId,
-      title: task.title,
-      date: task.dueDate,
-      endDate: task.dueDateEnd || task.dueDate,
-      startTime: task.dueTime,
-      endTime: task.dueTimeEnd,
-      type: 'task',
-      priority: task.priority,
-      status: task.status,
-      section: task.section,
-      description: task.description,
-      creatorName: task.creator?.fullName,
-      createdById: task.createdById,
-      createdByEmployeeId: task.createdByEmployeeId,
-      selfCreated: task.createdByEmployeeId === employee.employeeId
-    }));
+    const { taskDays } = require('../utils/taskFlow');
+    const taskEvents = tasks.map(task => {
+      const checks = task.dayChecks || {};
+      return {
+        id: task.taskId,
+        title: task.title,
+        date: task.dueDate,
+        endDate: task.dueDateEnd || task.dueDate,
+        startTime: task.dueTime,
+        endTime: task.dueTimeEnd,
+        type: 'task',
+        priority: task.priority,
+        status: task.status,
+        section: task.section,
+        description: task.description,
+        creatorName: task.creator?.fullName || (task.createdByEmployeeId !== employee.employeeId ? task.employeeCreator?.name : null),
+        createdById: task.createdById,
+        createdByEmployeeId: task.createdByEmployeeId,
+        selfCreated: task.createdByEmployeeId === employee.employeeId,
+        acceptance: task.acceptance || 'accepted',
+        employeeCanChangeStatus: task.employeeCanChangeStatus !== false,
+        days: taskDays(task).map(d => ({ date: d, done: !!checks[d]?.done }))
+      };
+    });
 
     // 2. Get all approved appointments (same schedule as admin/manager)
     const registrations = await Registration.findAll({

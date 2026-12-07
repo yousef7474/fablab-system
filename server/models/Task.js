@@ -56,7 +56,7 @@ const Task = sequelize.define('Task', {
     defaultValue: 'medium'
   },
   status: {
-    type: DataTypes.ENUM('pending', 'in_progress', 'completed', 'cancelled', 'uncompleted', 'pending_review'),
+    type: DataTypes.ENUM('pending', 'in_progress', 'completed', 'cancelled', 'uncompleted', 'pending_review', 'overdue'),
     defaultValue: 'pending'
   },
   section: {
@@ -68,6 +68,23 @@ const Task = sequelize.define('Task', {
     type: DataTypes.TEXT,
     allowNull: true
   },
+  // ── Assignment workflow (utils/taskFlow.js) ──
+  // Co-assignees of one task share a groupId (one row per employee).
+  groupId: { type: DataTypes.UUID, allowNull: true },
+  // Who assigned it: admin (manager) | pm (project manager) | employee
+  // (a colleague added them to their own task) | self.
+  assignerType: { type: DataTypes.STRING(16), allowNull: true },
+  // awaiting → the assignee has not answered yet; accepted | rejected.
+  acceptance: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'accepted' },
+  responseReason: { type: DataTypes.TEXT, allowNull: true },
+  responseNote: { type: DataTypes.TEXT, allowNull: true },
+  respondedAt: { type: DataTypes.DATE, allowNull: true },
+  // false → only the assigner (manager / PM) changes the status.
+  employeeCanChangeStatus: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  // Multi-day tasks: { 'YYYY-MM-DD': { done: true, at } } per day.
+  dayChecks: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
+  statusNote: { type: DataTypes.TEXT, allowNull: true },
+  overdueNotifiedAt: { type: DataTypes.DATE, allowNull: true },
   reminderSent: {
     type: DataTypes.BOOLEAN,
     defaultValue: false,

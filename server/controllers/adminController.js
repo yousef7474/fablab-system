@@ -1150,7 +1150,8 @@ exports.getSchedule = async (req, res) => {
       const { Task, Employee, Admin: AdminModel } = require('../models');
 
       const taskWhereClause = {
-        status: { [Op.ne]: 'cancelled' }
+        status: { [Op.ne]: 'cancelled' },
+        acceptance: { [Op.ne]: 'rejected' }
       };
 
       if (section) {
@@ -1186,7 +1187,9 @@ exports.getSchedule = async (req, res) => {
         creatorName: task.creator?.fullName || task.employeeCreator?.name,
         creatorRole: task.creator?.role || (task.createdByEmployeeId ? 'employee' : null),
         description: task.description,
-        dueDateEnd: task.dueDateEnd
+        dueDateEnd: task.dueDateEnd,
+        acceptance: task.acceptance || 'accepted',
+        employeeCanChangeStatus: task.employeeCanChangeStatus !== false
       }));
 
       return res.json([...scheduleItems, ...taskItems]);

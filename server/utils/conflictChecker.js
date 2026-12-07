@@ -152,6 +152,7 @@ const checkTimeSlotAvailability = async (section, date, startTime, endTime, excl
         section: section,
         blocksCalendar: true,
         status: { [Op.notIn]: ['completed', 'cancelled'] },
+        acceptance: { [Op.ne]: 'rejected' },
         [Op.or]: [
           { dueDate: date },
           {
@@ -285,6 +286,7 @@ const getAvailableTimeSlots = async (section, date) => {
         section: section,
         blocksCalendar: true,
         status: { [Op.notIn]: ['completed', 'cancelled'] },
+        acceptance: { [Op.ne]: 'rejected' },
         [Op.or]: [
           { dueDate: date },
           {

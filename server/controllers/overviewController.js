@@ -365,13 +365,14 @@ const _employees = async (c, todayAppointments, workshopsToday) => {
       where: {
         employeeId: { [Op.in]: ids },
         status: { [Op.ne]: 'cancelled' },
+        acceptance: { [Op.ne]: 'rejected' },
         [Op.or]: [
-          { status: { [Op.in]: ['pending', 'in_progress', 'pending_review', 'uncompleted'] } },
+          { status: { [Op.in]: ['pending', 'in_progress', 'pending_review', 'uncompleted', 'overdue'] } },
           { updatedAt: { [Op.gte]: startOf(c.weekStart) } },
           { dueDate: { [Op.gte]: c.weekStart } }
         ]
       },
-      attributes: ['taskId', 'employeeId', 'title', 'dueDate', 'dueDateEnd', 'dueTime', 'dueTimeEnd', 'priority', 'status', 'section', 'updatedAt']
+      attributes: ['taskId', 'employeeId', 'title', 'dueDate', 'dueDateEnd', 'dueTime', 'dueTimeEnd', 'priority', 'status', 'section', 'updatedAt', 'acceptance', 'dayChecks']
     }), []),
     safe('activity', () => EmployeeActivity.findAll({ where: { date: c.today, employeeId: { [Op.in]: ids } } }), []),
     safe('staff', () => FablabStaff.findAll({ attributes: ['staffId', 'name', 'email'] }), []),
@@ -391,8 +392,8 @@ const _employees = async (c, todayAppointments, workshopsToday) => {
   return employees.map(e => {
     const sections = (Array.isArray(e.sections) && e.sections.length ? e.sections : [e.section]).filter(Boolean);
     const mine = tasks.filter(t => t.employeeId === e.employeeId);
-    const open = mine.filter(t => ['pending', 'in_progress', 'pending_review', 'uncompleted'].includes(t.status));
-    const overdue = open.filter(t => (dateStr(t.dueDateEnd) || dateStr(t.dueDate) || '9999') < c.today);
+    const open = mine.filter(t => ['pending', 'in_progress', 'pending_review', 'uncompleted', 'overdue'].includes(t.status));
+    const overdue = open.filter(t => t.status === 'overdue' || (dateStr(t.dueDateEnd) || dateStr(t.dueDate) || '9999') < c.today);
 
     const items = [];
     for (const t of mine) {
@@ -401,7 +402,8 @@ const _employees = async (c, todayAppointments, workshopsToday) => {
       if (!from || from > c.today || to < c.today) continue;
       items.push({
         kind: 'task', title: t.title, start: hm(t.dueTime), end: hm(t.dueTimeEnd),
-        status: t.status, priority: t.priority, where: t.section ? (SECTION_AR[t.section] || t.section) : null
+        status: t.status, priority: t.priority, where: t.section ? (SECTION_AR[t.section] || t.section) : null,
+        awaiting: t.acceptance === 'awaiting', doneToday: !!(t.dayChecks && t.dayChecks[c.today]?.done)
       });
     }
     for (const w of workshopsToday) {
@@ -436,6 +438,7 @@ const _employees = async (c, todayAppointments, workshopsToday) => {
         open: open.length,
         inProgress: open.filter(t => t.status === 'in_progress').length,
         overdue: overdue.length,
+        awaiting: open.filter(t => t.acceptance === 'awaiting').length,
         doneThisWeek: mine.filter(t => t.status === 'completed' && new Date(t.updatedAt) >= startOf(c.weekStart)).length
       }
     };
@@ -716,11 +719,21 @@ exports.calendarSchedule = async (req, res) => {
     const tasks = await Task.findAll({
       where: {
         status: { [Op.ne]: 'cancelled' },
+        acceptance: { [Op.ne]: 'rejected' },
         [Op.or]: [{ dueDate: { [Op.between]: [from, to] } }, { dueDateEnd: { [Op.between]: [from, to] } }]
       },
-      attributes: ['taskId', 'title', 'dueDate', 'dueDateEnd', 'dueTime', 'dueTimeEnd', 'section', 'priority', 'status'],
+      attributes: ['taskId', 'groupId', 'title', 'dueDate', 'dueDateEnd', 'dueTime', 'dueTimeEnd', 'section', 'priority', 'status'],
       include: [{ model: Employee, as: 'assignee', attributes: ['name'] }]
     });
+    // A task shared by several employees is one entry with all their names.
+    const merged = [];
+    const byGroup = {};
+    for (const t of tasks) {
+      if (t.groupId && byGroup[t.groupId]) { byGroup[t.groupId].names.push(t.assignee?.name); continue; }
+      const x = { t, names: [t.assignee?.name] };
+      if (t.groupId) byGroup[t.groupId] = x;
+      merged.push(x);
+    }
     res.set('Cache-Control', 'no-store');
     res.json([
       ...regs.map(r => ({
@@ -730,10 +743,10 @@ exports.calendarSchedule = async (req, res) => {
         endTime: r.visitEndTime || r.endTime,
         section: SECTION_AR[r.fablabSection] || r.fablabSection
       })),
-      ...tasks.map(t => ({
+      ...merged.map(({ t, names }) => ({
         id: t.taskId, type: 'task', title: t.title, date: t.dueDate, dueDateEnd: t.dueDateEnd,
         startTime: t.dueTime, endTime: t.dueTimeEnd, section: SECTION_AR[t.section] || t.section,
-        priority: t.priority, status: t.status, assignee: t.assignee?.name || null
+        priority: t.priority, status: t.status, assignee: names.filter(Boolean).join('، ') || null
       }))
     ]);
   } catch (err) {

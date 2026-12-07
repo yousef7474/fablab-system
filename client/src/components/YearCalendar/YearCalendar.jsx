@@ -60,6 +60,9 @@ const inRange = (iso, start, end) => iso >= start && iso <= (end || start);
 //                Fetches use /employee/calendar-events instead.
 //   showSchedule — with readOnly: still show the registrations + tasks
 //                overlay (read from the client's /admin/schedule).
+// Task statuses as the employees and managers see them (server: utils/taskFlow.js).
+const TASK_STATUS_AR = { pending: 'لم تبدأ', in_progress: 'قيد التنفيذ', completed: 'مكتملة', overdue: 'متأخرة', pending_review: 'بانتظار المراجعة', uncompleted: 'غير مكتملة', cancelled: 'ملغاة' };
+
 const YearCalendar = ({ apiClient, readOnly = false, showSchedule = false } = {}) => {
   const { i18n } = useTranslation();
   const isRTL = i18n.language === 'ar';
@@ -177,8 +180,8 @@ const YearCalendar = ({ apiClient, readOnly = false, showSchedule = false } = {}
           description: [
             it.assignee && `${isRTL ? 'المكلّف' : 'Assignee'}: ${it.assignee}`,
             it.section && `${isRTL ? 'القسم' : 'Section'}: ${it.section}`,
-            it.priority && `${isRTL ? 'الأولوية' : 'Priority'}: ${it.priority}`,
-            it.status && `${isRTL ? 'الحالة' : 'Status'}: ${it.status}`
+            it.priority && `${isRTL ? 'الأولوية' : 'Priority'}: ${isRTL ? ({ high: 'عالية', medium: 'متوسطة', low: 'منخفضة', urgent: 'عاجلة' }[it.priority] || it.priority) : it.priority}`,
+            it.status && `${isRTL ? 'الحالة' : 'Status'}: ${it.acceptance === 'awaiting' ? (isRTL ? 'بانتظار قبول الموظف' : 'awaiting acceptance') : isRTL ? (TASK_STATUS_AR[it.status] || it.status) : it.status}`
           ].filter(Boolean).join(' · ') || null,
           assignedTo: it.assignee || null,
           isReadOnly: true,

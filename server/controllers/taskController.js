@@ -1,104 +1,8 @@
+const crypto = require('crypto');
 const { Task, Employee, Admin, Rating } = require('../models');
 const { Op } = require('sequelize');
-const path = require('path');
-const sgMail = require('@sendgrid/mail');
+const { shape, groupsOf, emailAssigned, blocksByDefault, ALL_STATUSES } = require('../utils/taskFlow');
 const { sendTaskRatingEmail } = require('../utils/emailService');
-
-// Absolute-path .env load — matches the pattern used elsewhere so
-// SENDGRID_API_KEY is definitely picked up regardless of pm2 cwd.
-require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
-if (process.env.SENDGRID_API_KEY) sgMail.setApiKey(process.env.SENDGRID_API_KEY);
-
-// Fire-and-forget: email an employee that a new task has been
-// assigned to them. Never blocks task creation, never throws — a
-// misconfigured SendGrid must not break the manager's workflow.
-const _sendTaskAssignedEmail = async ({ task, employee, creator }) => {
-  try {
-    if (!process.env.SENDGRID_API_KEY || !process.env.SENDGRID_FROM_EMAIL) return;
-    if (!employee?.email) return;
-
-    const safe = (v) => String(v == null ? '' : v)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-
-    const priorityAr = task.priority === 'high' ? '🔴 مرتفعة'
-      : task.priority === 'low' ? '🟢 منخفضة' : '🟡 متوسطة';
-    const priorityColor = task.priority === 'high' ? '#dc2626'
-      : task.priority === 'low' ? '#16a34a' : '#f59e0b';
-
-    const dueRange = task.dueDateEnd && task.dueDateEnd !== task.dueDate
-      ? `${task.dueDate} → ${task.dueDateEnd}`
-      : task.dueDate;
-    const timeRange = task.dueTimeEnd && task.dueTime
-      ? `${String(task.dueTime).slice(0, 5)} – ${String(task.dueTimeEnd).slice(0, 5)}`
-      : task.dueTime ? String(task.dueTime).slice(0, 5) : '';
-
-    const html = `
-<div style="font-family: 'Tajawal','Segoe UI',Tahoma,sans-serif; background:#f5f7fa; padding:24px 0;" dir="rtl">
-  <div style="max-width:640px; margin:0 auto; background:#fff; border-radius:14px; overflow:hidden; box-shadow:0 6px 24px rgba(15,23,42,0.10);">
-    <div style="background:linear-gradient(135deg, ${priorityColor}, #0f172a); color:#fff; padding:22px 28px;">
-      <div style="font-size:12px; letter-spacing:1.2px; opacity:0.85">FABLAB الأحساء · مهمة جديدة</div>
-      <h1 style="margin:6px 0 0; font-size:20px; font-weight:800">📋 تم تعيين مهمة جديدة لك</h1>
-    </div>
-    <div style="padding:24px 28px; color:#0f172a;">
-      <p style="margin:0 0 14px; font-size:14px; line-height:1.75">
-        مرحباً <strong>${safe(employee.name)}</strong>،<br>
-        قام <strong>${safe(creator?.fullName || 'المدير')}</strong> بإسناد مهمة جديدة لك بالتفاصيل التالية:
-      </p>
-      <div style="background:#f8fafc; border-inline-start:4px solid ${priorityColor}; padding:14px 18px; border-radius:8px; margin-bottom:16px">
-        <div style="font-size:16px; font-weight:800; color:#0f172a; margin-bottom:6px">${safe(task.title)}</div>
-        ${task.description ? `<div style="font-size:13px; color:#475569; line-height:1.7; white-space:pre-wrap">${safe(task.description)}</div>` : ''}
-      </div>
-
-      <table style="width:100%; font-size:13px; border-collapse:collapse; margin-bottom:16px">
-        <tr>
-          <td style="padding:8px 0; color:#64748b; width:150px">📅 تاريخ الاستحقاق:</td>
-          <td style="padding:8px 0; font-weight:800; direction:ltr; text-align:right">${safe(dueRange)}</td>
-        </tr>
-        ${timeRange ? `
-        <tr>
-          <td style="padding:8px 0; color:#64748b">🕒 الوقت:</td>
-          <td style="padding:8px 0; font-weight:700; direction:ltr; text-align:right">${safe(timeRange)}</td>
-        </tr>` : ''}
-        <tr>
-          <td style="padding:8px 0; color:#64748b">⚡ الأولوية:</td>
-          <td style="padding:8px 0; font-weight:800; color:${priorityColor}">${priorityAr}</td>
-        </tr>
-        ${task.section ? `
-        <tr>
-          <td style="padding:8px 0; color:#64748b">🏷 القسم:</td>
-          <td style="padding:8px 0; font-weight:700">${safe(task.section)}</td>
-        </tr>` : ''}
-      </table>
-
-      ${task.notes ? `
-        <div style="background:#eff6ff; border-inline-start:4px solid #3b82f6; padding:12px 16px; border-radius:8px; margin-bottom:16px">
-          <div style="font-size:12px; font-weight:800; color:#1e40af; margin-bottom:4px">📝 ملاحظات المدير</div>
-          <div style="font-size:13px; color:#1e3a8a; white-space:pre-wrap; line-height:1.7">${safe(task.notes)}</div>
-        </div>` : ''}
-
-      <p style="margin:20px 0 0; color:#64748b; font-size:12.5px">
-        يمكنك متابعة وتحديث حالة المهمة من لوحة الموظف.<br>
-        فريق فاب لاب الأحساء
-      </p>
-    </div>
-  </div>
-</div>`;
-
-    await sgMail.send({
-      to: employee.email,
-      from: {
-        email: process.env.SENDGRID_FROM_EMAIL,
-        name: process.env.SENDGRID_FROM_NAME || 'FABLAB Al-Ahsa'
-      },
-      subject: `📋 مهمة جديدة: ${task.title}`,
-      html
-    });
-    console.log(`✉️  Task assigned email sent to ${employee.email} for task "${task.title}"`);
-  } catch (err) {
-    console.error('task-assigned email failed:', err?.response?.body || err.message);
-  }
-};
 
 /**
  * Get all tasks with optional filters
@@ -175,39 +79,9 @@ exports.getGroupedTasks = async (req, res) => {
       order: [['dueDate', 'DESC'], ['createdAt', 'DESC']]
     });
 
-    // Format tasks with consistent structure
-    const formattedTasks = tasks.map(task => {
-      const startDate = task.dueDate;
-      const endDate = task.dueDateEnd || task.dueDate;
-
-      // Calculate day count
-      const start = new Date(startDate);
-      const end = new Date(endDate);
-      const dayCount = Math.ceil((end - start) / (1000 * 60 * 60 * 24)) + 1;
-
-      return {
-        taskId: task.taskId,
-        title: task.title,
-        description: task.description,
-        priority: task.priority,
-        status: task.status,
-        section: task.section,
-        notes: task.notes,
-        assignee: task.assignee,
-        creator: task.creator,
-        employeeCreator: task.employeeCreator,
-        employeeId: task.employeeId,
-        createdById: task.createdById,
-        createdByEmployeeId: task.createdByEmployeeId,
-        startDate,
-        endDate,
-        dueTime: task.dueTime,
-        dayCount,
-        createdAt: task.createdAt
-      };
-    });
-
-    res.json(formattedTasks);
+    // One shape for every task list (acceptance, per-day checks, co-assignees).
+    const groups = await groupsOf(tasks);
+    res.json(tasks.map(t => shape(t, { co: groups[t.groupId] || [] })));
   } catch (error) {
     console.error('Error fetching tasks:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
@@ -259,6 +133,7 @@ exports.checkConflicts = async (req, res) => {
       const whereClause = {
         employeeId: empId,
         status: { [Op.notIn]: ['cancelled'] },
+        acceptance: { [Op.ne]: 'rejected' },
         [Op.or]: [
           // Task starts within new range
           { dueDate: { [Op.between]: [dueDate, dateEnd] } },
@@ -316,60 +191,74 @@ exports.checkConflicts = async (req, res) => {
 exports.createTask = async (req, res) => {
   try {
     const { title, description, employeeId, dueDate, dueDateEnd, dueTime, priority, section, notes } = req.body;
+    // Several employees on one task: one row each, sharing a groupId, so
+    // each one accepts / rejects and tracks it on their own schedule.
+    const ids = [...new Set((Array.isArray(req.body.employeeIds) && req.body.employeeIds.length ? req.body.employeeIds : [employeeId]).filter(Boolean))];
 
     // Validate required fields
-    if (!title || !employeeId || !dueDate) {
+    if (!title || !ids.length || !dueDate) {
       return res.status(400).json({
         message: 'Title, employee, and due date are required',
         messageAr: 'العنوان والموظف وتاريخ الاستحقاق مطلوبة'
       });
     }
+    if (dueDateEnd && dueDateEnd < dueDate) {
+      return res.status(400).json({ message: 'End date before start date', messageAr: 'تاريخ النهاية قبل تاريخ البداية' });
+    }
 
-    // Verify employee exists
-    const employee = await Employee.findByPk(employeeId);
-    if (!employee) {
+    // Verify employees exist
+    const employees = await Employee.findAll({ where: { employeeId: { [Op.in]: ids } } });
+    if (employees.length !== ids.length) {
       return res.status(404).json({
         message: 'Employee not found',
         messageAr: 'الموظف غير موجود'
       });
     }
 
-    const { dueTimeEnd, blocksCalendar } = req.body;
-
-    // Create a single task (with optional end date for multi-day assignments)
-    const task = await Task.create({
-      title,
-      description,
-      employeeId,
-      createdById: req.admin.adminId,
-      dueDate,
-      dueDateEnd: dueDateEnd || null,
-      dueTime: dueTime || null,
-      dueTimeEnd: dueTimeEnd || null,
-      blocksCalendar: blocksCalendar || false,
-      priority: priority || 'medium',
-      section: section || employee.section,
-      notes
-    });
+    const { dueTimeEnd } = req.body;
+    // joinTaskId: add more employees to an existing task (edit → add people).
+    let groupId = ids.length > 1 ? crypto.randomUUID() : null;
+    if (req.body.joinTaskId) {
+      const base = await Task.findByPk(req.body.joinTaskId);
+      if (base) {
+        if (!base.groupId) await base.update({ groupId: crypto.randomUUID() });
+        groupId = base.groupId;
+      }
+    }
+    const created = [];
+    for (const employee of employees) {
+      const task = await Task.create({
+        title,
+        description,
+        employeeId: employee.employeeId,
+        createdById: req.admin.adminId,
+        dueDate,
+        dueDateEnd: dueDateEnd && dueDateEnd !== dueDate ? dueDateEnd : null,
+        dueTime: dueTime || null,
+        dueTimeEnd: dueTimeEnd || null,
+        blocksCalendar: blocksByDefault(req.body),
+        priority: priority || 'medium',
+        section: (ids.length === 1 && section) || employee.section || section,
+        notes,
+        groupId,
+        assignerType: 'admin',
+        acceptance: 'awaiting',
+        employeeCanChangeStatus: req.body.employeeCanChangeStatus !== false
+      });
+      created.push(task);
+      // Invitation to accept / reject (fire-and-forget).
+      emailAssigned(task, employee, req.admin.fullName || 'المدير', 'المدير').catch(() => {});
+    }
 
     // Fetch with associations
-    const createdTask = await Task.findByPk(task.taskId, {
+    const createdTask = await Task.findByPk(created[0].taskId, {
       include: [
         { model: Employee, as: 'assignee', attributes: ['employeeId', 'name', 'email', 'section'] },
         { model: Admin, as: 'creator', attributes: ['adminId', 'fullName', 'role'] }
       ]
     });
 
-    // Fire-and-forget: email the assignee about their new task. The
-    // client calls this endpoint in a loop when a manager assigns to
-    // multiple employees, so each employee gets their own email.
-    _sendTaskAssignedEmail({
-      task: createdTask,
-      employee: createdTask?.assignee,
-      creator: createdTask?.creator
-    }).catch(() => {});
-
-    res.status(201).json(createdTask);
+    res.status(201).json({ ...createdTask.toJSON(), created: created.length, groupId });
   } catch (error) {
     console.error('Error creating task:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
@@ -382,7 +271,7 @@ exports.createTask = async (req, res) => {
 exports.updateTask = async (req, res) => {
   try {
     const { id } = req.params;
-    const { title, description, employeeId, dueDate, dueTime, dueTimeEnd, blocksCalendar, priority, status, section, notes } = req.body;
+    const { title, description, employeeId, dueDate, dueDateEnd, dueTime, dueTimeEnd, blocksCalendar, priority, status, section, notes, employeeCanChangeStatus } = req.body;
 
     const task = await Task.findByPk(id);
 
@@ -409,6 +298,8 @@ exports.updateTask = async (req, res) => {
       description: description !== undefined ? description : task.description,
       employeeId: employeeId !== undefined ? employeeId : task.employeeId,
       dueDate: dueDate !== undefined ? dueDate : task.dueDate,
+      dueDateEnd: dueDateEnd !== undefined ? (dueDateEnd && dueDateEnd !== (dueDate || task.dueDate) ? dueDateEnd : null) : task.dueDateEnd,
+      employeeCanChangeStatus: employeeCanChangeStatus !== undefined ? employeeCanChangeStatus !== false : task.employeeCanChangeStatus,
       dueTime: dueTime !== undefined ? dueTime : task.dueTime,
       dueTimeEnd: dueTimeEnd !== undefined ? dueTimeEnd : task.dueTimeEnd,
       blocksCalendar: blocksCalendar !== undefined ? blocksCalendar : task.blocksCalendar,
@@ -417,6 +308,24 @@ exports.updateTask = async (req, res) => {
       section: section !== undefined ? section : task.section,
       notes: notes !== undefined ? notes : task.notes
     });
+
+    // A task shared by several employees stays one task: copy the shared
+    // details to every co-assignee's row (their own status / answer stay).
+    if (task.groupId) {
+      const shared = {};
+      ['title', 'description', 'dueDate', 'dueDateEnd', 'dueTime', 'dueTimeEnd', 'blocksCalendar', 'priority', 'notes', 'employeeCanChangeStatus']
+        .forEach(k => { shared[k] = task[k]; });
+      await Task.update(shared, { where: { groupId: task.groupId, taskId: { [require('sequelize').Op.ne]: task.taskId } } });
+    }
+    // Moving the date forward takes an overdue task out of «متأخرة»; the
+    // scheduler marks it again if the new time passes.
+    if (dueDate !== undefined || dueDateEnd !== undefined || dueTimeEnd !== undefined) {
+      const { isPastDue } = require('../utils/taskFlow');
+      const rows = task.groupId ? await Task.findAll({ where: { groupId: task.groupId } }) : [task];
+      for (const r of rows) {
+        if (r.status === 'overdue' && !isPastDue(r)) await r.update({ status: 'in_progress', overdueNotifiedAt: null });
+      }
+    }
 
     const updatedTask = await Task.findByPk(id, {
       include: [
@@ -448,7 +357,9 @@ exports.deleteTask = async (req, res) => {
       });
     }
 
-    await task.destroy();
+    // ?group=1 removes the task for every co-assignee.
+    if (req.query.group === '1' && task.groupId) await Task.destroy({ where: { groupId: task.groupId } });
+    else await task.destroy();
 
     res.json({
       message: 'Task deleted successfully',
@@ -467,7 +378,8 @@ exports.getTasksForCalendar = async (req, res) => {
   try {
     const { section, employeeId } = req.query;
     const whereClause = {
-      status: { [Op.ne]: 'cancelled' }
+      status: { [Op.ne]: 'cancelled' },
+      acceptance: { [Op.ne]: 'rejected' }
     };
 
     if (section) whereClause.section = section;
@@ -517,7 +429,7 @@ exports.updateTaskStatus = async (req, res) => {
     const { id } = req.params;
     const { status } = req.body;
 
-    if (!['pending', 'in_progress', 'completed', 'cancelled', 'uncompleted', 'pending_review'].includes(status)) {
+    if (!ALL_STATUSES.includes(status)) {
       return res.status(400).json({
         message: 'Invalid status',
         messageAr: 'حالة غير صالحة'

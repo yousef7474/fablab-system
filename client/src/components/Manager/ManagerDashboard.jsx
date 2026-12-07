@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -24,6 +24,8 @@ import { ManagerPlansTab } from '../ExecutionPlans/ManagerPlans';
 import { ManagerRequestsTab } from '../Requests/ManagerRequests';
 import '../shared/ScheduleV2.css';
 import YearCalendar from '../YearCalendar/YearCalendar';
+import AssignedTasksBoard from '../Tasks/AssignedTasksBoard';
+import NotificationsPanel, { useUnreadNotifications } from '../Tasks/NotificationsPanel';
 import '../Admin/Admin.css';
 import './Manager.css';
 import WorkspaceRequests from '../shared/WorkspaceRequests';
@@ -98,7 +100,8 @@ const ManagerDashboard = () => {
   const isRTL = i18n.language === 'ar';
 
   // Valid tabs for URL persistence
-  const validTabs = ['schedule', 'tasks', 'employees', 'todos', 'workspaces', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'year-calendar', 'settings'];
+  const [unreadNotifications, , setUnreadNotifications] = useUnreadNotifications(api, 'manager');
+  const validTabs = ['schedule', 'tasks', 'notifications', 'employees', 'todos', 'workspaces', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'year-calendar', 'settings'];
 
   // Get initial tab from URL, localStorage, or default to 'schedule'
   const getInitialTab = () => {
@@ -131,6 +134,7 @@ const ManagerDashboard = () => {
   const [showTaskModal, setShowTaskModal] = useState(false);
   const [selectedTask, setSelectedTask] = useState(null);
   const [taskLoading, setTaskLoading] = useState(false);
+  const [taskBoardKey, setTaskBoardKey] = useState(0);
   const [taskForm, setTaskForm] = useState({
     title: '',
     description: '',
@@ -141,7 +145,8 @@ const ManagerDashboard = () => {
     dueDateEnd: '', // For date range
     dueTime: '',
     dueTimeEnd: '', // End time for time blocking
-    blocksCalendar: false, // Whether to block customer appointments
+    blocksCalendar: true, // Block customer appointments in the task's time range
+    employeeCanChangeStatus: true, // false → only the manager changes / closes it
     priority: 'medium',
     section: '',
     notes: ''
@@ -177,10 +182,6 @@ const ManagerDashboard = () => {
   });
   const [customCriteria, setCustomCriteria] = useState('');
 
-  const [groupedTasks, setGroupedTasks] = useState([]);
-  const [taskStatusFilter, setTaskStatusFilter] = useState('all');
-  const [taskSectionFilter, setTaskSectionFilter] = useState('all');
-  const [taskEmployeeFilter, setTaskEmployeeFilter] = useState('all');
 
   // Intern state (University Training)
   const [interns, setInterns] = useState([]);
@@ -310,6 +311,7 @@ const ManagerDashboard = () => {
   }, [theme]);
 
   // Sync URL with active tab and save to localStorage
+  const tabHistoryReady = useRef(false);
   useEffect(() => {
     // Save to localStorage
     localStorage.setItem('managerActiveTab', activeTab);
@@ -322,8 +324,12 @@ const ManagerDashboard = () => {
       } else {
         searchParams.set('tab', activeTab);
       }
-      setSearchParams(searchParams, { replace: true });
+      // First sync only fixes the URL; every tab the user opens afterwards
+      // is a history entry, so the browser back arrow returns to the
+      // previous tab instead of leaving the dashboard.
+      setSearchParams(searchParams, { replace: !tabHistoryReady.current });
     }
+    tabHistoryReady.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
@@ -693,32 +699,31 @@ const ManagerDashboard = () => {
   const handleTodoNextMonth = () => setTodoCalendarDate(addMonths(todoCalendarDate, 1));
 
   // Task CRUD operations
+  const taskPayload = () => ({
+    title: taskForm.title,
+    description: taskForm.description,
+    dueDate: taskForm.dueDate,
+    dueDateEnd: taskForm.dueDateEnd || null,
+    dueTime: taskForm.dueTime || null,
+    dueTimeEnd: taskForm.dueTimeEnd || null,
+    blocksCalendar: taskForm.dueTime && taskForm.dueTimeEnd ? taskForm.blocksCalendar !== false : !!taskForm.blocksCalendar,
+    priority: taskForm.priority,
+    notes: taskForm.notes,
+    employeeCanChangeStatus: taskForm.employeeCanChangeStatus !== false
+  });
+  // One task for all the chosen employees: each gets it on their schedule
+  // and an email to accept / reject it.
   const createTasksForEmployees = async (employeeIds) => {
-    const promises = [];
-    for (const employeeId of employeeIds) {
-      const employee = employees.find(e => e.employeeId === employeeId);
-      promises.push(api.post('/tasks', {
-        title: taskForm.title,
-        description: taskForm.description,
-        employeeId,
-        dueDate: taskForm.dueDate,
-        dueDateEnd: taskForm.dueDateEnd || null,
-        dueTime: taskForm.dueTime,
-        dueTimeEnd: taskForm.dueTimeEnd || null,
-        blocksCalendar: taskForm.blocksCalendar,
-        priority: taskForm.priority,
-        section: employee?.section || taskForm.section,
-        notes: taskForm.notes
-      }));
-    }
-    await Promise.all(promises);
+    const single = employeeIds.length === 1 ? employees.find(e => e.employeeId === employeeIds[0]) : null;
+    await api.post('/tasks', { ...taskPayload(), employeeIds, section: single?.section || taskForm.section || undefined });
     toast.success(isRTL
-      ? `تم إنشاء ${employeeIds.length} مهمة بنجاح`
-      : `${employeeIds.length} task(s) created successfully`);
+      ? (employeeIds.length > 1 ? `أُسندت المهمة إلى ${employeeIds.length} موظفين — بانتظار قبولهم` : 'أُسندت المهمة — بانتظار قبول الموظف')
+      : `Task assigned to ${employeeIds.length} employee(s)`);
     setShowTaskModal(false);
     resetTaskForm();
     fetchSchedule();
     fetchGroupedTasks();
+    setTaskBoardKey(k => k + 1);
   };
 
   const handleCreateTask = async () => {
@@ -781,50 +786,35 @@ const ManagerDashboard = () => {
 
     setTaskLoading(true);
     try {
-      if (taskForm.selectAllEmployees || (taskForm.employeeIds && taskForm.employeeIds.length > 1)) {
-        // Reassigning to multiple employees: delete old task, create new ones
-        const employeeIds = taskForm.selectAllEmployees
-          ? employees.map(emp => emp.employeeId)
-          : taskForm.employeeIds;
+      // The task is one (shared) task: update its details for everyone,
+      // remove the employees taken off it and add the new ones (they get
+      // the invitation to accept / reject). Everyone else keeps their answer
+      // and status.
+      const wanted = taskForm.selectAllEmployees
+        ? employees.map(emp => emp.employeeId)
+        : (taskForm.employeeIds?.length ? taskForm.employeeIds : [taskForm.employeeId]);
+      const rows = selectedTask.groupRows?.length ? selectedTask.groupRows : [{ taskId: selectedTask.id, employeeId: selectedTask.employeeId }];
+      const keep = rows.filter(r => wanted.includes(r.employeeId));
+      const drop = rows.filter(r => !wanted.includes(r.employeeId));
+      const add = wanted.filter(id => !rows.some(r => r.employeeId === id));
+      const base = keep[0] || null;
 
-        await api.delete(`/tasks/${selectedTask.id}`);
-
-        const promises = employeeIds.map(empId => {
-          const employee = employees.find(e => e.employeeId === empId);
-          return api.post('/tasks', {
-            title: taskForm.title,
-            description: taskForm.description,
-            employeeId: empId,
-            dueDate: taskForm.dueDate,
-            dueDateEnd: taskForm.dueDateEnd || null,
-            dueTime: taskForm.dueTime,
-            dueTimeEnd: taskForm.dueTimeEnd || null,
-            blocksCalendar: taskForm.blocksCalendar,
-            priority: taskForm.priority,
-            section: employee?.section || taskForm.section,
-            notes: taskForm.notes
-          });
-        });
-        await Promise.all(promises);
-        toast.success(isRTL
-          ? `تم تحديث وتعيين المهمة لـ ${employeeIds.length} موظف`
-          : `Task updated and assigned to ${employeeIds.length} employee(s)`);
-      } else {
-        // Single employee update
-        const updateData = { ...taskForm };
-        delete updateData.selectAllEmployees;
-        delete updateData.employeeIds;
-        if (updateData.employeeId === 'all') delete updateData.employeeId;
-        await api.put(`/tasks/${selectedTask.id}`, updateData);
-        toast.success(isRTL ? 'تم تحديث المهمة بنجاح' : 'Task updated successfully');
+      if (base) await api.put(`/tasks/${base.taskId}`, taskPayload());
+      for (const r of drop) await api.delete(`/tasks/${r.taskId}`);
+      if (add.length) {
+        await api.post('/tasks', { ...taskPayload(), employeeIds: add, joinTaskId: base?.taskId || undefined });
       }
+      toast.success(isRTL
+        ? `تم تحديث المهمة${add.length ? ` وأُرسلت إلى ${add.length} موظف جديد` : ''}`
+        : 'Task updated');
       setShowTaskModal(false);
       resetTaskForm();
       fetchSchedule();
       fetchGroupedTasks();
+      setTaskBoardKey(k => k + 1);
     } catch (error) {
       console.error('Error updating task:', error);
-      toast.error(isRTL ? 'خطأ في تحديث المهمة' : 'Error updating task');
+      toast.error(error?.response?.data?.messageAr || (isRTL ? 'خطأ في تحديث المهمة' : 'Error updating task'));
     } finally {
       setTaskLoading(false);
     }
@@ -853,6 +843,9 @@ const ManagerDashboard = () => {
       dueDate: '',
       dueDateEnd: '',
       dueTime: '',
+      dueTimeEnd: '',
+      blocksCalendar: true,
+      employeeCanChangeStatus: true,
       priority: 'medium',
       section: '',
       notes: ''
@@ -1055,14 +1048,9 @@ const ManagerDashboard = () => {
   };
 
   // Volunteer CRUD operations
-  const fetchGroupedTasks = useCallback(async () => {
-    try {
-      const response = await api.get('/tasks/grouped');
-      setGroupedTasks(response.data || []);
-    } catch (error) {
-      console.error('Error fetching grouped tasks:', error);
-    }
-  }, []);
+  // The tasks board (components/Tasks/AssignedTasksBoard) loads its own
+  // list; bumping the key makes it reload after a change made elsewhere.
+  const fetchGroupedTasks = useCallback(() => { setTaskBoardKey(k => k + 1); }, []);
 
   // Intern CRUD operations
   const fetchInterns = useCallback(async () => {
@@ -1075,13 +1063,10 @@ const ManagerDashboard = () => {
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'tasks' && managerData) {
-      fetchGroupedTasks();
-    }
     if (activeTab === 'interns' && managerData) {
       fetchInterns();
     }
-  }, [activeTab, managerData, fetchGroupedTasks, fetchInterns]);
+  }, [activeTab, managerData, fetchInterns]);
 
 
 
@@ -1492,18 +1477,6 @@ const ManagerDashboard = () => {
     }
   };
 
-  const handleDeleteTaskAssignment = async (taskId) => {
-    if (!window.confirm(isRTL ? 'هل تريد حذف هذه المهمة؟' : 'Delete this assignment?')) return;
-
-    try {
-      await api.delete(`/tasks/${taskId}`);
-      toast.success(isRTL ? 'تم حذف المهمة' : 'Assignment deleted');
-      fetchGroupedTasks();
-    } catch (error) {
-      console.error('Error deleting:', error);
-      toast.error(isRTL ? 'خطأ في الحذف' : 'Error deleting');
-    }
-  };
 
 
 
@@ -2126,16 +2099,23 @@ const ManagerDashboard = () => {
     setShowTaskModal(true);
   };
 
-  const openEditTaskModal = (task) => {
-    setSelectedTask(task);
+  // Opens the edit form from a schedule event (date / startTime) or from the
+  // tasks board (startDate / dueTime, with every co-assignee's row).
+  const openEditTaskModal = (task, groupRows = null) => {
+    const rows = groupRows || null;
+    setSelectedTask({ ...task, id: task.id || task.taskId, groupRows: rows });
     setTaskForm({
       title: task.title,
       description: task.description || '',
       employeeId: task.employeeId || '',
-      employeeIds: task.employeeId ? [task.employeeId] : [],
+      employeeIds: rows ? rows.map(r => r.employeeId) : (task.employeeId ? [task.employeeId] : []),
       selectAllEmployees: false,
-      dueDate: task.date,
-      dueTime: task.startTime || '',
+      dueDate: task.startDate || task.date || task.dueDate || '',
+      dueDateEnd: (task.endDate && task.endDate !== (task.startDate || task.date)) ? task.endDate : (task.dueDateEnd || ''),
+      dueTime: task.dueTime || task.startTime || '',
+      dueTimeEnd: task.dueTimeEnd || task.endTime || '',
+      blocksCalendar: task.blocksCalendar !== undefined ? !!task.blocksCalendar : true,
+      employeeCanChangeStatus: task.employeeCanChangeStatus !== false,
       priority: task.priority || 'medium',
       section: task.section || '',
       notes: task.notes || ''
@@ -2714,6 +2694,23 @@ const ManagerDashboard = () => {
             {sidebarOpen && <span>{isRTL ? 'المهام' : 'Tasks'}</span>}
           </button>
           <button
+            className={`nav-item ${activeTab === 'notifications' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('notifications'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
+            aria-label={unreadNotifications ? `الإشعارات — ${unreadNotifications} غير مقروءة` : 'الإشعارات'}
+            style={{ position: 'relative' }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+            </svg>
+            {sidebarOpen && <span>{isRTL ? 'الإشعارات' : 'Notifications'}</span>}
+            {unreadNotifications > 0 && (
+              <span className="tq-badge" style={sidebarOpen ? undefined : { position: 'absolute', top: 2, insetInlineEnd: 2, minWidth: 16, height: 16, fontSize: 10, padding: '0 4px' }}>
+                {unreadNotifications > 99 ? '99+' : unreadNotifications}
+              </span>
+            )}
+          </button>
+          <button
             className={`nav-item ${activeTab === 'employees' ? 'active' : ''}`}
             onClick={() => { setActiveTab('employees'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
           >
@@ -2899,6 +2896,8 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'الجدول' : 'Schedule')
               : activeTab === 'tasks'
               ? (isRTL ? 'المهام' : 'Tasks')
+              : activeTab === 'notifications'
+              ? (isRTL ? 'الإشعارات' : 'Notifications')
               : activeTab === 'employees'
               ? (isRTL ? 'الموظفين' : 'Employees')
               : activeTab === 'todos'
@@ -2927,6 +2926,8 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'عرض جدول المواعيد' : 'View appointments schedule')
               : activeTab === 'tasks'
               ? (isRTL ? 'إدارة وتعيين المهام للموظفين' : 'Manage and assign tasks to employees')
+              : activeTab === 'notifications'
+              ? (isRTL ? 'ردود الموظفين وتحديثات المهام أولًا بأول' : 'Employee replies and task updates, live')
               : activeTab === 'employees'
               ? (isRTL ? 'إدارة الموظفين وتقييمهم' : 'Manage employees and ratings')
               : activeTab === 'todos'
@@ -3717,168 +3718,20 @@ const ManagerDashboard = () => {
         {/* Tasks Content with Filter Tabs */}
         {activeTab === 'tasks' && (
           <div className="tasks-content">
-            <div className="volunteers-header">
-              <h2>{isRTL ? 'المهام' : 'Tasks'}</h2>
-              <button className="add-task-btn" onClick={() => openCreateTaskModal()}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <line x1="12" y1="5" x2="12" y2="19"/>
-                  <line x1="5" y1="12" x2="19" y2="12"/>
-                </svg>
-                {isRTL ? 'إضافة مهمة' : 'Add Task'}
-              </button>
-            </div>
+            <AssignedTasksBoard
+              api={api}
+              theme={theme}
+              mode="manager"
+              reloadKey={taskBoardKey}
+              onCreate={() => openCreateTaskModal()}
+              onEdit={(task, rows) => openEditTaskModal(task, rows)}
+            />
+          </div>
+        )}
 
-            {/* Filter Bar: Section + Employee dropdowns */}
-            <div className="task-extra-filters">
-              <div className="task-extra-filter">
-                <label>{isRTL ? 'القسم:' : 'Section:'}</label>
-                <select value={taskSectionFilter} onChange={(e) => setTaskSectionFilter(e.target.value)}>
-                  <option value="all">{isRTL ? 'جميع الأقسام' : 'All Sections'}</option>
-                  {Object.keys(SECTION_COLORS).map(sec => (
-                    <option key={sec} value={sec}>{sectionLabels[sec] || sec}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="task-extra-filter">
-                <label>{isRTL ? 'الموظف:' : 'Employee:'}</label>
-                <select value={taskEmployeeFilter} onChange={(e) => setTaskEmployeeFilter(e.target.value)}>
-                  <option value="all">{isRTL ? 'جميع الموظفين' : 'All Employees'}</option>
-                  {employees.map(emp => (
-                    <option key={emp.employeeId} value={emp.employeeId}>{emp.name}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Status Filter Tabs */}
-            <div className="task-filter-tabs">
-              {(() => {
-                let base = groupedTasks;
-                if (taskSectionFilter !== 'all') base = base.filter(t => t.section === taskSectionFilter);
-                if (taskEmployeeFilter !== 'all') base = base.filter(t => t.employeeId === taskEmployeeFilter);
-                return [
-                  { key: 'all', label: isRTL ? 'الكل' : 'All', count: base.length, color: '#6b7280' },
-                  { key: 'in_progress', label: isRTL ? 'قيد التنفيذ' : 'In Progress', count: base.filter(t => t.status === 'in_progress').length, color: '#3b82f6' },
-                  { key: 'pending', label: isRTL ? 'قيد الانتظار' : 'Pending', count: base.filter(t => t.status === 'pending').length, color: '#f59e0b' },
-                  { key: 'completed', label: isRTL ? 'مكتمل' : 'Completed', count: base.filter(t => t.status === 'completed').length, color: '#22c55e' },
-                  { key: 'uncompleted', label: isRTL ? 'غير مكتمل' : 'Uncompleted', count: base.filter(t => t.status === 'uncompleted').length, color: '#dc2626' },
-                  { key: 'pending_review', label: isRTL ? 'بانتظار المراجعة' : 'Pending Review', count: base.filter(t => t.status === 'pending_review').length, color: '#f59e0b' },
-                  { key: 'cancelled', label: isRTL ? 'ملغى' : 'Cancelled', count: base.filter(t => t.status === 'cancelled').length, color: '#9ca3af' },
-                ];
-              })().map(tab => (
-                <button
-                  key={tab.key}
-                  className={`task-filter-tab ${taskStatusFilter === tab.key ? 'active' : ''}`}
-                  onClick={() => setTaskStatusFilter(tab.key)}
-                  style={{ '--tab-color': tab.color }}
-                >
-                  <span className="tab-dot" style={{ background: tab.color }}></span>
-                  {tab.label}
-                  <span className="tab-count">{tab.count}</span>
-                </button>
-              ))}
-            </div>
-
-            {/* Filtered Task List */}
-            {(() => {
-              let filtered = groupedTasks;
-              if (taskStatusFilter !== 'all') filtered = filtered.filter(t => t.status === taskStatusFilter);
-              if (taskSectionFilter !== 'all') filtered = filtered.filter(t => t.section === taskSectionFilter);
-              if (taskEmployeeFilter !== 'all') filtered = filtered.filter(t => t.employeeId === taskEmployeeFilter || t.assignee?.employeeId === taskEmployeeFilter);
-              const statusLabels = { pending: isRTL ? 'قيد الانتظار' : 'Pending', in_progress: isRTL ? 'قيد التنفيذ' : 'In Progress', completed: isRTL ? 'مكتمل' : 'Completed', cancelled: isRTL ? 'ملغى' : 'Cancelled', uncompleted: isRTL ? 'غير مكتمل' : 'Uncompleted' };
-              return filtered.length === 0 ? (
-                <div className="empty-state">
-                  <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <path d="M9 11l3 3L22 4"/>
-                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-                  </svg>
-                  <p>{isRTL ? 'لا توجد مهام' : 'No tasks found'}</p>
-                </div>
-              ) : (
-                <div className="assignments-list" style={{ marginTop: '16px' }}>
-                  {filtered.map(task => (
-                    <div key={task.taskId} className={`assignment-card priority-${task.priority} ${task.status === 'completed' ? 'completed-task' : ''} ${task.status === 'cancelled' ? 'cancelled-task' : ''}`}
-                      style={task.status === 'uncompleted' ? { borderLeft: '4px solid #dc2626', opacity: 0.85 } : task.status === 'pending_review' ? { borderLeft: '4px solid #f59e0b', background: '#fffbeb' } : {}}>
-                      <div className="assignment-header">
-                        <h3 className="assignment-title">{task.title}</h3>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                          <span className={`task-status ${task.status}`}
-                            style={task.status === 'uncompleted' ? { backgroundColor: '#dc2626', color: 'white' } : task.status === 'pending_review' ? { backgroundColor: '#f59e0b', color: 'white' } : {}}>
-                            {task.status === 'pending_review' ? (isRTL ? '📤 بانتظار المراجعة' : '📤 Pending Review') : (statusLabels[task.status] || task.status)}
-                          </span>
-                          {task.status === 'pending_review' && (
-                            <button
-                              onClick={() => { handleUpdateTaskStatus(task.taskId, 'completed'); }}
-                              style={{ padding: '0.25rem 0.6rem', borderRadius: 6, border: 'none', background: 'linear-gradient(135deg, #15803d, #166534)', color: 'white', cursor: 'pointer', fontWeight: 700, fontSize: '0.72rem', fontFamily: 'inherit', whiteSpace: 'nowrap' }}
-                            >
-                              {isRTL ? '✓ اعتماد ومنح نقطة' : '✓ Approve & Award Point'}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <div className="assignment-meta">
-                        <div className="assignment-meta-item">
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                            <circle cx="12" cy="7" r="4"/>
-                          </svg>
-                          <span>{task.assignee?.name || 'N/A'}</span>
-                        </div>
-                        {task.creator ? (
-                          <div className="assignment-meta-item">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-                              <circle cx="8.5" cy="7" r="4"/>
-                              <path d="M20 8v6"/><path d="M23 11h-6"/>
-                            </svg>
-                            <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{isRTL ? 'بواسطة:' : 'By:'} {task.creator.fullName}</span>
-                          </div>
-                        ) : task.employeeCreator ? (
-                          <div className="assignment-meta-item">
-                            <span style={{ fontSize: '12px', color: '#3b82f6', fontWeight: 600 }}>{isRTL ? 'مهمة ذاتية من الموظف' : 'Self-created by employee'}</span>
-                          </div>
-                        ) : null}
-                        {task.section && (
-                          <div className="assignment-meta-item">
-                            <span className="section-badge" style={{ backgroundColor: SECTION_COLORS[task.section] || '#666', padding: '2px 8px', borderRadius: '10px', color: 'white', fontSize: '12px' }}>
-                              {sectionLabels[task.section] || task.section}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                      <div className="assignment-dates">
-                        <span>{task.startDate}</span>
-                        {task.startDate !== task.endDate && (
-                          <>
-                            <span className="date-range-arrow">→</span>
-                            <span>{task.endDate}</span>
-                            <span className="days-count">{task.dayCount} {isRTL ? 'أيام' : 'days'}</span>
-                          </>
-                        )}
-                      </div>
-                      {task.description && (
-                        <p style={{ margin: '12px 0 0', fontSize: '14px', color: 'var(--text-secondary)' }}>{task.description}</p>
-                      )}
-                      <div className="assignment-actions">
-                        <select className="status-select" value={task.status} onChange={(e) => handleUpdateTaskStatus(task.taskId, e.target.value)}>
-                          <option value="pending">{isRTL ? 'قيد الانتظار' : 'Pending'}</option>
-                          <option value="in_progress">{isRTL ? 'قيد التنفيذ' : 'In Progress'}</option>
-                          <option value="completed">{isRTL ? 'مكتمل' : 'Completed'}</option>
-                          <option value="cancelled">{isRTL ? 'ملغى' : 'Cancelled'}</option>
-                          <option value="uncompleted">{isRTL ? 'غير مكتمل' : 'Uncompleted'}</option>
-                        </select>
-                        <button className="delete-assignment-btn" onClick={() => handleDeleteTaskAssignment(task.taskId)}>
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <polyline points="3 6 5 6 21 6"/>
-                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-                          </svg>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              );
-            })()}
+        {activeTab === 'notifications' && (
+          <div className="tasks-content">
+            <NotificationsPanel api={api} audience="manager" theme={theme} onUnreadChange={setUnreadNotifications} />
           </div>
         )}
 
@@ -6677,6 +6530,23 @@ const ManagerDashboard = () => {
                   )}
                 </div>
 
+                {/* Who changes the status: the employee, or only the manager */}
+                <div className="task-form-group checkbox-group">
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={taskForm.employeeCanChangeStatus === false}
+                      onChange={(e) => setTaskForm({ ...taskForm, employeeCanChangeStatus: !e.target.checked })}
+                    />
+                    <span className="checkbox-text">
+                      {isRTL ? 'أنا فقط أغيّر حالة المهمة وأغلقها (الموظف يقبلها ويسجّل إنجاز الأيام فقط)' : 'Only I change / close the status (employee accepts and checks off days)'}
+                    </span>
+                  </label>
+                  <span className="warning-hint" style={{ color: 'var(--text-secondary)' }}>
+                    {isRTL ? 'يصل الموظف بريد ليقبل المهمة أو يرفضها مع السبب، وتُسجَّل «متأخرة» تلقائيًا إذا انتهى موعدها.' : 'The employee gets an email to accept or reject; it turns overdue automatically after its time.'}
+                  </span>
+                </div>
+
                 <div className="task-form-group">
                   <label>{isRTL ? 'الأولوية' : 'Priority'}</label>
                   <div className="priority-selector">
@@ -6704,7 +6574,7 @@ const ManagerDashboard = () => {
                   </div>
                 </div>
 
-                {selectedTask && (
+                {selectedTask && !(selectedTask.groupRows?.length > 1) && (
                   <div className="task-form-group">
                     <label>{isRTL ? 'الحالة' : 'Status'}</label>
                     <select
@@ -6716,6 +6586,7 @@ const ManagerDashboard = () => {
                       <option value="completed">{isRTL ? 'مكتمل' : 'Completed'}</option>
                       <option value="cancelled">{isRTL ? 'ملغى' : 'Cancelled'}</option>
                       <option value="uncompleted">{isRTL ? 'غير مكتمل' : 'Uncompleted'}</option>
+                      <option value="overdue">{isRTL ? 'متأخرة' : 'Overdue'}</option>
                     </select>
                   </div>
                 )}

@@ -395,6 +395,7 @@ const AdminDashboard = () => {
   }, [theme]);
 
   // Sync URL with active tab and save to localStorage
+  const tabHistoryReady = useRef(false);
   useEffect(() => {
     // Save to localStorage
     localStorage.setItem('adminActiveTab', activeTab);
@@ -407,8 +408,12 @@ const AdminDashboard = () => {
       } else {
         searchParams.set('tab', activeTab);
       }
-      setSearchParams(searchParams, { replace: true });
+      // First sync only fixes the URL; every tab the user opens afterwards
+      // is a history entry, so the browser back arrow returns to the
+      // previous tab instead of leaving the dashboard.
+      setSearchParams(searchParams, { replace: !tabHistoryReady.current });
     }
+    tabHistoryReady.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 

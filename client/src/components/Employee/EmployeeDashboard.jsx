@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +9,7 @@ import { ar, enUS } from 'date-fns/locale';
 import employeeApi from '../../config/employeeApi';
 import { EVALUATION_CATEGORIES } from '../../config/evaluationStructure';
 import YearCalendar from '../YearCalendar/YearCalendar';
+import EmployeeTasks from '../Tasks/EmployeeTasks';
 import EmployeeKitsTab from '../TrainingKits/EmployeeKitsTab';
 import EmployeePlansTab from '../ExecutionPlans/EmployeePlansTab';
 import EmployeeRequestsTab from '../Requests/EmployeeRequestsTab';
@@ -163,6 +164,21 @@ const EmployeeDashboard = () => {
   useEffect(() => {
     localStorage.setItem('employeeActiveTab', activeTab);
   }, [activeTab]);
+  // Each tab the employee opens is a history entry, so the browser back
+  // arrow returns to the previous tab instead of leaving the dashboard.
+  const tabHistoryReady = useRef(false);
+  useEffect(() => {
+    if (window.history.state?.empTab === activeTab) return;
+    const st = { ...(window.history.state || {}), empTab: activeTab };
+    if (tabHistoryReady.current) window.history.pushState(st, '');
+    else window.history.replaceState(st, '');
+    tabHistoryReady.current = true;
+  }, [activeTab]);
+  useEffect(() => {
+    const onPop = (e) => { if (e.state?.empTab) setActiveTab(e.state.empTab); };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   useEffect(() => {
     localStorage.setItem('employeeTheme', theme);
   }, [theme]);
@@ -177,6 +193,13 @@ const EmployeeDashboard = () => {
   }, []);
   // مسؤول إدارة المشاريع gets a link to her review board.
   const [isProjectManager, setIsProjectManager] = useState(false);
+  // The year calendar reads /admin/schedule for the tasks + appointments
+  // overlay; employees get the same data from /employee/calendar-schedule.
+  const yearCalendarClient = useMemo(() => ({
+    get: (url, cfg) => (String(url).startsWith('/admin/schedule')
+      ? employeeApi.get(String(url).replace('/admin/schedule', '/employee/calendar-schedule'), cfg)
+      : employeeApi.get(url, cfg))
+  }), []);
   useEffect(() => {
     employeeApi.get('/training-kits/pm/status').then(({ data }) => setIsProjectManager(!!data?.isPM)).catch(() => {});
   }, []);
@@ -213,7 +236,6 @@ const EmployeeDashboard = () => {
   }, []);
   const [activityStats, setActivityStats] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [taskStatusFilter, setTaskStatusFilter] = useState('all');
 
   // Employee-owned overtime requests
   const [myOvertime, setMyOvertime] = useState([]);
@@ -267,11 +289,6 @@ const EmployeeDashboard = () => {
     return () => document.removeEventListener('keydown', onKey);
   }, [navOpen]);
 
-  // Create task modal
-  const [showCreateTaskModal, setShowCreateTaskModal] = useState(false);
-  const [taskForm, setTaskForm] = useState({ title: '', description: '', dueDate: '', dueDateEnd: '', dueTime: '', priority: 'medium', notes: '' });
-  const [taskFormLoading, setTaskFormLoading] = useState(false);
-
   // Change password modal
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
@@ -290,9 +307,11 @@ const EmployeeDashboard = () => {
   };
 
   const statusLabels = {
-    pending: isRTL ? 'قيد الانتظار' : 'Pending',
+    pending: isRTL ? 'لم تبدأ' : 'Not started',
     in_progress: isRTL ? 'قيد التنفيذ' : 'In Progress',
     completed: isRTL ? 'مكتمل' : 'Completed',
+    overdue: isRTL ? 'متأخرة' : 'Overdue',
+    awaiting: isRTL ? 'بانتظار ردك' : 'Awaiting your reply',
     cancelled: isRTL ? 'ملغى' : 'Cancelled',
     uncompleted: isRTL ? 'غير مكتمل' : 'Uncompleted',
     pending_review: isRTL ? 'بانتظار مراجعة المدير' : 'Pending Manager Review'
@@ -326,20 +345,17 @@ const EmployeeDashboard = () => {
     try {
       const response = await employeeApi.get('/employee/my-tasks');
       const list = Array.isArray(response.data) ? response.data : [];
-      // Sort by due date ascending (soonest first) — tasks without a
-      // date sink to the bottom. Tie-break on createdAt so items on
-      // the same day render in the order they were assigned.
+      // Newest first (start date, then when it was assigned); tasks the
+      // employee rejected are kept only in the tasks tab's closed group.
       list.sort((a, b) => {
         const ad = a.startDate || a.dueDate || '';
         const bd = b.startDate || b.dueDate || '';
-        if (ad && !bd) return -1;
-        if (!ad && bd) return 1;
-        if (ad !== bd) return ad < bd ? -1 : 1;
+        if (ad !== bd) return ad < bd ? 1 : -1;
         const ac = a.createdAt || '';
         const bc = b.createdAt || '';
-        return ac < bc ? -1 : ac > bc ? 1 : 0;
+        return ac < bc ? 1 : ac > bc ? -1 : 0;
       });
-      setTasks(list);
+      setTasks(list.filter(t => t.acceptance !== 'rejected'));
     } catch (error) {
       console.error('Error fetching tasks:', error);
     }
@@ -838,34 +854,23 @@ const EmployeeDashboard = () => {
         fetchRatings();
         fetchProfile();
       } else {
-        toast.success(isRTL ? 'تم تحديث حالة المهمة' : 'Task status updated');
+        toast.success(response.data.becameOverdue ? (isRTL ? 'انتهى موعد المهمة، فحالتها «متأخرة» حتى تكتمل' : 'Past due — marked overdue') : (isRTL ? 'تم تحديث حالة المهمة' : 'Task status updated'));
       }
       fetchTasks();
       fetchSchedule();
     } catch (error) {
-      toast.error(isRTL ? 'خطأ في تحديث الحالة' : 'Error updating status');
+      toast.error(error.response?.data?.messageAr || (isRTL ? 'خطأ في تحديث الحالة' : 'Error updating status'));
     }
   };
 
-  const handleCreateTask = async (e) => {
-    e.preventDefault();
-    if (!taskForm.title || !taskForm.dueDate) {
-      toast.error(isRTL ? 'العنوان وتاريخ الاستحقاق مطلوبان' : 'Title and due date are required');
-      return;
-    }
-    setTaskFormLoading(true);
+  const handleCheckTaskDay = async (taskId, date, done) => {
     try {
-      await employeeApi.post('/employee/my-tasks', taskForm);
-      toast.success(isRTL ? 'تم إنشاء المهمة بنجاح' : 'Task created successfully');
-      setShowCreateTaskModal(false);
-      setTaskForm({ title: '', description: '', dueDate: '', dueDateEnd: '', dueTime: '', priority: 'medium', notes: '' });
+      const { data } = await employeeApi.patch(`/employee/my-tasks/${taskId}/days`, { date, done });
+      if (data.awardedRating) toast.success(isRTL ? 'أنجزت كل أيام المهمة — اكتملت ومُنحت نقطة' : 'All days done — task completed');
       fetchTasks();
       fetchSchedule();
-      fetchProfile();
     } catch (error) {
-      toast.error(isRTL ? 'خطأ في إنشاء المهمة' : 'Error creating task');
-    } finally {
-      setTaskFormLoading(false);
+      toast.error(error.response?.data?.messageAr || (isRTL ? 'تعذّر حفظ اليوم' : 'Could not save'));
     }
   };
 
@@ -973,7 +978,6 @@ const EmployeeDashboard = () => {
     );
   }
 
-  const filteredTasks = taskStatusFilter === 'all' ? tasks : tasks.filter(t => t.status === taskStatusFilter);
 
   const tabs = [
     { key: 'overview',      label: isRTL ? 'نظرة عامة' : 'Overview',       icon: '◈' },
@@ -1278,7 +1282,7 @@ const EmployeeDashboard = () => {
                       <div key={task.taskId} className={`emp-task-item priority-${task.priority}`}>
                         <div className="emp-task-header">
                           <span className="emp-task-title">{task.title}</span>
-                          <span className={`emp-status-badge ${task.status}`}>{statusLabels[task.status]}</span>
+                          <span className={`emp-status-badge ${task.acceptance === 'awaiting' ? 'pending_review' : task.status}`}>{task.acceptance === 'awaiting' ? statusLabels.awaiting : statusLabels[task.status]}</span>
                         </div>
                         <div className="emp-task-meta">
                           {task.section && (
@@ -1318,129 +1322,12 @@ const EmployeeDashboard = () => {
 
           {/* ═══════════════════════════════════════════════════ TASKS */}
           {activeTab === 'tasks' && (
-            <motion.div
-              key="tasks"
-              className="emp-tasks-tab"
-              variants={containerVariants}
-              initial="hidden"
-              animate="visible"
-              exit={{ opacity: 0, y: -12 }}
-            >
-              <motion.div variants={itemVariants} className="emp-tasks-tab-head">
-                <div className="emp-headline" style={{ margin: 0 }}>
-                  <span className="emp-headline-tag">{isRTL ? 'قائمة المهام' : 'Task Queue'}</span>
-                  <h2 className="emp-headline-title">{isRTL ? 'المهام' : 'Tasks'}</h2>
-                </div>
-                <button className="emp-btn-primary" style={{ padding: '9px 18px' }} onClick={() => setShowCreateTaskModal(true)}>
-                  + {isRTL ? 'مهمة جديدة' : 'New Task'}
-                </button>
-              </motion.div>
-
-              <motion.div variants={itemVariants}>
-                <div className="emp-filter-tabs">
-                  {[
-                    { key: 'all', label: isRTL ? 'الكل' : 'All', count: tasks.length, color: '#94a3b8' },
-                    { key: 'in_progress', label: isRTL ? 'قيد التنفيذ' : 'In Progress', count: tasks.filter(t => t.status === 'in_progress').length, color: '#22d3ee' },
-                    { key: 'pending', label: isRTL ? 'قيد الانتظار' : 'Pending', count: tasks.filter(t => t.status === 'pending').length, color: '#f59e0b' },
-                    { key: 'completed', label: isRTL ? 'مكتمل' : 'Completed', count: tasks.filter(t => t.status === 'completed').length, color: '#4ade80' },
-                    { key: 'uncompleted', label: isRTL ? 'غير مكتمل' : 'Uncompleted', count: tasks.filter(t => t.status === 'uncompleted').length, color: '#EE2329' },
-                    { key: 'cancelled', label: isRTL ? 'ملغى' : 'Cancelled', count: tasks.filter(t => t.status === 'cancelled').length, color: '#5b6577' },
-                  ].map(tab => (
-                    <button
-                      key={tab.key}
-                      className={`emp-filter-tab ${taskStatusFilter === tab.key ? 'active' : ''}`}
-                      onClick={() => setTaskStatusFilter(tab.key)}
-                    >
-                      <span className="emp-filter-dot" style={{ background: tab.color, color: tab.color }} />
-                      {tab.label}
-                      <span className="emp-filter-count">{tab.count}</span>
-                    </button>
-                  ))}
-                </div>
-              </motion.div>
-
-              <motion.div variants={itemVariants} className="emp-task-cards">
-                <AnimatePresence mode="popLayout">
-                  {filteredTasks.length === 0 ? (
-                    <motion.div
-                      key="empty"
-                      className="emp-empty-state"
-                      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                    >
-                      <p>{isRTL ? '— لا توجد مهام في هذا التصنيف —' : '— No tasks in this queue —'}</p>
-                    </motion.div>
-                  ) : filteredTasks.map((task, i) => (
-                    <motion.div
-                      key={task.taskId}
-                      layout
-                      initial={{ opacity: 0, y: 12 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -8, transition: { duration: 0.15 } }}
-                      transition={{ delay: i * 0.03, type: 'spring', stiffness: 260, damping: 22 }}
-                      className={`emp-task-card priority-${task.priority} status-${task.status}`}
-                    >
-                      <div className="emp-task-card-header">
-                        <div>
-                          <h4>{task.title}</h4>
-                          {task.selfCreated
-                            ? <span className="emp-assigned-by" style={{ color: 'var(--emp-sky-ink, #22d3ee)' }}>{isRTL ? '◆ مهمة ذاتية' : '◆ Self-created'}</span>
-                            : task.creator && <span className="emp-assigned-by">{isRTL ? 'من المدير:' : 'ASSIGNED BY:'} {task.creator.fullName}</span>
-                          }
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <select
-                            className="emp-status-select"
-                            value={task.status}
-                            onChange={(e) => handleUpdateTaskStatus(task.taskId, e.target.value)}
-                          >
-                            <option value="pending">{isRTL ? 'قيد الانتظار' : 'Pending'}</option>
-                            <option value="in_progress">{isRTL ? 'قيد التنفيذ' : 'In Progress'}</option>
-                            <option value="completed">{isRTL ? 'مكتمل' : 'Completed'}</option>
-                            <option value="uncompleted">{isRTL ? 'غير مكتمل' : 'Uncompleted'}</option>
-                            <option value="cancelled">{isRTL ? 'ملغى' : 'Cancelled'}</option>
-                          </select>
-                          {/* "Submit for review" is only relevant for
-                              self-created tasks — that's how the
-                              employee asks a manager to grade their
-                              own work. Manager-assigned tasks skip it. */}
-                          {task.selfCreated && (
-                            task.status !== 'pending_review' ? (
-                              <button
-                                className="emp-review-btn"
-                                onClick={() => handleUpdateTaskStatus(task.taskId, 'pending_review')}
-                              >
-                                {isRTL ? '↑ مراجعة' : '↑ REVIEW'}
-                              </button>
-                            ) : (
-                              <span className="emp-review-pill">
-                                {isRTL ? '⏳ مراجعة' : '⏳ Reviewing'}
-                              </span>
-                            )
-                          )}
-                        </div>
-                      </div>
-                      {task.description && <p className="emp-task-desc">{task.description}</p>}
-                      <div className="emp-task-card-footer">
-                        {task.section && (
-                          <span className="emp-section-tag" style={{ backgroundColor: SECTION_COLORS[task.section] || '#666' }}>
-                            {sectionLabels[task.section] || task.section}
-                          </span>
-                        )}
-                        <span className={`emp-priority-tag ${task.priority}`}>{task.priority}</span>
-                        <span className="emp-task-date">
-                          {task.startDate}{task.startDate !== task.endDate ? ` → ${task.endDate}` : ''}
-                        </span>
-                        {task.dueTime && <span className="emp-task-time">◷ {formatTimeAMPM(task.dueTime)}</span>}
-                      </div>
-                      {task.notes && (
-                        <div className="emp-task-notes">
-                          <strong>{isRTL ? 'ملاحظات:' : 'Notes:'}</strong> {task.notes}
-                        </div>
-                      )}
-                    </motion.div>
-                  ))}
-                </AnimatePresence>
-              </motion.div>
+            <motion.div key="tasks" className="emp-tasks-tab" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }}>
+              <EmployeeTasks
+                api={employeeApi}
+                theme={theme}
+                onChanged={() => { fetchTasks(); fetchSchedule(); fetchProfile(); fetchRatings(); }}
+              />
             </motion.div>
           )}
 
@@ -2398,17 +2285,25 @@ const EmployeeDashboard = () => {
                             {event.title}
                           </span>
                           {event.type === 'task' ? (
-                            <select
-                              className="emp-status-select small"
-                              value={event.status}
-                              onChange={(e) => handleUpdateTaskStatus(event.id, e.target.value)}
-                            >
-                              <option value="pending">{isRTL ? 'قيد الانتظار' : 'Pending'}</option>
-                              <option value="in_progress">{isRTL ? 'قيد التنفيذ' : 'In Progress'}</option>
-                              <option value="completed">{isRTL ? 'مكتمل' : 'Completed'}</option>
-                              <option value="uncompleted">{isRTL ? 'غير مكتمل' : 'Uncompleted'}</option>
-                              <option value="cancelled">{isRTL ? 'ملغى' : 'Cancelled'}</option>
-                            </select>
+                            event.acceptance === 'awaiting' ? (
+                              <button type="button" className="emp-status-badge pending_review" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('tasks')} title={isRTL ? 'اقبل المهمة أو ارفضها من تبويب المهام' : 'Accept or reject it in the Tasks tab'}>
+                                {statusLabels.awaiting}
+                              </button>
+                            ) : event.employeeCanChangeStatus === false || ['cancelled', 'uncompleted', 'pending_review'].includes(event.status) ? (
+                              <span className={`emp-status-badge ${event.status}`}>{statusLabels[event.status] || event.status}</span>
+                            ) : (
+                              <select
+                                className="emp-status-select small"
+                                value={event.status}
+                                onChange={(e) => handleUpdateTaskStatus(event.id, e.target.value)}
+                                aria-label={isRTL ? 'حالة المهمة' : 'Task status'}
+                              >
+                                {event.status === 'overdue' && <option value="overdue">{statusLabels.overdue}</option>}
+                                <option value="pending">{statusLabels.pending}</option>
+                                <option value="in_progress">{statusLabels.in_progress}</option>
+                                <option value="completed">{statusLabels.completed}</option>
+                              </select>
+                            )
                           ) : (
                             <span className="emp-status-badge completed">
                               {isRTL ? 'موعد' : 'Appointment'}
@@ -2429,6 +2324,20 @@ const EmployeeDashboard = () => {
                           )}
                         </div>
                         {event.description && <p className="emp-event-desc">{event.description}</p>}
+                        {event.type === 'task' && event.acceptance !== 'awaiting' && (event.days || []).length > 1 && (() => {
+                          // A multi-day task stays one task: tick off each day here.
+                          const iso = format(selectedDay, 'yyyy-MM-dd');
+                          const day = event.days.find(d => d.date === iso);
+                          if (!day) return null;
+                          const future = iso > format(new Date(), 'yyyy-MM-dd');
+                          const done = event.days.filter(d => d.done).length;
+                          return (
+                            <label className="emp-day-check" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, fontSize: 13, cursor: future ? 'not-allowed' : 'pointer', opacity: future ? 0.6 : 1 }}>
+                              <input type="checkbox" checked={day.done} disabled={future} onChange={(e) => handleCheckTaskDay(event.id, iso, e.target.checked)} style={{ width: 17, height: 17, accentColor: '#16a34a' }} />
+                              <span>{isRTL ? `أنجزت هذا اليوم من المهمة (${done}/${event.days.length})` : `Done for this day (${done}/${event.days.length})`}</span>
+                            </label>
+                          );
+                        })()}
                       </motion.div>
                     ))}
                   </motion.div>
@@ -2892,7 +2801,7 @@ const EmployeeDashboard = () => {
               transition={{ type: 'spring', stiffness: 260, damping: 24 }}
               style={{ padding: '4px 2px' }}
             >
-              <YearCalendar apiClient={employeeApi} readOnly />
+              <YearCalendar apiClient={yearCalendarClient} readOnly showSchedule />
             </motion.div>
           )}
 
@@ -3000,71 +2909,6 @@ const EmployeeDashboard = () => {
         </AnimatePresence>
       </div>
       </div>{/* .emp-main */}
-
-      {/* Create Task Modal */}
-      <AnimatePresence>
-        {showCreateTaskModal && (
-          <motion.div className="emp-modal-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            onClick={() => setShowCreateTaskModal(false)}>
-            <motion.div
-              className="emp-modal"
-              style={{ maxWidth: 520 }}
-              initial={{ scale: 0.92, opacity: 0, y: 20 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.92, opacity: 0, y: 20 }}
-              transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <h3>▸ {isRTL ? 'إنشاء مهمة جديدة' : 'Create New Task'}</h3>
-              <form onSubmit={handleCreateTask}>
-                <div className="emp-form-group">
-                  <label>{isRTL ? 'عنوان المهمة' : 'Task Title'} *</label>
-                  <input type="text" value={taskForm.title} onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })} required />
-                </div>
-                <div className="emp-form-group">
-                  <label>{isRTL ? 'الوصف' : 'Description'}</label>
-                  <textarea style={{ minHeight: 70, resize: 'vertical' }}
-                    value={taskForm.description} onChange={(e) => setTaskForm({ ...taskForm, description: e.target.value })} />
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <div className="emp-form-group">
-                    <label>{isRTL ? 'تاريخ البداية' : 'Start Date'} *</label>
-                    <input type="date" value={taskForm.dueDate} onChange={(e) => setTaskForm({ ...taskForm, dueDate: e.target.value })} required />
-                  </div>
-                  <div className="emp-form-group">
-                    <label>{isRTL ? 'تاريخ الانتهاء' : 'End Date'}</label>
-                    <input type="date" value={taskForm.dueDateEnd} onChange={(e) => setTaskForm({ ...taskForm, dueDateEnd: e.target.value })} />
-                  </div>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <div className="emp-form-group">
-                    <label>{isRTL ? 'الوقت' : 'Time'}</label>
-                    <input type="time" value={taskForm.dueTime} onChange={(e) => setTaskForm({ ...taskForm, dueTime: e.target.value })} />
-                  </div>
-                  <div className="emp-form-group">
-                    <label>{isRTL ? 'الأولوية' : 'Priority'}</label>
-                    <select value={taskForm.priority} onChange={(e) => setTaskForm({ ...taskForm, priority: e.target.value })}>
-                      <option value="low">{isRTL ? 'منخفضة' : 'Low'}</option>
-                      <option value="medium">{isRTL ? 'متوسطة' : 'Medium'}</option>
-                      <option value="high">{isRTL ? 'عالية' : 'High'}</option>
-                    </select>
-                  </div>
-                </div>
-                <div className="emp-form-group">
-                  <label>{isRTL ? 'ملاحظات' : 'Notes'}</label>
-                  <input type="text" value={taskForm.notes} onChange={(e) => setTaskForm({ ...taskForm, notes: e.target.value })} />
-                </div>
-                <div className="emp-modal-actions">
-                  <button type="button" className="emp-btn-cancel" onClick={() => setShowCreateTaskModal(false)}>{isRTL ? 'إلغاء' : 'Cancel'}</button>
-                  <button type="submit" className="emp-btn-primary" disabled={taskFormLoading}>
-                    {taskFormLoading ? (isRTL ? 'جاري الإنشاء...' : 'Creating...') : (isRTL ? 'إنشاء المهمة' : 'Create Task')}
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* Change Password Modal */}
       <AnimatePresence>

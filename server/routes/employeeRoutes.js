@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const employeeController = require('../controllers/employeeController');
+const taskCtrl = require('../controllers/employeeTaskController');
 const activityController = require('../controllers/activityController');
 const calendarEventController = require('../controllers/calendarEventController');
 const employeeAuth = require('../middleware/employeeAuth');
@@ -12,9 +13,17 @@ router.post('/login', employeeController.login);
 // Employee-authenticated routes
 router.get('/profile', employeeAuth, employeeController.getProfile);
 router.post('/change-password', employeeAuth, employeeController.changePassword);
-router.get('/my-tasks', employeeAuth, employeeController.getMyTasks);
-router.post('/my-tasks', employeeAuth, employeeController.createMyTask);
-router.patch('/my-tasks/:id/status', employeeAuth, employeeController.updateMyTaskStatus);
+// Tasks — accept / reject, status, per-day checks, tasks with colleagues
+// and the ones the employee (or the project manager) assigned to others.
+router.get('/my-tasks',                    employeeAuth, taskCtrl.getMyTasks);
+router.post('/my-tasks',                   employeeAuth, taskCtrl.createMyTask);
+router.delete('/my-tasks/:id',             employeeAuth, taskCtrl.deleteMyTask);
+router.post('/my-tasks/:id/respond',       employeeAuth, taskCtrl.respond);
+router.patch('/my-tasks/:id/status',       employeeAuth, taskCtrl.updateMyTaskStatus);
+router.patch('/my-tasks/:id/days',         employeeAuth, taskCtrl.checkDay);
+router.get('/assigned-tasks',              employeeAuth, taskCtrl.assignedByMe);
+router.patch('/assigned-tasks/:id/status', employeeAuth, taskCtrl.assignedStatus);
+router.get('/colleagues',                  employeeAuth, taskCtrl.colleagues);
 
 // Section-scoped registration requests — same rows as the admin
 // panel, filtered to the employee's own sections. Employee actions
@@ -48,6 +57,9 @@ router.get('/activity/my-weekly', employeeAuth, activityController.getMyWeeklySt
 // delete — the write routes stay under /api/calendar-events (adminAuth).
 router.get('/calendar-events/saudi-holidays', employeeAuth, calendarEventController.saudiHolidays);
 router.get('/calendar-events',                employeeAuth, calendarEventController.list);
+// Appointments + every employee's tasks for the year calendar overlay
+// (no phone numbers / emails — same payload as the manager overview page).
+router.get('/calendar-schedule',              employeeAuth, require('../controllers/overviewController').calendarSchedule);
 
 // Manager views employee activity (requires admin auth)
 router.get('/activity/all', adminAuth, activityController.getAllEmployeeStats);

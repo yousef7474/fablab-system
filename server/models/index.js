@@ -4,6 +4,7 @@ const Registration = require('./Registration');
 const Admin = require('./Admin');
 const Employee = require('./Employee');
 const Task = require('./Task');
+const Notification = require('./Notification');
 const Rating = require('./Rating');
 const Volunteer = require('./Volunteer');
 const VolunteerOpportunity = require('./VolunteerOpportunity');
@@ -491,6 +492,27 @@ const syncDatabase = async () => {
     } catch (migrationError) {
       if (!migrationError.message.includes("doesn't exist") && !migrationError.message.includes('already exists')) {
         console.log('Migration note:', migrationError.message);
+      }
+    }
+
+    // Task assignment workflow: 'overdue' status + acceptance / groups /
+    // per-day checks (utils/taskFlow.js). Idempotent.
+    try {
+      await sequelize.query("ALTER TYPE \"enum_tasks_status\" ADD VALUE IF NOT EXISTS 'overdue'");
+      await sequelize.query(`ALTER TABLE tasks
+        ADD COLUMN IF NOT EXISTS "groupId" UUID,
+        ADD COLUMN IF NOT EXISTS "assignerType" VARCHAR(16),
+        ADD COLUMN IF NOT EXISTS "acceptance" VARCHAR(16) NOT NULL DEFAULT 'accepted',
+        ADD COLUMN IF NOT EXISTS "responseReason" TEXT,
+        ADD COLUMN IF NOT EXISTS "responseNote" TEXT,
+        ADD COLUMN IF NOT EXISTS "respondedAt" TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS "employeeCanChangeStatus" BOOLEAN NOT NULL DEFAULT true,
+        ADD COLUMN IF NOT EXISTS "dayChecks" JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS "statusNote" TEXT,
+        ADD COLUMN IF NOT EXISTS "overdueNotifiedAt" TIMESTAMPTZ`);
+    } catch (migrationError) {
+      if (!migrationError.message.includes("doesn't exist") && !migrationError.message.includes('does not exist')) {
+        console.log('Migration note (tasks workflow):', migrationError.message);
       }
     }
 
@@ -1467,6 +1489,7 @@ module.exports = {
   Admin,
   Employee,
   Task,
+  Notification,
   Rating,
   Volunteer,
   VolunteerOpportunity,

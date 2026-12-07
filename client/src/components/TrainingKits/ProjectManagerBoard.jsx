@@ -11,6 +11,9 @@ import { WR_KIND } from '../Requests/workshop/wrKind';
 import { FR_KIND } from '../Requests/finance/frKind';
 import { MEDIA_KIND } from '../Requests/media/mediaKind';
 import MediaReview from '../Requests/media/MediaReview';
+import AssignedTasksBoard from '../Tasks/AssignedTasksBoard';
+import TaskFormModal from '../Tasks/TaskFormModal';
+import NotificationsPanel, { useUnreadNotifications } from '../Tasks/NotificationsPanel';
 import '../Employee/Employee.css';
 import './TrainingKits.css';
 import '../ExecutionPlans/Plans.css';
@@ -39,6 +42,14 @@ const TYPE_ICON_PATHS = {
   finance: ['M12 1v22', 'M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6'],
   media: ['M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M18.5 5.5a9 9 0 0 1 0 13']
 };
+// Sidebar entries that are not review queues: the tasks she assigned and
+// the live feed of employees' answers / updates.
+const EXTRA = [
+  { key: 'tasks', label: 'المهام المسندة' },
+  { key: 'notifications', label: 'الإشعارات' }
+];
+TYPE_ICON_PATHS.tasks = ['M9 11l3 3L22 4', 'M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'];
+TYPE_ICON_PATHS.notifications = ['M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9', 'M13.73 21a2 2 0 0 1-3.46 0'];
 const TypeIcon = ({ name }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     {(TYPE_ICON_PATHS[name] || TYPE_ICON_PATHS.kits).map(d => <path key={d} d={d} />)}
@@ -66,14 +77,18 @@ const ProjectManagerBoard = () => {
   const [theme, setTheme] = useState(() => localStorage.getItem('employeeTheme') || 'dark');
   const [me, setMe] = useState(null); // { isPM, pmName }
   const [lists, setLists] = useState({});
-  const [type, setType] = useState(() => { const t = localStorage.getItem('pmBoardType'); return TYPES.some(x => x.key === t) ? t : 'kits'; });
+  const [type, setType] = useState(() => { const t = localStorage.getItem('pmBoardType'); return [...TYPES, ...EXTRA].some(x => x.key === t) ? t : 'kits'; });
   const [tab, setTab] = useState('queue');
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(null);
   // Sidebar drawer on small screens.
   const [navOpen, setNavOpen] = useState(false);
   const employee = useMemo(() => { try { return JSON.parse(localStorage.getItem('employeeData') || 'null'); } catch { return null; } }, []);
-  const T = TYPES.find(t => t.key === type);
+  const extra = EXTRA.find(t => t.key === type);
+  const T = TYPES.find(t => t.key === type) || TYPES[0];
+  const [assigning, setAssigning] = useState(false);
+  const [tasksKey, setTasksKey] = useState(0);
+  const [unread, , setUnread] = useUnreadNotifications(employeeApi, 'pm', !!me?.isPM);
 
   useEffect(() => {
     if (!localStorage.getItem('employeeToken')) { navigate('/login'); return; }
@@ -136,6 +151,13 @@ const ProjectManagerBoard = () => {
                 </button>
               );
             })}
+            {EXTRA.map(t => (
+              <button key={t.key} type="button" role="tab" className={`emp-tab ${type === t.key ? 'active' : ''}`} aria-selected={type === t.key} onClick={() => { switchType(t.key); setNavOpen(false); }}>
+                <span className="emp-tab-icon"><TypeIcon name={t.key} /></span>
+                <span className="emp-tab-label">{t.label}</span>
+                {t.key === 'notifications' && unread > 0 && <span className="c" title="غير مقروءة">{unread > 99 ? '99+' : unread}</span>}
+              </button>
+            ))}
           </nav>
         )}
         <div className="emp-side-foot">
@@ -155,7 +177,7 @@ const ProjectManagerBoard = () => {
           </button>
           <div className="emp-brand-block">
             <span className="emp-badge">لوحة إدارة المشاريع</span>
-            <h1 className="emp-logo">{T.label}</h1>
+            <h1 className="emp-logo">{extra ? extra.label : T.label}</h1>
           </div>
         </div>
         <div className="emp-topbar-right">
@@ -190,6 +212,13 @@ const ProjectManagerBoard = () => {
             </div>
           </div>
         </div>
+      ) : extra ? (
+        <div className="emp-content">
+          {type === 'tasks'
+            ? <AssignedTasksBoard api={employeeApi} theme={theme} mode="pm" reloadKey={tasksKey} onCreate={() => setAssigning(true)} />
+            : <NotificationsPanel api={employeeApi} audience="pm" theme={theme} onUnreadChange={setUnread} />}
+          {assigning && <TaskFormModal api={employeeApi} theme={theme} mode="pm" onClose={() => setAssigning(false)} onCreated={() => setTasksKey(k => k + 1)} />}
+        </div>
       ) : (
         <div className="emp-content">
           <div className="emp-tabs emp-seg" role="tablist" aria-label="حالة المستندات">
@@ -223,7 +252,7 @@ const ProjectManagerBoard = () => {
       )}
       </div>{/* .emp-main */}
 
-      {open && dashRoot && (T.key === 'media'
+      {open && dashRoot && !extra && (T.key === 'media'
         ? <MediaReview api={employeeApi} role="pm" requestId={open} portalTarget={dashRoot} theme={theme}
             onClose={() => { setOpen(null); load(); }} onChanged={load} />
         : <KitReview api={employeeApi} scope="pm" kind={T.kind} kitId={open} portalTarget={dashRoot} theme={theme}

@@ -84,6 +84,7 @@ app.use('/api/registration', registrationRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/tasks', taskRoutes);
+app.use('/api/notifications', require('./routes/notificationRoutes'));
 app.use('/api/ratings', ratingRoutes);
 app.use('/api/volunteers', volunteerRoutes);
 app.use('/api/workers', workerRoutes);

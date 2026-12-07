@@ -26,8 +26,9 @@ const TYPE_TONE = {
 };
 
 const TASK_STATUS = {
-  pending: ['قيد الانتظار', 'Pending'],
+  pending: ['لم تبدأ', 'Not started'],
   in_progress: ['قيد التنفيذ', 'In progress'],
+  overdue: ['متأخرة', 'Overdue'],
   pending_review: ['بانتظار المراجعة', 'In review'],
   completed: ['مكتملة', 'Done'],
   uncompleted: ['غير مكتملة', 'Not done'],
@@ -440,7 +441,7 @@ const ManagerOverview = () => {
                           <li key={i} className={it.end && it.end <= clock.now ? 'is-past' : ''}>
                             <span className="mo-emp-time">{timeRange(it.start, it.end) || t('اليوم', 'Today')}</span>
                             <span>{t(...KIND[it.kind])}: {it.title}{it.where ? ` · ${it.where}` : ''}</span>
-                            {it.kind === 'task' && it.status && <small>{t(...(TASK_STATUS[it.status] || [it.status, it.status]))}</small>}
+                            {it.kind === 'task' && it.status && <small>{it.awaiting ? t('بانتظار قبول الموظف', 'Awaiting acceptance') : it.doneToday ? t('أُنجز اليوم ✓', 'Done today ✓') : t(...(TASK_STATUS[it.status] || [it.status, it.status]))}</small>}
                           </li>
                         ))}
                       </ul>
@@ -451,6 +452,7 @@ const ManagerOverview = () => {
                     <span><b>{e.tasks.open}</b>{t('مهام مفتوحة', 'open tasks')}</span>
                     <span><b>{e.tasks.inProgress}</b>{t('قيد التنفيذ', 'in progress')}</span>
                     <span className={e.tasks.overdue ? 'is-bad' : ''}><b>{e.tasks.overdue}</b>{t('متأخرة', 'overdue')}</span>
+                    {e.tasks.awaiting > 0 && <span><b>{e.tasks.awaiting}</b>{t('بانتظار القبول', 'awaiting')}</span>}
                     <span><b>{e.tasks.doneThisWeek}</b>{t('أُنجزت هذا الأسبوع', 'done this week')}</span>
                   </footer>
                 </article>

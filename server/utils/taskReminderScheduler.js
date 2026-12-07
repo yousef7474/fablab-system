@@ -2,6 +2,18 @@ const cron = require('node-cron');
 const { Op } = require('sequelize');
 const { Task, Employee, Admin } = require('../models');
 const { sendTaskReminderEmail } = require('./emailService');
+const { markOverdue } = require('./taskFlow');
+
+// «متأخرة»: open tasks whose end has passed — every 10 minutes and once
+// shortly after boot. Emails the employee and notifies the feeds once.
+const runOverdue = async () => {
+  try {
+    const n = await markOverdue();
+    if (n) console.log(`⏰ Marked ${n} task(s) overdue.`);
+  } catch (err) {
+    console.error('❌ Overdue task scheduler error:', err.message);
+  }
+};
 
 const startTaskReminderScheduler = () => {
   // Run every hour to check for tasks ending in ~20 hours
@@ -18,6 +30,7 @@ const startTaskReminderScheduler = () => {
       const tasks = await Task.findAll({
         where: {
           status: { [Op.in]: ['pending', 'in_progress'] },
+          acceptance: { [Op.ne]: 'rejected' },
           reminderSent: false,
           [Op.or]: [
             // Tasks with an end date matching the target
@@ -70,7 +83,10 @@ const startTaskReminderScheduler = () => {
     }
   });
 
-  console.log('⏰ Task deadline reminder scheduler started (runs every hour).');
+  cron.schedule('*/10 * * * *', runOverdue);
+  setTimeout(runOverdue, 20 * 1000);
+
+  console.log('⏰ Task deadline reminder scheduler started (runs every hour; overdue check every 10 minutes).');
 };
 
 module.exports = { startTaskReminderScheduler };
