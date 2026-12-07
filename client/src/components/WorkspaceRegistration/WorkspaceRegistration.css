@@ -502,3 +502,28 @@
   .rgx[data-theme] .wsx-day.full::before { background: var(--r-red); }
   .rgx[data-theme] .wsx-types { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Personal tools the team will bring (custody) */
+.rgx[data-theme] .wsx-yesno { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rgx[data-theme] .wsx-note { margin: 10px 0 0; font-size: 13px; line-height: 1.7; color: var(--r-ink-3); }
+.rgx[data-theme] .wsx-items { display: grid; gap: 10px; margin-top: 12px; }
+.rgx[data-theme] .wsx-item { display: grid; gap: 8px; padding: 12px; border-radius: 16px; border: 1px solid var(--r-line); background: var(--r-surface-2); }
+.rgx[data-theme] .wsx-item-row { display: flex; gap: 8px; align-items: center; }
+.rgx[data-theme] .wsx-item-row .form-input { flex: 1 1 0; min-width: 0; }
+.rgx[data-theme] .wsx-item-row .wsx-qty { flex: 0 0 84px; text-align: center; }
+.rgx[data-theme] .wsx-item-n { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--r-grad-navy); color: #fff; font-size: 13px; font-weight: 700; }
+.rgx[data-theme] .wsx-item-x { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--r-line); background: transparent; color: var(--r-red-ink); cursor: pointer; }
+.rgx[data-theme] .wsx-item-x svg { width: 16px; height: 16px; }
+.rgx[data-theme] .wsx-item-photos { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rgx[data-theme] .wsx-ph { position: relative; width: 78px; height: 62px; border-radius: 10px; overflow: hidden; border: 1px solid var(--r-line); }
+.rgx[data-theme] .wsx-ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rgx[data-theme] .wsx-ph button { position: absolute; top: 3px; inset-inline-end: 3px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .65); color: #fff; line-height: 1; cursor: pointer; }
+.rgx[data-theme] .wsx-ph-add { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border-radius: 10px; border: 1px dashed var(--r-line); color: var(--r-ink-2); font-size: 13px; font-weight: 600; cursor: pointer; }
+.rgx[data-theme] .wsx-ph-add input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.rgx[data-theme] .wsx-item-add { justify-self: start; }
+@media (max-width: 560px) {
+  .rgx[data-theme] .wsx-yesno { grid-template-columns: minmax(0, 1fr); }
+  .rgx[data-theme] .wsx-item-row { flex-wrap: wrap; }
+  .rgx[data-theme] .wsx-item-row .form-input { flex: 1 1 100%; }
+  .rgx[data-theme] .wsx-item-row .wsx-qty { flex: 1 1 auto; }
+}

@@ -8,7 +8,8 @@ const ICON = {
   task_status: '🔄', task_day: '☑️', task_overdue: '⏰',
   plan_submitted: '🗓', plan_pm_approved: '🗓', plan_approved: '✅', plan_returned: '↩️', plan_disruption: '⚠️', report_submitted: '📊',
   product_submitted: '🧩', product_pm_approved: '🧩', product_approved: '✅', product_returned: '↩️',
-  media_submitted: '📣', media_pm_approved: '📣', media_design_ready: '🎨', media_approved: '✅', media_returned: '↩️'
+  media_submitted: '📣', media_pm_approved: '📣', media_design_ready: '🎨', media_approved: '✅', media_returned: '↩️',
+  custody_entry: '🧾', custody_exit: '↪️'
 };
 const FILTERS = [
   { key: '', label: 'الكل' },
@@ -19,7 +20,8 @@ const FILTERS = [
   { key: 'task_self', label: 'مهام أضافها الموظفون' },
   { key: 'plan_submitted,plan_pm_approved,plan_approved,plan_returned,plan_disruption,report_submitted', label: 'الخطط والتقارير' },
   { key: 'product_submitted,product_pm_approved,product_approved,product_returned', label: 'المنتجات' },
-  { key: 'media_submitted,media_pm_approved,media_design_ready,media_approved,media_returned', label: 'التصميم' }
+  { key: 'media_submitted,media_pm_approved,media_design_ready,media_approved,media_returned', label: 'التصميم' },
+  { key: 'custody_entry,custody_exit', label: 'العهد' }
 ];
 const dayLabel = (v) => {
   const d = new Date(v); const t = new Date();

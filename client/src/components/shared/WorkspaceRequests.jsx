@@ -7,6 +7,11 @@ import WorkspaceArchive from './WorkspaceArchive';
 import { WorkspaceEditModal, WorkspaceExtendModal } from './WorkspaceEditors';
 import { printWorkspaceBanner, printWorkspaceCards } from './workspacePrint';
 import './WorkspaceRequests.css';
+import CustodyView from '../Custody/CustodyView';
+import CustodyEditor from '../Custody/CustodyEditor';
+import { useHostTheme } from '../TrainingKits/KitParts';
+import '../TrainingKits/TrainingKits.css';
+import '../Custody/Custody.css';
 
 // Requests from the public /workspace page, at the top of the workspaces
 // tab on the admin and manager boards: who asked for which of the 8
@@ -63,6 +68,10 @@ const WorkspaceRequests = ({ isRTL }) => {
   const [editing, setEditing] = useState(null);
   const [extending, setExtending] = useState(null);
   const [view, setView] = useState('requests'); // requests | archive
+  // «العهد» of a booking: open one, or record a new one for it.
+  const theme = useHostTheme();
+  const [custodyOpen, setCustodyOpen] = useState(null);
+  const [custodyNew, setCustodyNew] = useState(null); // { ownership, workspace, record? }
   const L = (pair) => (isRTL ? pair[0] : pair[1]);
 
   const load = useCallback(async () => {
@@ -283,6 +292,25 @@ const WorkspaceRequests = ({ isRTL }) => {
                         </ul>
                       )}
                       {r.projectDescription && <p className="wsr-desc">{r.projectDescription}</p>}
+                      <div className="ws-custody">
+                        <div className="ws-custody-row">
+                          <b>🧾 {L(['العهد', 'Custody'])}</b>
+                          {r.bringsItems === true && <span>{L(['ذكر الفريق أنه سيُحضر أدوات أو أجهزة شخصية', 'The team said it will bring its own tools'])}</span>}
+                          {r.bringsItems === false && <span>{L(['ذكر الفريق أنه لن يُحضر أدوات شخصية', 'The team said it will not bring its own tools'])}</span>}
+                        </div>
+                        {(r.custody || []).map(c => (
+                          <div className="ws-custody-row" key={c.recordId}>
+                            <button type="button" className="link" onClick={() => setCustodyOpen(c.recordId)}>{c.recordNumber}</button>
+                            <span>{c.ownership === 'fablab' ? L(['🏷 ملك فاب لاب', '🏷 FabLab-owned']) : L(['🎒 ملك المستفيد', '🎒 Their own'])}</span>
+                            <span>· {c.statusAr}</span>
+                            <span>· {c.items.map(i => `${i.name}${i.quantity > 1 ? ` ×${i.quantity}` : ''}`).join('، ')}</span>
+                          </div>
+                        ))}
+                        <div className="ws-custody-row">
+                          <button type="button" className="wsr-tool" onClick={() => setCustodyNew({ ownership: 'personal', workspace: r })}>＋ {L(['تسجيل أدوات شخصية', 'Their own items'])}</button>
+                          <button type="button" className="wsr-tool" onClick={() => setCustodyNew({ ownership: 'fablab', workspace: r })}>＋ {L(['تسليم عهدة فاب لاب', 'Hand over FabLab items'])}</button>
+                        </div>
+                      </div>
                       {clash && (
                         <p className="wsr-warn">
                           {isRTL
@@ -361,6 +389,17 @@ const WorkspaceRequests = ({ isRTL }) => {
       <AnimatePresence>
         {extending && <WorkspaceExtendModal request={extending} isRTL={isRTL} onClose={() => setExtending(null)} onSaved={load} />}
       </AnimatePresence>
+
+      {custodyOpen && !custodyNew && (
+        <CustodyView api={api} base="/custody" theme={theme} recordId={custodyOpen}
+          onClose={() => setCustodyOpen(null)} onChanged={load}
+          onEdit={(rec) => setCustodyNew({ record: rec })} />
+      )}
+      {custodyNew && (
+        <CustodyEditor api={api} base="/custody" theme={theme} record={custodyNew.record}
+          preset={custodyNew.record ? null : { ownership: custodyNew.ownership, workspace: custodyNew.workspace }}
+          onClose={() => setCustodyNew(null)} onSaved={(id) => { setCustodyNew(null); load(); setCustodyOpen(id); }} />
+      )}
 
       <AnimatePresence>
         {logsFor && <WorkspaceDayLogs request={logsFor} isRTL={isRTL} onClose={() => setLogsFor(null)} onChanged={load} />}

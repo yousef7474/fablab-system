@@ -16,6 +16,8 @@ import {
 } from 'date-fns';
 import { ar, enUS } from 'date-fns/locale';
 import api from '../../config/api';
+import CustodyBoard from '../Custody/CustodyBoard';
+import { useHostTheme } from '../TrainingKits/KitParts';
 import { EVALUATION_CATEGORIES, MAX_PER_CRITERION, calculateWeightedTotal, calculateBonus } from '../../config/evaluationStructure';
 import VolunteerManagement from '../Volunteer/VolunteerManagement';
 import ApprovalsHub from './ApprovalsHub';
@@ -101,7 +103,7 @@ const ManagerDashboard = () => {
 
   // Valid tabs for URL persistence
   const [unreadNotifications, , setUnreadNotifications] = useUnreadNotifications(api, 'manager');
-  const validTabs = ['schedule', 'tasks', 'notifications', 'employees', 'todos', 'workspaces', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'year-calendar', 'settings'];
+  const validTabs = ['schedule', 'tasks', 'notifications', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'year-calendar', 'settings'];
 
   // Get initial tab from URL, localStorage, or default to 'schedule'
   const getInitialTab = () => {
@@ -2794,6 +2796,17 @@ const ManagerDashboard = () => {
             {sidebarOpen && <span>{isRTL ? 'مساحات العمل' : 'Workspaces'}</span>}
           </button>
           <button
+            className={`nav-item ${activeTab === 'custody' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('custody'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
+              <rect x="9" y="3" width="6" height="4" rx="1"/>
+              <path d="M9 14l2 2 4-4"/>
+            </svg>
+            {sidebarOpen && <span>{isRTL ? 'العهد' : 'Custody'}</span>}
+          </button>
+          <button
             className={`nav-item ${activeTab === 'volunteers' ? 'active' : ''}`}
             onClick={() => { setActiveTab('volunteers'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
           >
@@ -2912,6 +2925,8 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'الطلبات' : 'Requests')
               : activeTab === 'workspaces'
               ? (isRTL ? 'مساحات العمل' : 'Workspaces')
+              : activeTab === 'custody'
+              ? (isRTL ? 'العهد' : 'Custody')
               : activeTab === 'volunteers'
               ? (isRTL ? 'المتطوعين' : 'Volunteers')
               : activeTab === 'interns'
@@ -2942,6 +2957,8 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'طلبات الورش من الحقائب المعتمدة، وطلبات الصرف المالي، وطلبات تصميم الإعلانات' : 'Workshop, financial and design requests')
               : activeTab === 'workspaces'
               ? (isRTL ? 'إدارة مساحات العمل للعملاء' : 'Manage customer workspaces')
+              : activeTab === 'custody'
+              ? (isRTL ? 'القطع التي يُدخلها المستفيدون والقطع التي يسلّمها فاب لاب لهم، بالصور والاعتماد' : 'Items brought in by beneficiaries and FabLab items handed to them')
               : activeTab === 'volunteers'
               ? (isRTL ? 'إدارة المتطوعين وفرص التطوع' : 'Manage volunteers and opportunities')
               : activeTab === 'interns'
@@ -5782,6 +5799,8 @@ const ManagerDashboard = () => {
         )}
 
         {/* Workspaces Content */}
+        {activeTab === 'custody' && <ManagerCustody />}
+
         {activeTab === 'workspaces' && (
           <div className="workspaces-content">
             {/* Requests from the public /workspace page */}
@@ -6754,6 +6773,12 @@ const ManagerDashboard = () => {
       )}
     </div>
   );
+};
+
+// «العهد» in the host page's theme.
+const ManagerCustody = () => {
+  const theme = useHostTheme();
+  return <CustodyBoard api={api} base="/custody" theme={theme} />;
 };
 
 export default ManagerDashboard;

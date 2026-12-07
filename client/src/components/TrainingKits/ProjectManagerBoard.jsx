@@ -16,6 +16,7 @@ import AssignedTasksBoard from '../Tasks/AssignedTasksBoard';
 import PlanProgress from '../ExecutionPlans/PlanProgress';
 import TaskFormModal from '../Tasks/TaskFormModal';
 import NotificationsPanel, { useUnreadNotifications } from '../Tasks/NotificationsPanel';
+import CustodyBoard from '../Custody/CustodyBoard';
 import '../Employee/Employee.css';
 import './TrainingKits.css';
 import '../ExecutionPlans/Plans.css';
@@ -51,10 +52,12 @@ const TYPE_ICON_PATHS = {
 // the live feed of employees' answers / updates.
 const EXTRA = [
   { key: 'progress', label: 'سير الخطط والتقارير الشهرية' },
+  { key: 'custody', label: 'العهد' },
   { key: 'tasks', label: 'المهام المسندة' },
   { key: 'notifications', label: 'الإشعارات' }
 ];
 TYPE_ICON_PATHS.progress = ['M3 3v18h18', 'M7 15l4-4 3 3 5-6'];
+TYPE_ICON_PATHS.custody = ['M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2', 'M9 3h6v4H9z', 'M9 14l2 2 4-4'];
 TYPE_ICON_PATHS.tasks = ['M9 11l3 3L22 4', 'M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'];
 TYPE_ICON_PATHS.notifications = ['M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9', 'M13.73 21a2 2 0 0 1-3.46 0'];
 const TypeIcon = ({ name }) => (
@@ -96,6 +99,8 @@ const ProjectManagerBoard = () => {
   const [assigning, setAssigning] = useState(false);
   const [tasksKey, setTasksKey] = useState(0);
   const [unread, , setUnread] = useUnreadNotifications(employeeApi, 'pm', !!me?.isPM);
+  // Custody records waiting for an entry / exit approval.
+  const [custodyWaiting, setCustodyWaiting] = useState(0);
 
   useEffect(() => {
     if (!localStorage.getItem('employeeToken')) { navigate('/login'); return; }
@@ -114,6 +119,7 @@ const ProjectManagerBoard = () => {
       }
     }));
     setLists(next);
+    employeeApi.get('/custody/pm').then(({ data }) => setCustodyWaiting((data.records || []).filter(r => ['entry_pending', 'exit_pending'].includes(r.status)).length)).catch(() => {});
   }, []);
   useEffect(() => { if (me?.isPM) load(); }, [me, load]);
 
@@ -163,6 +169,7 @@ const ProjectManagerBoard = () => {
                 <span className="emp-tab-icon"><TypeIcon name={t.key} /></span>
                 <span className="emp-tab-label">{t.label}</span>
                 {t.key === 'notifications' && unread > 0 && <span className="c" title="غير مقروءة">{unread > 99 ? '99+' : unread}</span>}
+                {t.key === 'custody' && custodyWaiting > 0 && <span className="c" title="بانتظار الاعتماد">{custodyWaiting}</span>}
               </button>
             ))}
           </nav>
@@ -223,6 +230,8 @@ const ProjectManagerBoard = () => {
         <div className="emp-content">
           {type === 'progress'
             ? <PlanProgress api={employeeApi} scope="pm" theme={theme} />
+            : type === 'custody'
+            ? <CustodyBoard api={employeeApi} base="/custody/pm" theme={theme} target={dashRoot} onWaiting={setCustodyWaiting} />
             : type === 'tasks'
             ? <AssignedTasksBoard api={employeeApi} theme={theme} mode="pm" reloadKey={tasksKey} onCreate={() => setAssigning(true)} />
             : <NotificationsPanel api={employeeApi} audience="pm" theme={theme} onUnreadChange={setUnread} />}

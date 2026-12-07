@@ -9,6 +9,7 @@ const {
   BookingError, checkPeriod, overlaps, riyadhToday, workingDaysIn, addDays, addMonths
 } = require('../utils/workspaceBooking');
 const { sendReceived, sendOpsNotice, sendDecision, sendUpdated } = require('../utils/workspaceRequestEmail');
+const custody = require('./custodyController');
 
 // Workspace registration: the public /workspace page books one of the 8
 // free workspaces for a period and a daily time, for a team of 1–4 people
@@ -290,8 +291,19 @@ exports.publicSubmit = async (req, res) => {
       throw new BookingError('Accept the terms and conditions', 'يجب الموافقة على الشروط والأحكام', 'acceptTerms', 'INVALID');
     }
     checkPeriod(data, s.workingDays);
+    // Personal tools / devices they will bring in (العهد الشخصية).
+    if (typeof b.bringsItems !== 'boolean') {
+      throw new BookingError('Say whether you will bring your own tools', 'حدّد هل ستُحضر أدوات أو أجهزة خاصة بك', 'bringsItems', 'INVALID');
+    }
+    let declared = null;
+    if (b.bringsItems) {
+      try { declared = custody.cleanDeclared(b.personalItems); } catch (e) {
+        throw new BookingError(e.message, e.messageAr || 'تحقق من الأدوات المذكورة', e.field || 'personalItems', 'INVALID');
+      }
+    }
     const members = await _resolveMembers(b.members, data.applicantType);
 
+    let custodyRec = null;
     const row = await sequelize.transaction(async (t) => {
       // One booking at a time, so two people can't take the same workspace.
       await sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:k))', { replacements: { k: 'workspace-requests' }, transaction: t });
@@ -304,8 +316,9 @@ exports.publicSubmit = async (req, res) => {
       const next = (Number(seq?.value) || 0) + 1;
       await Settings.upsert({ key: REF_SEQ_KEY, value: next }, { transaction: t });
       const leader = members[0];
-      return WorkspaceRequest.create({
+      const ws = await WorkspaceRequest.create({
         ...data,
+        bringsItems: b.bringsItems,
         requestNumber: `WS-${String(next).padStart(4, '0')}`,
         fullName: leader.name,
         phone: leader.phoneNumber,
@@ -314,8 +327,11 @@ exports.publicSubmit = async (req, res) => {
         members: members.map(({ applicationType, nationalAddress, ...m }) => m),
         termsAcceptedAt: new Date()
       }, { transaction: t });
+      if (declared) custodyRec = await custody.createFromWorkspace(ws, leader, declared, t);
+      return ws;
     });
 
+    if (custodyRec) custody.notifyPM(custodyRec, 'entry', { name: row.fullName, role: 'beneficiary' });
     sendReceived(row).catch(() => {});
     sendOpsNotice(row).catch(() => {});
     res.status(201).json({ requestNumber: row.requestNumber });
@@ -336,8 +352,9 @@ exports.list = async (req, res) => {
     const counts = { pending: 0, approved: 0, rejected: 0 };
     grouped.forEach(g => { counts[g.status] = Number(g.n); });
     const logs = Object.fromEntries(logCounts.map(l => [l.requestId, { count: Number(l.n), avg: Math.round(Number(l.avg) * 10) / 10 }]));
+    const custodyOf = await custody.summaryFor(requests.map(r => r.requestId));
     res.json({
-      requests: requests.map(r => ({ ...r.toJSON(), members: _members(r), dayLogs: logs[r.requestId] || { count: 0, avg: null } })),
+      requests: requests.map(r => ({ ...r.toJSON(), members: _members(r), dayLogs: logs[r.requestId] || { count: 0, avg: null }, custody: custodyOf[r.requestId] || [] })),
       counts,
       units: UNITS
     });

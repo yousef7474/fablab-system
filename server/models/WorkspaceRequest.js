@@ -26,6 +26,9 @@ const WorkspaceRequest = sequelize.define('WorkspaceRequest', {
   startTime: { type: DataTypes.STRING(5), allowNull: false },                       // HH:mm, daily
   endTime: { type: DataTypes.STRING(5), allowNull: false },
   termsAcceptedAt: { type: DataTypes.DATE, allowNull: false },
+  // Whether the team said it will bring its own tools / devices; when true
+  // they are listed in a custody record (custody_records.workspaceRequestId).
+  bringsItems: { type: DataTypes.BOOLEAN, allowNull: true },
   status: { type: DataTypes.STRING(12), allowNull: false, defaultValue: 'pending' }, // pending | approved | rejected
   decisionNote: { type: DataTypes.TEXT, allowNull: true },
   decidedBy: { type: DataTypes.STRING(150), allowNull: true },

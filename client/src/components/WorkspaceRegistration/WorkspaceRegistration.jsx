@@ -79,6 +79,27 @@ const ICONS = {
   refresh: ['M23 4v6h-6', 'M20.49 15a9 9 0 1 1-2.12-9.36L23 10']
 };
 
+// A phone photo → JPEG data URL, at most 1280px (sent with the booking).
+const photoDataUrl = (file) => new Promise((resolve) => {
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.width * k));
+    c.height = Math.max(1, Math.round(img.height * k));
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    resolve(c.toDataURL('image/jpeg', 0.8));
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+  img.src = url;
+});
+const blankItem = () => ({ name: '', quantity: 1, serial: '', notes: '', photos: [] });
+
 const blankMember = () => ({
   mode: 'existing', identifier: '', lookup: null, lookupState: 'idle', hint: '',
   firstName: '', lastName: '', sex: '', nationality: '', nationalId: '', phoneNumber: '', email: '', currentJob: '', nationalAddress: ''
@@ -118,6 +139,14 @@ const WorkspaceRegistration = () => {
   const [done, setDone] = useState(null);             // requestNumber
   const [banner, setBanner] = useState('');
   const [projErrors, setProjErrors] = useState({});
+  // Personal tools / devices the team will bring (documented as custody).
+  const [bring, setBring] = useState(null); // null | true | false
+  const [pItems, setPItems] = useState([blankItem()]);
+  const patchItem = (i, patch) => setPItems(list => list.map((x, k) => (k === i ? { ...x, ...patch } : x)));
+  const addItemPhotos = async (i, files) => {
+    const urls = (await Promise.all(files.filter(f => /^image\//.test(f.type)).slice(0, 3).map(photoDataUrl))).filter(Boolean);
+    setPItems(list => list.map((x, k) => (k === i ? { ...x, photos: [...x.photos, ...urls].slice(0, 3) } : x)));
+  };
 
   // calendar data, by month: { 'YYYY-MM': { 'YYYY-MM-DD': { working, past, bookings } } }
   const [cal, setCal] = useState({});
@@ -382,6 +411,8 @@ const WorkspaceRegistration = () => {
   const projectProblem = (() => {
     if (!form.applicantType) return tx('اختر صفة المسجّل', 'Pick who is registering');
     if (!form.projectName.trim()) return tx('أدخل اسم المشروع', 'Enter the project name');
+    if (bring === null) return tx('حدّد هل ستُحضر أدوات أو أجهزة خاصة بك', 'Say whether you will bring your own tools or devices');
+    if (bring && pItems.some(x => !x.name.trim())) return tx('اكتب اسم كل قطعة ستُحضرها', 'Name every item you will bring');
     if (!accept) return tx('وافق على الشروط والأحكام', 'Accept the terms and conditions');
     return '';
   })();
@@ -397,6 +428,7 @@ const WorkspaceRegistration = () => {
   const startOver = () => {
     try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
     setForm(blankForm()); setMembers([blankMember()]); setAccept(false); setStep(-1); setBanner(''); setProjErrors({});
+    setBring(null); setPItems([blankItem()]);
   };
 
   // ---------- submit ----------
@@ -416,6 +448,8 @@ const WorkspaceRegistration = () => {
         startTime: form.startTime,
         endTime: form.endTime,
         acceptTerms: true,
+        bringsItems: bring === true,
+        personalItems: bring ? pItems.map(x => ({ name: x.name.trim(), quantity: Number(x.quantity) || 1, serial: x.serial.trim(), notes: x.notes.trim(), photos: x.photos })) : [],
         members: members.map(m => (m.mode === 'existing'
           ? { existingUserId: m.lookup.userId }
           : {
@@ -453,6 +487,8 @@ const WorkspaceRegistration = () => {
         go(0); setBanner(msg);
       } else if (d.field === 'unitCode') {
         go(1); setBanner(msg);
+      } else if (typeof d.field === 'string' && (d.field === 'bringsItems' || d.field.startsWith('personalItems'))) {
+        setProjErrors({ bringsItems: msg }); setBanner(msg);
       } else if (['applicantType', 'projectName', 'organization', 'projectDescription', 'acceptTerms'].includes(d.field)) {
         setProjErrors({ [d.field]: msg }); setBanner(msg);
       } else {
@@ -840,6 +876,49 @@ const WorkspaceRegistration = () => {
                     </div>
                   </div>
 
+                  <div className="form-group wsx-gap">
+                    <span className="form-label">{tx('هل ستُحضر معك أدوات أو أجهزة أو قطعًا خاصة بك إلى مساحة العمل؟', 'Will you bring your own tools, devices or parts into the workspace?')} <span className="required">*</span></span>
+                    <div className="wsx-types wsx-yesno" role="radiogroup">
+                      {[[true, tx('نعم، سأُحضر أدوات شخصية', 'Yes, I will bring my own')], [false, tx('لا، لن أُحضر شيئًا', 'No')]].map(([v, t]) => (
+                        <button key={String(v)} type="button" role="radio" aria-checked={bring === v} className={`wsx-type${bring === v ? ' on' : ''}`}
+                          onClick={() => { setBring(v); setProjErrors(e => ({ ...e, bringsItems: '' })); }}>{t}</button>
+                      ))}
+                    </div>
+                    <p className="wsx-note">{tx('كل ما يدخل فاب لاب من أدوات أو أجهزة شخصية يُوثّق كعهدة باسمك (بالصور) عند الدخول ويُعتمد من الإدارة، ولا يخرج إلا بعد اعتماد خروجه — حتى نعرف ما يعود لك وما يملكه فاب لاب.',
+                      'Everything personal you bring in is recorded as custody in your name (with photos) and approved by FabLab at entry and exit, so we always know what is yours and what is FabLab\'s.')}</p>
+                    {projErrors.bringsItems && <small className="wsx-err">{projErrors.bringsItems}</small>}
+                    {bring && (
+                      <div className="wsx-items">
+                        {pItems.map((x, i) => (
+                          <div className="wsx-item" key={i}>
+                            <div className="wsx-item-row">
+                              <span className="wsx-item-n">{i + 1}</span>
+                              <input className="form-input" value={x.name} maxLength={200} onChange={e => patchItem(i, { name: e.target.value })}
+                                placeholder={tx('اسم القطعة — مثال: لابتوب، مثقاب، طابعة ثلاثية الأبعاد', 'Item — e.g. laptop, drill, 3D printer')} aria-label={tx(`اسم القطعة ${i + 1}`, `Item ${i + 1}`)} />
+                              <input className="form-input wsx-qty" type="number" min={1} max={999} value={x.quantity} onChange={e => patchItem(i, { quantity: e.target.value })} aria-label={tx('العدد', 'Quantity')} title={tx('العدد', 'Quantity')} />
+                              {pItems.length > 1 && <button type="button" className="wsx-item-x" onClick={() => setPItems(l => l.filter((_, k) => k !== i))} aria-label={tx('حذف', 'Remove')}><Icon d={ICONS.x} /></button>}
+                            </div>
+                            <div className="wsx-item-row">
+                              <input className="form-input" dir="ltr" value={x.serial} maxLength={150} onChange={e => patchItem(i, { serial: e.target.value })} placeholder={tx('الرقم التسلسلي (إن وُجد)', 'Serial no. (if any)')} aria-label={tx('الرقم التسلسلي', 'Serial number')} />
+                              <input className="form-input" value={x.notes} maxLength={1000} onChange={e => patchItem(i, { notes: e.target.value })} placeholder={tx('وصف / ملاحظات', 'Description / notes')} aria-label={tx('وصف', 'Description')} />
+                            </div>
+                            <div className="wsx-item-photos">
+                              {x.photos.map((p, k) => (
+                                <span key={k} className="wsx-ph"><img src={p} alt="" /><button type="button" onClick={() => patchItem(i, { photos: x.photos.filter((_, j) => j !== k) })} aria-label={tx('حذف الصورة', 'Remove photo')}>×</button></span>
+                              ))}
+                              {x.photos.length < 3 && (
+                                <label className="wsx-ph-add">📷 {tx('صورة (اختياري)', 'Photo (optional)')}
+                                  <input type="file" accept="image/*" multiple onChange={e => { const f = [...(e.target.files || [])]; e.target.value = ''; if (f.length) addItemPhotos(i, f); }} />
+                                </label>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                        {pItems.length < 20 && <button type="button" className="btn btn-secondary wsx-item-add" onClick={() => setPItems(l => [...l, blankItem()])}>＋ {tx('إضافة قطعة', 'Add item')}</button>}
+                      </div>
+                    )}
+                  </div>
+
                   <div className="wsx-recapcard">
                     <h3>{tx('ملخص الطلب', 'Request summary')}</h3>
                     <dl>
@@ -861,6 +940,9 @@ const WorkspaceRegistration = () => {
                           </ul>
                         </dd>
                       </div>
+                      {bring !== null && (
+                        <div><dt>{tx('أدوات شخصية', 'Own tools')}</dt><dd>{bring ? pItems.filter(x => x.name.trim()).map(x => `${x.name.trim()}${Number(x.quantity) > 1 ? ` ×${x.quantity}` : ''}`).join('، ') || '—' : tx('لا', 'None')}</dd></div>
+                      )}
                     </dl>
                   </div>
 
