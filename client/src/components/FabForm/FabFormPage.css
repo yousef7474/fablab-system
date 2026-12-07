@@ -521,3 +521,34 @@
 .ffp-btn.yes.on { color: #fff; border-color: transparent; background: linear-gradient(135deg, #158a52, #28B070); box-shadow: 0 12px 24px -12px rgba(40, 176, 112, .8); }
 .ffp-btn.no.on { color: #fff; border-color: transparent; background: linear-gradient(135deg, #5f6c82, #8a94a6); }
 @media (max-width: 560px) { .ffp-attend-btns .ffp-btn { width: 100%; } }
+
+/* ---------- rating scale (surveys): 1 … n in one row ---------- */
+.ffp-rating { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.ffp-rate {
+  position: relative;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px;
+  min-height: 74px; padding: 10px 4px 9px;
+  border-radius: 14px; border: 1.5px solid var(--ffp-line-2); background: var(--ffp-soft);
+  color: var(--ffp-ink-2); text-align: center; cursor: pointer; user-select: none;
+  transition: border-color .2s, background .2s, color .2s, transform .2s var(--ffp-ease);
+}
+.ffp-rate input { position: absolute; opacity: 0; pointer-events: none; }
+.ffp-rate b {
+  display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+  background: #fff; border: 1.5px solid var(--ffp-line-2);
+  font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ffp-ink);
+  transition: background .2s, border-color .2s, color .2s;
+}
+.ffp-rate span { font-size: 11.5px; line-height: 1.35; color: var(--ffp-ink-3); }
+.ffp-rate:hover { border-color: #b6c2d4; background: #fff; }
+.ffp-rate:active { transform: scale(.97); }
+.ffp-rate:focus-within { box-shadow: 0 0 0 4px rgba(42, 79, 124, .12); }
+.ffp-rate.on { border-color: var(--ffp-navy); background: #eef3fa; }
+.ffp-rate.on b { background: var(--ffp-navy); border-color: var(--ffp-navy); color: #fff; }
+.ffp-rate.on span { color: var(--ffp-navy-ink); font-weight: 600; }
+@media (max-width: 560px) {
+  .ffp-rating { gap: 5px; }
+  .ffp-rate { min-height: 66px; padding: 8px 2px 7px; border-radius: 12px; }
+  .ffp-rate b { width: 30px; height: 30px; font-size: 15px; }
+  .ffp-rate span { font-size: 10px; }
+}

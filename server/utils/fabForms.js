@@ -17,14 +17,19 @@ const crypto = require('crypto');
 //   note                a highlighted note: optional title + `content` (no answer)
 //   terms               terms & conditions: title + `content` + an "I agree"
 //                       tick box (`options[0]`); always required
+//   rating              a 1..n satisfaction scale (surveys); `options` are the
+//                       n labels from lowest to highest; the answer is 1..n
 // `showIf` shows a field only when an earlier radio / dropdown / checkbox
 // answer is `value`.
 // English (optional): `labelEn`, `helpEn`, `placeholderEn` and `optionsEn`
 // (parallel to `options`). The Arabic text stays the canonical value —
 // answers and showIf always use the Arabic option.
 
-const TYPES = ['short', 'paragraph', 'email', 'phone', 'number', 'date', 'time', 'radio', 'dropdown', 'checkbox', 'consent', 'section', 'note', 'terms'];
+const TYPES = ['short', 'paragraph', 'email', 'phone', 'number', 'date', 'time', 'radio', 'dropdown', 'checkbox', 'consent', 'section', 'note', 'terms', 'rating'];
 const CHOICE = ['radio', 'dropdown', 'checkbox'];
+// The satisfaction scale a new rating question gets (1 = lowest).
+const RATING_LABELS = ['غير راضٍ إطلاقاً', 'غير راضٍ', 'محايد', 'راضٍ', 'راضٍ جداً'];
+const RATING_LABELS_EN = ['Very dissatisfied', 'Dissatisfied', 'Neutral', 'Satisfied', 'Very satisfied'];
 // Shown to the respondent but never answered.
 const NO_ANSWER = ['section', 'note'];
 const TICKED = ['consent', 'terms'];
@@ -101,6 +106,14 @@ function validateFields(input) {
         f.options = list.map(x => x[0]);
         f.optionsEn = list.map(x => x[1]);
       }
+      if (!f.optionsEn.some(Boolean)) delete f.optionsEn;
+    }
+    if (type === 'rating') {
+      // 2..10 steps; each step keeps its label (blank labels are allowed).
+      const ar = (Array.isArray(raw.options) ? raw.options : []).slice(0, 10).map(o => _str(o, 120));
+      const en = (Array.isArray(raw.optionsEn) ? raw.optionsEn : []).map(o => _str(o, 120));
+      f.options = ar.length >= 2 ? ar : [...RATING_LABELS];
+      f.optionsEn = f.options.map((_, k) => en[k] || (ar.length >= 2 ? '' : RATING_LABELS_EN[k]));
       if (!f.optionsEn.some(Boolean)) delete f.optionsEn;
     }
     if (!f.labelEn) delete f.labelEn;
@@ -197,6 +210,12 @@ function cleanAnswers(fields, body) {
       case 'terms':
         v = true;
         break;
+      case 'rating': {
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 1 || n > f.options.length) { fail(f, 'pick a rating', 'اختر تقييمًا'); continue; }
+        v = n;
+        break;
+      }
       default:
         continue;
     }
@@ -210,6 +229,10 @@ function answerText(field, value) {
   if (value == null || value === '') return '';
   if (Array.isArray(value)) return value.join('، ');
   if (TICKED.includes(field?.type)) return value ? (field.options?.[0] || 'نعم') : '';
+  if (field?.type === 'rating') {
+    const label = field.options?.[Number(value) - 1];
+    return label ? `${value} - ${label}` : String(value);
+  }
   return String(value);
 }
 
@@ -292,4 +315,74 @@ const LIQAA_FORM = {
   ]
 };
 
-module.exports = { TYPES, CHOICE, NO_ANSWER, FormError, validateFields, cleanAnswers, isShown, answerText, respondentOf, newFieldId, LIQAA_FORM };
+// The لقاء satisfaction survey (from the Word questionnaire), linked to the
+// registration form above; created once, switched off until the event.
+const SCALE = { options: [...RATING_LABELS], optionsEn: [...RATING_LABELS_EN] };
+const rate = (id, label, labelEn) => ({ id, type: 'rating', label, labelEn, required: true, ...SCALE });
+const LIQAA_SURVEY = {
+  slug: 'asla-tech-2026-survey',
+  title: 'استبانة قياس رضا المستفيدين – لقاء أصالتك (ASALA TECH 2026)',
+  titleEn: 'Attendee Satisfaction Survey – Asalatak Meetup (ASALA TECH 2026)',
+  description: [
+    'الابتكار والبحث العلمي وبراءات الاختراع • ضيف اللقاء: م. فوزي العيسى',
+    'الثلاثاء 15 ديسمبر 2026م | مقر فاب لاب الأحساء',
+    '',
+    'عزيزي المستفيد / عزيزتي المستفيدة: نشكر لكم حضوركم ومشاركتكم في لقاء (أصالتك 2026)، ونسعد بتقييمكم وملاحظاتكم لتطوير برامجنا ولقاءاتنا القادمة.'
+  ].join('\n'),
+  descriptionEn: [
+    'Innovation, Scientific Research & Patents • Guest: Eng. Fawzi Al-Essa',
+    'Tuesday 15 December 2026 | FabLab Al-Ahsa',
+    '',
+    'Thank you for attending the Asalatak 2026 meetup. Your ratings and comments help us improve our programmes and future meetups.'
+  ].join('\n'),
+  successMessage: 'شكرًا لك! وصلنا تقييمك، وسيساعدنا في تطوير لقاءاتنا القادمة.',
+  successMessageEn: 'Thank you! We received your feedback — it helps us improve our future meetups.',
+  closedMessage: 'استبانة اللقاء غير متاحة حاليًا.',
+  closedMessageEn: 'The meetup survey is not open right now.',
+  fields: [
+    { id: 's1', type: 'section', label: 'القسم الأول: البيانات العامة', labelEn: 'Part 1: About you' },
+    {
+      id: 'age_group', type: 'radio', label: 'الفئة العمرية', labelEn: 'Age group', required: true,
+      options: ['13 – 17 سنة', '18 – 24 سنة', '25 – 34 سنة', '35 سنة فأكثر'],
+      optionsEn: ['13 – 17', '18 – 24', '25 – 34', '35 or older']
+    },
+    {
+      id: 'role', type: 'radio', label: 'الصفة / المجال', labelEn: 'You are…', required: true,
+      options: ['طالب / طالبة', 'باحث / أكاديمي', 'مبتكر / صاحب فكرة', 'مهتم بالابتكار', 'أخرى'],
+      optionsEn: ['Student', 'Researcher / academic', 'Innovator / has an idea', 'Interested in innovation', 'Other']
+    },
+    { id: 'role_other', type: 'short', label: 'حدّد الصفة / المجال', labelEn: 'Please specify', required: true, showIf: { field: 'role', value: 'أخرى' } },
+    {
+      id: 'heard_from', type: 'radio', label: 'كيف سمعت عن اللقاء؟', labelEn: 'How did you hear about the meetup?', required: true,
+      options: ['منصات التواصل الاجتماعي', 'رسالة واتساب / دعوة', 'صديق أو زميل', 'أخرى'],
+      optionsEn: ['Social media', 'WhatsApp message / invitation', 'A friend or colleague', 'Other']
+    },
+    { id: 'heard_other', type: 'short', label: 'حدّد كيف سمعت عن اللقاء', labelEn: 'Please specify', required: true, showIf: { field: 'heard_from', value: 'أخرى' } },
+    {
+      id: 's2', type: 'section', label: 'القسم الثاني: تقييم محاور اللقاء والمحتوى العلمي', labelEn: 'Part 2: The meetup topics and content',
+      help: 'قيّم كل بند من 1 (غير راضٍ إطلاقاً) إلى 5 (راضٍ جداً).', helpEn: 'Rate each item from 1 (very dissatisfied) to 5 (very satisfied).'
+    },
+    rate('r_goals', 'وضوح أهداف اللقاء ومحاوره', 'Clarity of the meetup goals and topics'),
+    rate('r_org', 'جودة التنظيم والاستقبال', 'Quality of the organisation and welcome'),
+    rate('r_content', 'جودة المحتوى ووضوح طرح مقدم اللقاء', "Quality of the content and the speaker's delivery"),
+    rate('r_topics', 'الاستفادة من محاور الابتكار والبحث العلمي وبراءات الاختراع', 'Benefit from the innovation, research and patents topics'),
+    rate('r_practical', 'الاستفادة من المعلومات العملية والاستشارات المقدمة', 'Benefit from the practical information and consultations'),
+    rate('r_interaction', 'وضوح الطرح والتفاعل والإجابة على الاستفسارات', 'Clarity, interaction and answers to questions'),
+    { id: 's3', type: 'section', label: 'القسم الثالث: التنظيم والبيئة المكانية والرضا العام', labelEn: 'Part 3: Organisation, venue and overall satisfaction' },
+    rate('r_registration', 'سهولة إجراءات التسجيل والتواصل المسبق قبل اللقاء', 'Ease of registration and contact before the meetup'),
+    rate('r_timing', 'ملاءمة توقيت اللقاء ومدته', 'Suitability of the meetup time and length'),
+    rate('r_venue', 'جاهزية مقر اللقاء وتنظيم الاستقبال', 'Readiness of the venue and the reception'),
+    { id: 's4', type: 'section', label: 'القسم الرابع: قياس الأثر والمقترحات التطويرية', labelEn: 'Part 4: Impact and suggestions' },
+    {
+      id: 'has_idea', type: 'radio', required: true,
+      label: 'هل لديك فكرة ابتكارية أو بحثية ترغب في تسجيلها كبراءة اختراع أو احتضانها في فاب لاب الأحساء؟',
+      labelEn: 'Do you have an innovative or research idea you would like to patent or incubate at FabLab Al-Ahsa?',
+      options: ['نعم، لدي فكرة جاهزة للعمل عليها', 'نعم، أحتاج جلسة استشارية إضافية', 'لا، حضرت للمعرفة والتثقيف'],
+      optionsEn: ['Yes, I have an idea ready to work on', 'Yes, I need another consultation session', 'No, I came to learn']
+    },
+    { id: 'best_part', type: 'paragraph', label: 'ما أكثر شيء استفدت منه في اللقاء؟ ولماذا؟', labelEn: 'What did you benefit from most in the meetup, and why?', required: false },
+    { id: 'suggestions', type: 'paragraph', label: 'مقترحاتك أو الموضوعات التي تتمنى طرحها في اللقاءات القادمة', labelEn: 'Your suggestions, or topics you would like in future meetups', required: false }
+  ]
+};
+
+module.exports = { TYPES, CHOICE, NO_ANSWER, RATING_LABELS, RATING_LABELS_EN, FormError, validateFields, cleanAnswers, isShown, answerText, respondentOf, newFieldId, LIQAA_FORM, LIQAA_SURVEY };

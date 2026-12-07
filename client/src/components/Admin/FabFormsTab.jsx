@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-toastify';
 import * as XLSX from 'xlsx';
+import QRCode from 'react-qr-code';
 import api from '../../config/api';
 import { FormQuestions, visibleFields, tr, PayStep, FORM_TEXT, NO_ANSWER, fmtMoney } from '../FabForm/FabFormPage';
 import '../FabForm/FabFormPage.css';
@@ -38,6 +39,9 @@ const copyText = (text, isRTL) => {
 const newId = () => `f_${Math.random().toString(16).slice(2, 10)}`;
 const CHOICE = ['radio', 'dropdown', 'checkbox'];
 const TICKED = ['consent', 'terms'];
+// A 1..n satisfaction scale (surveys): options are the step labels, lowest first.
+const RATING_AR = ['غير راضٍ إطلاقاً', 'غير راضٍ', 'محايد', 'راضٍ', 'راضٍ جداً'];
+const RATING_EN = ['Very dissatisfied', 'Dissatisfied', 'Neutral', 'Satisfied', 'Very satisfied'];
 const TEXT_BLOCK = ['note', 'terms'];
 const TERMS_TITLE = 'الشروط والأحكام';
 const TERMS_TICK = 'قرأت الشروط والأحكام وأوافق عليها';
@@ -66,7 +70,8 @@ const TYPES = {
   consent: { ar: 'إقرار / موافقة', en: 'Consent', icon: <I><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="m9 12 2 2 4-4" /></I> },
   section: { ar: 'عنوان قسم', en: 'Section heading', icon: <I d="M4 6h16M4 12h10M4 18h7" /> },
   note: { ar: 'ملاحظة', en: 'Note', icon: <I><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></I> },
-  terms: { ar: 'الشروط والأحكام', en: 'Terms & conditions', icon: <I><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></I> }
+  terms: { ar: 'الشروط والأحكام', en: 'Terms & conditions', icon: <I><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></I> },
+  rating: { ar: 'تقييم (1 إلى 5)', en: 'Rating scale', icon: <I d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" /> }
 };
 // Reminder choices: days before the event.
 const REMINDER_DAYS = [
@@ -78,7 +83,7 @@ const attendText = (a, isRTL) => (ATTEND[a] ? ATTEND[a][isRTL ? 0 : 1] : (isRTL 
 // A form that takes payment needs required, always-shown name / phone / email questions.
 const payerMissing = (fields) => ['short', 'phone', 'email'].filter(type => !fields.some(f => f.type === type && f.required && !f.showIf));
 const CARD_ICON = <I><rect x="2.5" y="5" width="19" height="14" rx="2.5" /><path d="M2.5 10h19M6.5 15h4" /></I>;
-const TYPE_ORDER = ['short', 'paragraph', 'radio', 'checkbox', 'dropdown', 'email', 'phone', 'number', 'date', 'time', 'consent', 'section'];
+const TYPE_ORDER = ['short', 'paragraph', 'radio', 'checkbox', 'dropdown', 'rating', 'email', 'phone', 'number', 'date', 'time', 'consent', 'section'];
 // Every type for the type picker on a card (the add menu lists questions only).
 const ALL_TYPES = [...TYPE_ORDER, 'note', 'terms'];
 
@@ -100,9 +105,11 @@ const blankField = (type) => {
   if (['short', 'paragraph', 'email', 'phone', 'number'].includes(type)) f.placeholder = '';
   if (type === 'number') { f.min = null; f.max = null; }
   if (type === 'short' || type === 'paragraph') f.maxWords = null;
+  if (type === 'rating') { f.options = [...RATING_AR]; f.optionsEn = [...RATING_EN]; f.required = true; }
   return f;
 };
 const NEW_FORM = () => ({
+  kind: 'form', parentFormId: null,
   title: '', description: '', slug: '', isActive: false, opensAt: '', closesAt: '', maxResponses: '',
   successMessage: '', closedMessage: '', sendConfirmation: true, paymentPageId: null,
   eventStartsAt: '', reminderDays: [7, 2], askAttendance: true, reminderMessage: '',
@@ -113,7 +120,19 @@ const NEW_FORM = () => ({
     { ...blankField('email'), label: 'البريد الإلكتروني', required: true, placeholder: 'name@example.com' }
   ]
 });
+// A feedback survey: no name or email needed, no payment or reminders.
+const NEW_SURVEY = (parentFormId = null) => ({
+  ...NEW_FORM(),
+  kind: 'survey', parentFormId, sendConfirmation: false, reminderDays: [], askAttendance: false,
+  successMessage: 'شكرًا لك! وصلنا تقييمك.',
+  fields: [
+    { ...blankField('rating'), label: 'رضاك العام عن الفعالية' },
+    { ...blankField('rating'), label: 'جودة المحتوى والتنظيم' },
+    { ...blankField('paragraph'), label: 'ملاحظاتك ومقترحاتك' }
+  ]
+});
 const toDraft = (form) => ({
+  kind: form.kind || 'form', parentFormId: form.parentFormId || null,
   title: form.title || '', description: form.description || '', slug: form.slug || '', isActive: !!form.isActive,
   opensAt: toLocalInput(form.opensAt), closesAt: toLocalInput(form.closesAt),
   maxResponses: form.maxResponses ?? '', successMessage: form.successMessage || '', closedMessage: form.closedMessage || '',
@@ -131,6 +150,10 @@ const answerText = (field, value) => {
   if (value == null || value === '') return '';
   if (Array.isArray(value)) return value.join('، ');
   if (TICKED.includes(field?.type)) return value ? (field.options?.[0] || 'نعم') : '';
+  if (field?.type === 'rating') {
+    const label = field.options?.[Number(value) - 1];
+    return label ? `${value} - ${label}` : String(value);
+  }
   return String(value);
 };
 // What a card shows in place of a question number.
@@ -205,7 +228,7 @@ const QuestionCard = ({ field, index, fields, isRTL, open, onOpen, onChange, onM
       keep.help = field.content || '';
       keep.helpEn = field.contentEn || '';
     }
-    if ((CHOICE.includes(type) || TICKED.includes(type)) && field.options?.length && !TICKED.includes(field.type)) {
+    if ((CHOICE.includes(type) || TICKED.includes(type)) && field.options?.length && !TICKED.includes(field.type) && field.type !== 'rating') {
       next.options = TICKED.includes(type) ? [field.options[0]] : field.options;
       next.optionsEn = TICKED.includes(type) ? [enList(field)[0] || ''] : enList(field);
     }
@@ -226,6 +249,7 @@ const QuestionCard = ({ field, index, fields, isRTL, open, onOpen, onChange, onM
             {field.showIf && <i className="ffa-tag blue">{isRTL ? 'مشروط' : 'Conditional'}</i>}
             {hasEnglish(field) && <i className="ffa-tag en">EN</i>}
             {CHOICE.includes(field.type) && <i className="ffa-tag">{field.options.length} {isRTL ? 'خيارات' : 'options'}</i>}
+            {field.type === 'rating' && <i className="ffa-tag" dir="ltr">1 – {field.options.length}</i>}
           </small>
         </span>
         <span className="ffa-q-chev"><I d="m6 9 6 6 6-6" /></span>
@@ -316,6 +340,27 @@ const QuestionCard = ({ field, index, fields, isRTL, open, onOpen, onChange, onM
         </label>
       )}
 
+      {field.type === 'rating' && (
+        <div className="ffa-options">
+          <span className="ffa-mini-label">{isRTL ? 'درجات المقياس' : 'Scale steps'} <small>{isRTL ? '(من الأقل إلى الأعلى — النص تحت الرقم اختياري)' : '(lowest first — the text under each number is optional)'}</small></span>
+          {field.options.map((o, i) => (
+            <div className="ffa-opt" key={i}>
+              <b className="ffa-rate-n">{i + 1}</b>
+              <input value={o} onChange={(e) => { const opts = [...field.options]; opts[i] = e.target.value; set({ options: opts }); }}
+                placeholder={isRTL ? 'بدون نص' : 'No text'} />
+            </div>
+          ))}
+          <div className="ffa-rate-tools">
+            <button type="button" className="ffa-add-opt" disabled={field.options.length >= 10}
+              onClick={() => set({ options: [...field.options, ''], optionsEn: [...enList(field), ''] })}>＋ {isRTL ? 'درجة' : 'Step'}</button>
+            <button type="button" className="ffa-add-opt" disabled={field.options.length <= 2}
+              onClick={() => set({ options: field.options.slice(0, -1), optionsEn: enList(field).slice(0, -1) })}>－ {isRTL ? 'درجة' : 'Step'}</button>
+            <button type="button" className="ffa-add-opt" onClick={() => set({ options: [...RATING_AR], optionsEn: [...RATING_EN] })}>
+              {isRTL ? 'مقياس الرضا (1 – 5)' : 'Satisfaction scale (1 – 5)'}</button>
+          </div>
+        </div>
+      )}
+
       {(field.type === 'number' || field.type === 'short' || field.type === 'paragraph') && (
         <div className="ffa-row">
           {field.type === 'number' ? (
@@ -366,12 +411,12 @@ const QuestionCard = ({ field, index, fields, isRTL, open, onOpen, onChange, onM
                 <input dir="ltr" value={field.placeholderEn || ''} onChange={(e) => set({ placeholderEn: e.target.value })} />
               </label>
             )}
-            {(CHOICE.includes(field.type) || TICKED.includes(field.type)) && (
+            {(CHOICE.includes(field.type) || TICKED.includes(field.type) || field.type === 'rating') && (
               <div className="ffa-en-opts">
                 <span className="ffa-mini-label">{TICKED.includes(field.type) ? (isRTL ? 'نص مربع الموافقة بالإنجليزية' : 'Tick-box text (English)') : (isRTL ? 'الخيارات بالإنجليزية' : 'Options (English)')}</span>
                 {(TICKED.includes(field.type) ? field.options.slice(0, 1) : field.options).map((o, i) => (
                   <div className="ffa-en-opt" key={i}>
-                    <span className="ffa-en-ar" title={o}>{o || '—'}</span>
+                    <span className="ffa-en-ar" title={o}>{field.type === 'rating' ? `${i + 1}. ${o || '—'}` : (o || '—')}</span>
                     <I d={isRTL ? 'M19 12H5M11 18l-6-6 6-6' : 'M5 12h14M13 6l6 6-6 6'} />
                     <input dir="ltr" value={enList(field)[i] || ''} onChange={(e) => setOptionEn(i, e.target.value)} placeholder={`Option ${i + 1}`} />
                   </div>
@@ -416,9 +461,13 @@ const QuestionCard = ({ field, index, fields, isRTL, open, onOpen, onChange, onM
 };
 
 // ─────────────────────────── Form editor (modal) ───────────────────────────
-const FormEditor = ({ isRTL, form, onClose, onSaved }) => {
-  const [draft, setDraft] = useState(() => (form ? toDraft(form) : NEW_FORM()));
-  const [initial] = useState(() => JSON.stringify(form ? toDraft(form) : NEW_FORM()));
+const FormEditor = ({ isRTL, form, preset, forms = [], onClose, onSaved }) => {
+  const [start] = useState(() => (form ? toDraft(form) : (preset || NEW_FORM())));
+  const [draft, setDraft] = useState(start);
+  const [initial] = useState(() => JSON.stringify(start));
+  const isSurvey = draft.kind === 'survey';
+  // Registration forms a survey can belong to.
+  const parents = forms.filter(f => f.kind !== 'survey');
   const [view, setView] = useState('questions'); // questions | settings | preview
   const [openId, setOpenId] = useState(() => draft.fields[0]?.id || null);
   const [adding, setAdding] = useState(false);
@@ -484,7 +533,7 @@ const FormEditor = ({ isRTL, form, onClose, onSaved }) => {
   const save = async () => {
     const bad = {};
     draft.fields.forEach(f => { if (isIncomplete(f)) bad[f.id] = true; });
-    if (!draft.title.trim()) { setView('settings'); toast.error(isRTL ? 'عنوان النموذج مطلوب' : 'The title is required'); return; }
+    if (!draft.title.trim()) { setView('settings'); toast.error(isRTL ? 'العنوان مطلوب' : 'The title is required'); return; }
     if (draft.paymentPageId && payerMissing(draft.fields).length) {
       setView('questions');
       toast.error(isRTL ? 'النموذج المرتبط بالدفع يحتاج أسئلة إلزامية للاسم (إجابة قصيرة) ورقم الجوال والبريد الإلكتروني' : 'A form with payment needs required name (short answer), phone and email questions');
@@ -497,11 +546,12 @@ const FormEditor = ({ isRTL, form, onClose, onSaved }) => {
     }
     setProblems({});
     const payload = {
+      kind: draft.kind, parentFormId: isSurvey ? (draft.parentFormId || null) : null,
       title: draft.title, description: draft.description, isActive: draft.isActive,
       opensAt: fromLocalInput(draft.opensAt), closesAt: fromLocalInput(draft.closesAt),
       maxResponses: draft.maxResponses === '' ? null : Number(draft.maxResponses),
-      successMessage: draft.successMessage, closedMessage: draft.closedMessage, sendConfirmation: draft.sendConfirmation,
-      paymentPageId: draft.paymentPageId || null,
+      successMessage: draft.successMessage, closedMessage: draft.closedMessage, sendConfirmation: isSurvey ? (hasEmail && draft.sendConfirmation) : draft.sendConfirmation,
+      paymentPageId: isSurvey ? null : (draft.paymentPageId || null),
       eventStartsAt: fromLocalInput(draft.eventStartsAt), reminderDays: draft.reminderDays,
       askAttendance: draft.askAttendance, reminderMessage: draft.reminderMessage,
       titleEn: draft.titleEn, descriptionEn: draft.descriptionEn,
@@ -515,7 +565,7 @@ const FormEditor = ({ isRTL, form, onClose, onSaved }) => {
     setSaving(true);
     try {
       const { data } = form ? await api.put(`/fablab-forms/${form.formId}`, payload) : await api.post('/fablab-forms', payload);
-      toast.success(isRTL ? 'تم حفظ النموذج' : 'Form saved');
+      toast.success(isSurvey ? (isRTL ? 'تم حفظ الاستبيان' : 'Survey saved') : (isRTL ? 'تم حفظ النموذج' : 'Form saved'));
       onSaved(data.form);
     } catch (err) {
       toast.error(errMsg(err, isRTL, isRTL ? 'تعذّر الحفظ' : 'Could not save'));
@@ -530,8 +580,10 @@ const FormEditor = ({ isRTL, form, onClose, onSaved }) => {
         <motion.div className="ffa-modal ffa-editor" dir={isRTL ? 'rtl' : 'ltr'} initial={{ opacity: 0, y: 24, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 16 }} transition={{ duration: 0.25 }}>
           <div className="ffa-modal-head">
             <div className="ffa-modal-title">
-              <span className="ffa-kicker">{form ? (isRTL ? 'تعديل نموذج' : 'Edit form') : (isRTL ? 'نموذج جديد' : 'New form')}</span>
-              <h3>{draft.title || (isRTL ? 'نموذج بلا عنوان' : 'Untitled form')}</h3>
+              <span className="ffa-kicker">{isSurvey
+                ? (form ? (isRTL ? 'تعديل استبيان' : 'Edit survey') : (isRTL ? 'استبيان جديد' : 'New survey'))
+                : (form ? (isRTL ? 'تعديل نموذج' : 'Edit form') : (isRTL ? 'نموذج جديد' : 'New form'))}</span>
+              <h3>{draft.title || (isSurvey ? (isRTL ? 'استبيان بلا عنوان' : 'Untitled survey') : (isRTL ? 'نموذج بلا عنوان' : 'Untitled form'))}</h3>
             </div>
             <div className="ffa-seg" role="tablist">
               {[['questions', isRTL ? 'الأسئلة' : 'Questions', qCount], ['settings', isRTL ? 'الإعدادات' : 'Settings'], ['preview', isRTL ? 'معاينة' : 'Preview']].map(([k, label, n]) => (
@@ -547,7 +599,8 @@ const FormEditor = ({ isRTL, form, onClose, onSaved }) => {
             {view === 'questions' && (
               <div className="ffa-builder">
                 <div className="ffa-title-card">
-                  <input className="ffa-title-input" value={draft.title} onChange={(e) => set({ title: e.target.value })} placeholder={isRTL ? 'عنوان النموذج *' : 'Form title *'} />
+                  <input className="ffa-title-input" value={draft.title} onChange={(e) => set({ title: e.target.value })}
+                    placeholder={isSurvey ? (isRTL ? 'عنوان الاستبيان *' : 'Survey title *') : (isRTL ? 'عنوان النموذج *' : 'Form title *')} />
                   <textarea className="ffa-desc-input" rows={3} value={draft.description} onChange={(e) => set({ description: e.target.value })}
                     placeholder={isRTL ? 'وصف النموذج: تفاصيل الفعالية، الشروط، المواعيد…' : 'Description: event details, conditions, dates…'} />
                 </div>
@@ -562,7 +615,7 @@ const FormEditor = ({ isRTL, form, onClose, onSaved }) => {
                   {!draft.fields.length && <div className="ffa-empty small">{isRTL ? 'لا توجد أسئلة بعد — أضف أول سؤال.' : 'No questions yet — add the first one.'}</div>}
                 </div>
 
-                {(draft.paymentPageId || payPicking) && (
+                {!isSurvey && (draft.paymentPageId || payPicking) && (
                   <div id="ffa-pay" className={`ffa-pay${draft.paymentPageId ? ' is-set' : ''}`}>
                     <div className="ffa-pay-head">
                       <span className="ffa-pay-ico">{CARD_ICON}</span>
@@ -642,7 +695,12 @@ const FormEditor = ({ isRTL, form, onClose, onSaved }) => {
                     <button type="button" className="ffa-btn ffa-add-kind" onClick={() => addField('terms')}>
                       <span className="ffa-type-ico t-terms">{TYPES.terms.icon}</span>{isRTL ? 'إضافة الشروط والأحكام' : 'Add terms & conditions'}
                     </button>
-                    {!draft.paymentPageId && !payPicking && (
+                    {isSurvey && (
+                      <button type="button" className="ffa-btn ffa-add-kind" onClick={() => addField('rating')}>
+                        <span className="ffa-type-ico t-rating">{TYPES.rating.icon}</span>{isRTL ? 'إضافة تقييم 1 – 5' : 'Add 1 – 5 rating'}
+                      </button>
+                    )}
+                    {!isSurvey && !draft.paymentPageId && !payPicking && (
                       <button type="button" className="ffa-btn ffa-add-kind" onClick={openPayPicker}>
                         <span className="ffa-type-ico t-pay">{CARD_ICON}</span>{isRTL ? 'إضافة دفع' : 'Add payment'}
                       </button>
@@ -667,8 +725,17 @@ const FormEditor = ({ isRTL, form, onClose, onSaved }) => {
               <div className="ffa-settings">
                 <section className="ffa-panel">
                   <h4>{isRTL ? 'الأساسيات' : 'Basics'}</h4>
-                  <label className="ffa-field"><span>{isRTL ? 'عنوان النموذج' : 'Title'} *</span>
+                  <label className="ffa-field"><span>{isSurvey ? (isRTL ? 'عنوان الاستبيان' : 'Title') : (isRTL ? 'عنوان النموذج' : 'Title')} *</span>
                     <input value={draft.title} onChange={(e) => set({ title: e.target.value })} /></label>
+                  {isSurvey && (
+                    <label className="ffa-field"><span>{isRTL ? 'مرتبط بنموذج التسجيل' : 'Belongs to the registration form'}</span>
+                      <select value={draft.parentFormId || ''} onChange={(e) => set({ parentFormId: e.target.value || null })}>
+                        <option value="">{isRTL ? 'استبيان مستقل (غير مرتبط)' : 'Standalone survey (not linked)'}</option>
+                        {parents.map(f => <option key={f.formId} value={f.formId}>{f.title}</option>)}
+                      </select>
+                      <small>{isRTL ? 'يظهر الاستبيان تحت النموذج المرتبط في القائمة، ولكل استبيان رابطه ورمز QR خاص به.' : 'The survey shows under its form in the list; every survey has its own link and QR code.'}</small>
+                    </label>
+                  )}
                   <label className="ffa-field"><span>{isRTL ? 'الوصف' : 'Description'}</span>
                     <textarea rows={5} value={draft.description} onChange={(e) => set({ description: e.target.value })} /></label>
                   <div className="ffa-en-block">
@@ -690,7 +757,7 @@ const FormEditor = ({ isRTL, form, onClose, onSaved }) => {
                 <section className="ffa-panel">
                   <h4>{isRTL ? 'الإتاحة' : 'Availability'}</h4>
                   <button type="button" className={`ffa-switch big${draft.isActive ? ' on' : ''}`} onClick={() => set({ isActive: !draft.isActive })} aria-pressed={draft.isActive}>
-                    <i />{draft.isActive ? (isRTL ? 'النموذج مفعّل' : 'Form is on') : (isRTL ? 'النموذج متوقف' : 'Form is off')}
+                    <i />{isSurvey ? (draft.isActive ? (isRTL ? 'الاستبيان مفعّل' : 'Survey is on') : (isRTL ? 'الاستبيان متوقف' : 'Survey is off')) : draft.isActive ? (isRTL ? 'النموذج مفعّل' : 'Form is on') : (isRTL ? 'النموذج متوقف' : 'Form is off')}
                   </button>
                   <div className="ffa-row">
                     <label className="ffa-field"><span>{isRTL ? 'يُفتح في (اختياري)' : 'Opens at (optional)'}</span>
@@ -705,7 +772,7 @@ const FormEditor = ({ isRTL, form, onClose, onSaved }) => {
                     : 'The form takes answers only while it is on, within the open/close times (if set) and below the limit.'}</p>
                 </section>
 
-                <section className="ffa-panel">
+                {!isSurvey && <section className="ffa-panel">
                   <h4>{isRTL ? 'موعد الفعالية والتذكير' : 'Event & reminders'}</h4>
                   <label className="ffa-field"><span>{isRTL ? 'موعد بداية الفعالية' : 'Event starts at'}</span>
                     <input type="datetime-local" value={draft.eventStartsAt} onChange={(e) => set({ eventStartsAt: e.target.value })} /></label>
@@ -734,7 +801,7 @@ const FormEditor = ({ isRTL, form, onClose, onSaved }) => {
                     : (isRTL
                       ? 'يصل التذكير لكل من سجّل قبل موعده ولديه بريد إلكتروني، عدا من اعتذر أو رُفض دفعه. وتظهر ردود الحضور في قائمة الردود.'
                       : 'Everyone who registered before a reminder is due and has an email gets it, except those who declined or whose payment was rejected. Attendance answers show in the responses.')}</p>
-                </section>
+                </section>}
 
                 <section className="ffa-panel">
                   <h4>{isRTL ? 'الرسائل' : 'Messages'}</h4>
@@ -749,10 +816,12 @@ const FormEditor = ({ isRTL, form, onClose, onSaved }) => {
                     <label className="ffa-field"><span>{isRTL ? 'عند إغلاق النموذج' : 'When the form is closed'}</span>
                       <textarea dir="ltr" rows={2} value={draft.closedMessageEn} onChange={(e) => set({ closedMessageEn: e.target.value })} placeholder="This form is not taking responses right now" /></label>
                   </div>
-                  <button type="button" className={`ffa-switch${draft.sendConfirmation ? ' on' : ''}`} onClick={() => set({ sendConfirmation: !draft.sendConfirmation })} aria-pressed={draft.sendConfirmation}>
-                    <i />{isRTL ? 'إرسال نسخة من الإجابات لبريد المسجّل' : 'Email the respondent a copy'}
-                  </button>
-                  {draft.sendConfirmation && !hasEmail && (
+                  {(!isSurvey || hasEmail) && (
+                    <button type="button" className={`ffa-switch${draft.sendConfirmation ? ' on' : ''}`} onClick={() => set({ sendConfirmation: !draft.sendConfirmation })} aria-pressed={draft.sendConfirmation}>
+                      <i />{isRTL ? 'إرسال نسخة من الإجابات لبريد المسجّل' : 'Email the respondent a copy'}
+                    </button>
+                  )}
+                  {!isSurvey && draft.sendConfirmation && !hasEmail && (
                     <p className="ffa-note warn">{isRTL ? 'أضف سؤالًا من نوع «بريد إلكتروني» حتى تصل النسخة للمسجّل.' : 'Add an “Email” question so the copy can be sent.'}</p>
                   )}
                 </section>
@@ -780,7 +849,7 @@ const FormEditor = ({ isRTL, form, onClose, onSaved }) => {
                     Object.keys(next).forEach(k => { if (!still.has(k)) delete next[k]; });
                     return next;
                   })} />
-                {payPage && <PayStep payment={{ title: payPage.title, amount: payPage.amount }} t={FORM_TEXT[previewLang]} />}
+                {!isSurvey && payPage && <PayStep payment={{ title: payPage.title, amount: payPage.amount }} t={FORM_TEXT[previewLang]} />}
                 <p className="ffa-note center">{isRTL ? 'معاينة فقط — الإجابات هنا لا تُرسل.' : 'Preview only — nothing here is sent.'}</p>
               </div>
             )}
@@ -790,7 +859,7 @@ const FormEditor = ({ isRTL, form, onClose, onSaved }) => {
             <span className="ffa-dirty">{dirty ? (isRTL ? '● تغييرات غير محفوظة' : '● Unsaved changes') : ''}</span>
             <button type="button" className="ffa-btn ghost" onClick={close}>{isRTL ? 'إلغاء' : 'Cancel'}</button>
             <button type="button" className="ffa-btn primary" onClick={save} disabled={saving}>
-              {saving ? (isRTL ? 'جارٍ الحفظ…' : 'Saving…') : (isRTL ? 'حفظ النموذج' : 'Save form')}
+              {saving ? (isRTL ? 'جارٍ الحفظ…' : 'Saving…') : isSurvey ? (isRTL ? 'حفظ الاستبيان' : 'Save survey') : (isRTL ? 'حفظ النموذج' : 'Save form')}
             </button>
           </div>
         </motion.div>
@@ -799,11 +868,223 @@ const FormEditor = ({ isRTL, form, onClose, onSaved }) => {
   );
 };
 
+// ─────────────────────────── QR code ───────────────────────────
+const STAR = <I d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" />;
+const QR_ICON = <I><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><path d="M14 14h3v3M21 14v.01M14 21h3M20 18v3" /></I>;
+const loadImg = (src) => new Promise((resolve, reject) => {
+  const im = new Image();
+  im.onload = () => resolve(im);
+  im.onerror = reject;
+  im.src = src;
+});
+// Text → lines that fit `max` px with the context's current font.
+const wrapLines = (ctx, text, max) => {
+  const lines = [];
+  let line = '';
+  String(text || '').split(/\s+/).filter(Boolean).forEach(w => {
+    const next = line ? `${line} ${w}` : w;
+    if (line && ctx.measureText(next).width > max) { lines.push(line); line = w; } else line = next;
+  });
+  if (line) lines.push(line);
+  return lines;
+};
+const QR_FONT = '"Readex Pro", "Cairo", "Segoe UI", Tahoma, sans-serif';
+const hasArabic = (t) => /[\u0600-\u06FF]/.test(t || '');
+
+// The form's / survey's link as a QR code, downloadable as a ready-to-print
+// PNG with the FabLab logo, the title and the link under it.
+const QrModal = ({ isRTL, form, onClose }) => {
+  const box = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const isSurvey = form.kind === 'survey';
+  const caption = isSurvey ? 'امسح الرمز للمشاركة في الاستبيان' : 'امسح الرمز للتسجيل';
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const download = async () => {
+    setBusy(true);
+    try {
+      const svg = box.current?.querySelector('svg');
+      const qr = await loadImg(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`);
+      const logo = await loadImg('/fablab.png').catch(() => null);
+      if (document.fonts?.ready) await document.fonts.ready;
+      const W = 1200; const PAD = 90; const QR = 760; const TITLE = 58; const LINE = 84;
+      const c = document.createElement('canvas');
+      const ctx = c.getContext('2d');
+      ctx.font = `700 ${TITLE}px ${QR_FONT}`;
+      const lines = wrapLines(ctx, form.title, W - PAD * 2).slice(0, 4);
+      const logoH = logo ? 120 : 0;
+      c.width = W;
+      c.height = PAD + (logo ? logoH + 44 : 0) + lines.length * LINE + 36 + QR + 40 + 120 + PAD;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.fillStyle = '#EE2329';
+      ctx.fillRect(0, 0, W, 14);
+      ctx.fillStyle = '#2A4F7C';
+      ctx.fillRect(0, c.height - 14, W, 14);
+      let y = PAD;
+      if (logo) {
+        const lw = logo.width * (logoH / logo.height);
+        ctx.drawImage(logo, (W - lw) / 2, y, lw, logoH);
+        y += logoH + 44;
+      }
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.direction = hasArabic(form.title) ? 'rtl' : 'ltr';
+      ctx.fillStyle = '#0f1b2d';
+      ctx.font = `700 ${TITLE}px ${QR_FONT}`;
+      lines.forEach(l => { y += LINE; ctx.fillText(l, W / 2, y - 18); });
+      y += 36;
+      ctx.drawImage(qr, (W - QR) / 2, y, QR, QR);
+      y += QR + 40;
+      ctx.direction = 'rtl';
+      ctx.fillStyle = '#3f4d63';
+      ctx.font = `600 42px ${QR_FONT}`;
+      ctx.fillText(caption, W / 2, y + 42);
+      ctx.direction = 'ltr';
+      ctx.fillStyle = '#6a7890';
+      ctx.font = '500 30px Consolas, "Courier New", monospace';
+      ctx.fillText(form.url.replace(/^https?:\/\//, ''), W / 2, y + 100);
+      await new Promise((resolve) => c.toBlob((blob) => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${form.slug}-qr.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        resolve();
+      }, 'image/png'));
+    } catch (e) {
+      toast.error(isRTL ? 'تعذّر إنشاء الصورة' : 'Could not create the image');
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <Portal>
+      <motion.div className="ffa-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+        <motion.div className="ffa-modal ffa-qr" dir={isRTL ? 'rtl' : 'ltr'} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }}>
+          <div className="ffa-modal-head">
+            <div className="ffa-modal-title">
+              <span className="ffa-kicker">{isRTL ? 'رمز QR' : 'QR code'} · {isSurvey ? (isRTL ? 'استبيان' : 'Survey') : (isRTL ? 'نموذج تسجيل' : 'Registration form')}</span>
+              <h3>{form.title}</h3>
+            </div>
+            <button type="button" className="ffa-x" onClick={onClose} aria-label={isRTL ? 'إغلاق' : 'Close'}><I d="M18 6 6 18M6 6l12 12" /></button>
+          </div>
+          <div className="ffa-modal-body">
+            <div className="ffa-qr-card">
+              <img src="/fablab.png" alt="" className="ffa-qr-logo" />
+              <b className="ffa-qr-title" dir={hasArabic(form.title) ? 'rtl' : 'ltr'}>{form.title}</b>
+              <div className="ffa-qr-code" ref={box}>
+                <QRCode value={form.url} size={512} level="M" style={{ width: '100%', height: 'auto' }} />
+              </div>
+              <span className="ffa-qr-caption">{caption}</span>
+              <span className="ffa-qr-url" dir="ltr">{form.url.replace(/^https?:\/\//, '')}</span>
+            </div>
+            {!form.isActive && (
+              <p className="ffa-note warn">{isRTL
+                ? 'هذا الرابط متوقف الآن — من يمسح الرمز يرى رسالة الإغلاق حتى تفعّله.'
+                : 'This link is switched off — people who scan it see the closed message until you switch it on.'}</p>
+            )}
+          </div>
+          <div className="ffa-modal-foot">
+            <button type="button" className="ffa-btn" onClick={() => copyText(form.url, isRTL)}>{isRTL ? 'نسخ الرابط' : 'Copy link'}</button>
+            <a className="ffa-btn ghost" href={`/forms/${form.slug}`} target="_blank" rel="noopener noreferrer">{isRTL ? 'فتح' : 'Open'}</a>
+            <span className="ffa-grow" />
+            <button type="button" className="ffa-btn primary" onClick={download} disabled={busy}>
+              <I d="M12 3v12M7 10l5 5 5-5M5 21h14" />{busy ? (isRTL ? 'جارٍ التجهيز…' : 'Preparing…') : (isRTL ? 'تنزيل صورة QR' : 'Download QR image')}
+            </button>
+          </div>
+        </motion.div>
+      </motion.div>
+    </Portal>
+  );
+};
+
+// ─────────────────────────── Survey results ───────────────────────────
+const SUMMARY_CHOICE = ['radio', 'dropdown', 'checkbox'];
+const fmt1 = (n) => (Number.isFinite(n) ? (Math.round(n * 100) / 100).toFixed(2) : '—');
+// Per question: rating → average, share and 1..n counts; choice → count per option.
+const surveyStats = (fields, responses) => fields
+  .filter(f => f.type === 'rating' || SUMMARY_CHOICE.includes(f.type))
+  .map(f => {
+    const vals = responses.map(r => r.answers?.[f.id]).filter(v => v != null && v !== '');
+    if (f.type === 'rating') {
+      const n = f.options.length;
+      const nums = vals.map(Number).filter(v => v >= 1 && v <= n);
+      const counts = Array.from({ length: n }, (_, i) => nums.filter(v => v === i + 1).length);
+      const avg = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : NaN;
+      return { field: f, kind: 'rating', n, answered: nums.length, avg, pct: Number.isFinite(avg) ? (avg / n) * 100 : NaN, counts };
+    }
+    const flat = vals.flatMap(v => (Array.isArray(v) ? v : [v]));
+    const opts = [...f.options];
+    flat.forEach(v => { if (!opts.includes(v)) opts.push(v); });
+    return {
+      field: f, kind: 'choice', answered: vals.length,
+      rows: opts.map(o => ({ option: o, count: flat.filter(v => v === o).length }))
+    };
+  });
+
+const SurveySummary = ({ isRTL, stats, total }) => {
+  const ratings = stats.filter(x => x.kind === 'rating' && x.answered);
+  const overallPct = ratings.length ? ratings.reduce((a, x) => a + x.pct, 0) / ratings.length : NaN;
+  const sameScale = ratings.every(x => x.n === (ratings[0]?.n || 5));
+  const overallAvg = ratings.length && sameScale ? ratings.reduce((a, x) => a + x.avg, 0) / ratings.length : NaN;
+  if (!total) return null;
+  return (
+    <div className="ffa-sum">
+      <div className="ffa-sum-kpis">
+        <div><b>{total}</b><span>{isRTL ? 'مشاركة' : 'Responses'}</span></div>
+        {Number.isFinite(overallAvg) && <div><b dir="ltr">{fmt1(overallAvg)} <small>/ {ratings[0].n}</small></b><span>{isRTL ? 'متوسط التقييم العام' : 'Overall average'}</span></div>}
+        {Number.isFinite(overallPct) && <div className="hl"><b dir="ltr">{Math.round(overallPct)}%</b><span>{isRTL ? 'نسبة الرضا العام' : 'Overall satisfaction'}</span></div>}
+      </div>
+      {stats.map(st => (
+        <section key={st.field.id} className="ffa-sum-q">
+          <header>
+            <b>{st.field.label}</b>
+            <small>{st.answered} {isRTL ? 'إجابة' : 'answers'}</small>
+          </header>
+          {st.kind === 'rating' ? (
+            <>
+              <div className="ffa-sum-row">
+                <div className="ffa-sum-bar" aria-hidden="true"><i style={{ width: `${Number.isFinite(st.pct) ? st.pct : 0}%` }} /></div>
+                <span className="ffa-sum-val"><bdi dir="ltr"><b>{fmt1(st.avg)}</b> / {st.n} · {Number.isFinite(st.pct) ? `${Math.round(st.pct)}%` : '—'}</bdi></span>
+              </div>
+              <div className="ffa-sum-steps">
+                {st.counts.map((c, i) => (
+                  <span key={i} title={st.field.options[i] || ''}><em>{i + 1}</em>{st.field.options[i] && <small>{st.field.options[i]}</small>}<b>{c}</b></span>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="ffa-sum-opts">
+              {st.rows.map(r => {
+                const pct = st.answered ? (r.count / st.answered) * 100 : 0;
+                return (
+                  <div key={r.option} className="ffa-sum-opt">
+                    <span className="ffa-sum-opt-label">{r.option}</span>
+                    <span className="ffa-sum-opt-bar"><i style={{ width: `${pct}%` }} /></span>
+                    <span className="ffa-sum-opt-val" dir="ltr"><b>{r.count}</b> · {Math.round(pct)}%</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ))}
+    </div>
+  );
+};
+
 // ─────────────────────────── Responses ───────────────────────────
 const Responses = ({ isRTL, formId, manager, onBack }) => {
   const [data, setData] = useState(null);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(null);
+  const [show, setShow] = useState('summary'); // surveys: summary | table
 
   const load = useCallback(async () => {
     try { const { data: d } = await api.get(`/fablab-forms/${formId}/responses`); setData(d); }
@@ -834,6 +1115,9 @@ const Responses = ({ isRTL, formId, manager, onBack }) => {
       || columns.some(c => answerText(c, r.answers?.[c.id]).toLowerCase().includes(needle)));
   }, [data, q, columns]);
 
+  const isSurvey = data?.form?.kind === 'survey';
+  const stats = useMemo(() => (isSurvey ? surveyStats(data.form.fields || [], data.responses || []) : []), [isSurvey, data]);
+
   const exportXlsx = () => {
     const form = data.form;
     const payHead = showPay ? [isRTL ? 'حالة الدفع' : 'Payment', isRTL ? 'رقم الدفع' : 'Payment ref', isRTL ? 'المبلغ' : 'Amount'] : [];
@@ -851,6 +1135,23 @@ const Responses = ({ isRTL, formId, manager, onBack }) => {
     const wb = XLSX.utils.book_new();
     wb.Workbook = { Views: [{ RTL: isRTL }] };
     XLSX.utils.book_append_sheet(wb, ws, isRTL ? 'الردود' : 'Responses');
+    if (isSurvey && stats.length) {
+      // A results sheet: each rating's average / share / counts, each choice's counts.
+      const maxN = Math.max(0, ...stats.filter(x => x.kind === 'rating').map(x => x.n));
+      const rows = [[isRTL ? 'السؤال' : 'Question', isRTL ? 'عدد الإجابات' : 'Answers', isRTL ? 'المتوسط' : 'Average', isRTL ? 'النسبة' : 'Share',
+        ...Array.from({ length: maxN }, (_, i) => String(i + 1))]];
+      stats.filter(x => x.kind === 'rating').forEach(x => rows.push([
+        x.field.label, x.answered, Number.isFinite(x.avg) ? Number(fmt1(x.avg)) : '', Number.isFinite(x.pct) ? `${Math.round(x.pct)}%` : '', ...x.counts
+      ]));
+      stats.filter(x => x.kind === 'choice').forEach(x => {
+        rows.push([]);
+        rows.push([x.field.label, x.answered]);
+        x.rows.forEach(r => rows.push([`   ${r.option}`, r.count, '', x.answered ? `${Math.round((r.count / x.answered) * 100)}%` : '']));
+      });
+      const ss = XLSX.utils.aoa_to_sheet(rows);
+      ss['!cols'] = [{ wch: 60 }, { wch: 12 }, { wch: 10 }, { wch: 10 }, ...Array.from({ length: maxN }, () => ({ wch: 6 }))];
+      XLSX.utils.book_append_sheet(wb, ss, isRTL ? 'النتائج' : 'Results');
+    }
     const day = new Date().toISOString().slice(0, 10);
     XLSX.writeFile(wb, `${form.slug}-responses-${day}.xlsx`);
   };
@@ -876,6 +1177,13 @@ const Responses = ({ isRTL, formId, manager, onBack }) => {
           <span>{data ? `${(data.responses || []).length} ${isRTL ? 'ردًا' : 'responses'}` : ''}</span>
         </div>
         <div className="ffa-resp-tools">
+          {isSurvey && (
+            <div className="ffa-filter" role="tablist">
+              {[['summary', isRTL ? 'ملخص النتائج' : 'Results'], ['table', isRTL ? 'كل الردود' : 'All answers']].map(([k, label]) => (
+                <button key={k} type="button" role="tab" aria-selected={show === k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{label}</button>
+              ))}
+            </div>
+          )}
           <label className="ffa-search">
             <I><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></I>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={isRTL ? 'بحث في الردود…' : 'Search responses…'} />
@@ -888,7 +1196,9 @@ const Responses = ({ isRTL, formId, manager, onBack }) => {
       </div>
 
       {!data ? <div className="ffa-loading">{isRTL ? 'جارٍ التحميل…' : 'Loading…'}</div>
-        : !rows.length ? (
+        : isSurvey && show === 'summary' && (data.responses || []).length ? (
+          <SurveySummary isRTL={isRTL} stats={stats} total={(data.responses || []).length} />
+        ) : !rows.length ? (
           <div className="ffa-empty">
             <span>📭</span>
             <b>{q ? (isRTL ? 'لا نتائج مطابقة' : 'No matches') : (isRTL ? 'لا توجد ردود بعد' : 'No responses yet')}</b>
@@ -985,9 +1295,12 @@ const Responses = ({ isRTL, formId, manager, onBack }) => {
 // ─────────────────────────── Tab ───────────────────────────
 const FabFormsTab = ({ isRTL }) => {
   const [forms, setForms] = useState(null);
-  const [editing, setEditing] = useState(null); // null | 'new' | form
+  const [editing, setEditing] = useState(null); // null | 'new' | { preset } | form
   const [viewing, setViewing] = useState(null); // formId
+  const [qrFor, setQrFor] = useState(null); // form
+  const [filter, setFilter] = useState('all'); // all | form | survey
   const manager = isManager();
+  const newSurvey = (parentFormId = null) => setEditing({ preset: NEW_SURVEY(parentFormId) });
 
   const load = useCallback(async () => {
     try { const { data } = await api.get('/fablab-forms'); setForms(data.forms || []); }
@@ -996,15 +1309,29 @@ const FabFormsTab = ({ isRTL }) => {
   useEffect(() => { load(); }, [load]);
 
   const totals = useMemo(() => (forms || []).reduce((t, f) => ({
-    live: t.live + (f.closedReason ? 0 : 1), responses: t.responses + (f.responseCount || 0)
-  }), { live: 0, responses: 0 }), [forms]);
+    live: t.live + (f.closedReason ? 0 : 1), responses: t.responses + (f.responseCount || 0),
+    surveys: t.surveys + (f.kind === 'survey' ? 1 : 0)
+  }), { live: 0, responses: 0, surveys: 0 }), [forms]);
+  // "All": each registration form followed by its own surveys.
+  const shownForms = useMemo(() => {
+    const list = forms || [];
+    if (filter !== 'all') return list.filter(f => (f.kind || 'form') === filter);
+    const ids = new Set(list.map(f => f.formId));
+    const out = [];
+    list.forEach(f => {
+      if (f.kind === 'survey' && f.parentFormId && ids.has(f.parentFormId)) return;
+      out.push(f);
+      if (f.kind !== 'survey') list.filter(x => x.kind === 'survey' && x.parentFormId === f.formId).forEach(x => out.push(x));
+    });
+    return out;
+  }, [forms, filter]);
 
   const replace = (f) => setForms(list => list.map(x => (x.formId === f.formId ? f : x)));
   const toggle = async (f) => {
     try {
       const { data } = await api.patch(`/fablab-forms/${f.formId}/active`, { isActive: !f.isActive });
       replace(data.form);
-      toast.success(data.form.isActive ? (isRTL ? 'تم تفعيل النموذج' : 'Form switched on') : (isRTL ? 'تم إيقاف النموذج' : 'Form switched off'));
+      toast.success(data.form.isActive ? (isRTL ? 'تم التفعيل' : 'Switched on') : (isRTL ? 'تم الإيقاف' : 'Switched off'));
     } catch (err) { toast.error(errMsg(err, isRTL, 'Error')); }
   };
   const duplicate = async (f) => {
@@ -1043,19 +1370,33 @@ const FabFormsTab = ({ isRTL }) => {
           <div className="ffa-header">
             <div>
               <span className="ffa-kicker"><i className="ffa-live" />{isRTL ? 'نماذج فاب لاب' : 'FabLab forms'}</span>
-              <h2>{isRTL ? 'نماذج التسجيل' : 'Registration forms'}</h2>
+              <h2>{isRTL ? 'نماذج التسجيل والاستبيانات' : 'Registration forms & surveys'}</h2>
               <p>{isRTL
-                ? 'أنشئ نماذجك الخاصة بدل Google Forms، شارك الرابط، تحكّم بوقت الإتاحة، وصدّر الردود إلى Excel.'
-                : 'Build your own forms instead of Google Forms, share the link, control when they are open and export answers to Excel.'}</p>
+                ? 'أنشئ نماذجك الخاصة بدل Google Forms، واربط بكل نموذج استبيان رضا (أو أنشئ استبيانًا مستقلًا)، وشارك الرابط أو رمز QR، وصدّر الردود ونتائجها إلى Excel.'
+                : 'Build your own forms instead of Google Forms, add a satisfaction survey to any form (or a standalone one), share the link or a QR code and export answers and results to Excel.'}</p>
             </div>
-            {manager && <button type="button" className="ffa-btn primary big" onClick={() => setEditing('new')}>＋ {isRTL ? 'نموذج جديد' : 'New form'}</button>}
+            {manager && (
+              <div className="ffa-header-actions">
+                <button type="button" className="ffa-btn big" onClick={() => newSurvey()}>{STAR}{isRTL ? 'استبيان جديد' : 'New survey'}</button>
+                <button type="button" className="ffa-btn primary big" onClick={() => setEditing('new')}>＋ {isRTL ? 'نموذج جديد' : 'New form'}</button>
+              </div>
+            )}
           </div>
 
-          <div className="ffa-kpis">
-            <div className="ffa-kpi"><b>{forms ? forms.length : '—'}</b><span>{isRTL ? 'نموذج' : 'Forms'}</span></div>
+          <div className="ffa-kpis four">
+            <div className="ffa-kpi"><b>{forms ? forms.length - totals.surveys : '—'}</b><span>{isRTL ? 'نموذج تسجيل' : 'Forms'}</span></div>
+            <div className="ffa-kpi amber"><b>{forms ? totals.surveys : '—'}</b><span>{isRTL ? 'استبيان' : 'Surveys'}</span></div>
             <div className="ffa-kpi green"><b>{forms ? totals.live : '—'}</b><span>{isRTL ? 'مفعّل الآن' : 'Live now'}</span></div>
             <div className="ffa-kpi navy"><b>{forms ? totals.responses : '—'}</b><span>{isRTL ? 'إجمالي الردود' : 'Responses'}</span></div>
           </div>
+
+          {forms && forms.length > 0 && (
+            <div className="ffa-filter" role="tablist">
+              {[['all', isRTL ? 'الكل' : 'All', forms.length], ['form', isRTL ? 'نماذج التسجيل' : 'Forms', forms.length - totals.surveys], ['survey', isRTL ? 'الاستبيانات' : 'Surveys', totals.surveys]].map(([k, label, n]) => (
+                <button key={k} type="button" role="tab" aria-selected={filter === k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{label}<i>{n}</i></button>
+              ))}
+            </div>
+          )}
 
           {!forms ? <div className="ffa-loading">{isRTL ? 'جارٍ التحميل…' : 'Loading…'}</div>
             : !forms.length ? (
@@ -1067,18 +1408,34 @@ const FabFormsTab = ({ isRTL }) => {
               </div>
             ) : (
               <div className="ffa-cards">
-                {forms.map((f, i) => {
+                {!shownForms.length && (
+                  <div className="ffa-empty small">{filter === 'survey'
+                    ? (isRTL ? 'لا توجد استبيانات بعد — أضف استبيانًا لنموذج أو أنشئ استبيانًا مستقلًا.' : 'No surveys yet — add one to a form or create a standalone survey.')
+                    : (isRTL ? 'لا توجد نماذج هنا.' : 'Nothing here.')}</div>
+                )}
+                {shownForms.map((f, i) => {
                   const st = STATUS[f.closedReason || 'live'];
                   const qn = (f.fields || []).filter(x => !NO_ANSWER.includes(x.type)).length;
+                  const isSurvey = f.kind === 'survey';
+                  const linked = (f.surveys || []).map(x => forms.find(y => y.formId === x.formId) || x);
                   return (
-                    <motion.article key={f.formId} className={`ffa-card ${st.cls}`} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}>
+                    <motion.article key={f.formId} className={`ffa-card ${st.cls}${isSurvey ? ' is-survey' : ''}${isSurvey && f.parent && filter === 'all' ? ' is-child' : ''}`} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}>
                       <div className="ffa-card-top">
-                        <span className={`ffa-state ${st.cls}`}><i />{isRTL ? st.ar : st.en}</span>
+                        <span className="ffa-card-tags">
+                          <span className={`ffa-state ${st.cls}`}><i />{isRTL ? st.ar : st.en}</span>
+                          {isSurvey && <span className="ffa-kind">{STAR}{isRTL ? 'استبيان' : 'Survey'}</span>}
+                        </span>
                         <button type="button" className="ffa-count" onClick={() => setViewing(f.formId)} title={isRTL ? 'الردود' : 'Responses'}>
                           <b>{f.responseCount}</b><small>{f.maxResponses ? `/ ${f.maxResponses} ` : ''}{isRTL ? 'رد' : 'resp.'}</small>
                         </button>
                       </div>
                       <h4>{f.title}</h4>
+                      {isSurvey && (
+                        <span className="ffa-parent">
+                          <I d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
+                          {f.parent ? <>{isRTL ? 'مرتبط بـ: ' : 'Linked to: '}<b>{f.parent.title}</b></> : (isRTL ? 'استبيان مستقل' : 'Standalone survey')}
+                        </span>
+                      )}
                       {f.description && <p className="ffa-card-desc">{f.description}</p>}
                       <div className="ffa-card-meta">
                         <span><I d="M9 11l3 3L22 4" />{qn} {isRTL ? 'سؤال' : 'questions'}</span>
@@ -1095,11 +1452,29 @@ const FabFormsTab = ({ isRTL }) => {
                       </div>
                       <div className="ffa-link">
                         <span dir="ltr">{f.url.replace(/^https?:\/\//, '')}</span>
+                        <button type="button" onClick={() => setQrFor(f)} title={isRTL ? 'رمز QR' : 'QR code'}>{QR_ICON}</button>
                         <button type="button" onClick={() => copyText(f.url, isRTL)} title={isRTL ? 'نسخ الرابط' : 'Copy link'}><I><rect x="9" y="9" width="12" height="12" rx="2.5" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></I></button>
                         <a href={`/forms/${f.slug}`} target="_blank" rel="noopener noreferrer" title={isRTL ? 'فتح' : 'Open'}><I d="M14 3h7v7M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" /></a>
                       </div>
+                      {!isSurvey && (linked.length > 0 || manager) && (
+                        <div className="ffa-linked">
+                          <span className="ffa-mini-label">{isRTL ? 'الاستبيانات المرتبطة' : 'Linked surveys'}</span>
+                          {linked.map(x => (
+                            <div key={x.formId} className="ffa-linked-item">
+                              <button type="button" className="ffa-linked-open" onClick={() => setViewing(x.formId)} title={isRTL ? 'النتائج' : 'Results'}>
+                                <i className={x.closedReason ? '' : 'on'} />{STAR}<span>{x.title}</span>
+                                {x.responseCount != null && <b>{x.responseCount}</b>}
+                              </button>
+                              {x.url && <button type="button" className="ffa-linked-qr" onClick={() => setQrFor(x)} title={isRTL ? 'رمز QR' : 'QR code'}>{QR_ICON}</button>}
+                            </div>
+                          ))}
+                          {manager && (
+                            <button type="button" className="ffa-linked-add" onClick={() => newSurvey(f.formId)}>＋ {isRTL ? 'إضافة استبيان لهذا النموذج' : 'Add a survey to this form'}</button>
+                          )}
+                        </div>
+                      )}
                       <div className="ffa-card-foot">
-                        <button type="button" className="ffa-btn primary" onClick={() => setViewing(f.formId)}>{isRTL ? 'الردود' : 'Responses'}</button>
+                        <button type="button" className="ffa-btn primary" onClick={() => setViewing(f.formId)}>{isSurvey ? (isRTL ? 'النتائج' : 'Results') : (isRTL ? 'الردود' : 'Responses')}</button>
                         {manager && (
                           <>
                             <button type="button" className={`ffa-switch${f.isActive ? ' on' : ''}`} onClick={() => toggle(f)} aria-pressed={f.isActive}
@@ -1123,9 +1498,13 @@ const FabFormsTab = ({ isRTL }) => {
 
       <AnimatePresence>
         {editing && (
-          <FormEditor key={editing === 'new' ? 'new' : editing.formId} isRTL={isRTL} form={editing === 'new' ? null : editing}
+          <FormEditor key={editing === 'new' || editing.preset ? 'new' : editing.formId} isRTL={isRTL}
+            form={editing === 'new' || editing.preset ? null : editing} preset={editing.preset || null} forms={forms || []}
             onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />
         )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {qrFor && <QrModal key={qrFor.formId} isRTL={isRTL} form={qrFor} onClose={() => setQrFor(null)} />}
       </AnimatePresence>
     </motion.div>
   );

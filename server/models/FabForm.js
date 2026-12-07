@@ -37,6 +37,10 @@ const FabForm = sequelize.define('FabForm', {
   reminderDays: { type: DataTypes.JSON, allowNull: false, defaultValue: [7, 2] },
   askAttendance: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
   reminderMessage: { type: DataTypes.TEXT, allowNull: true },
+  // 'form' (registration) or 'survey' (feedback, no name needed). A survey
+  // may belong to a registration form (`parentFormId`) or stand alone.
+  kind: { type: DataTypes.STRING(10), allowNull: false, defaultValue: 'form' },
+  parentFormId: { type: DataTypes.UUID, allowNull: true },
   createdBy: { type: DataTypes.STRING(150), allowNull: true },
   updatedBy: { type: DataTypes.STRING(150), allowNull: true }
 }, {

@@ -3,7 +3,7 @@ const { Op, fn, col } = require('sequelize');
 const { sequelize } = require('../config/database');
 const { FabForm, FabFormResponse, PaymentPage, PaymentSubmission, Settings } = require('../models');
 const { rateLimited } = require('../utils/siteContent');
-const { FormError, validateFields, cleanAnswers, respondentOf, LIQAA_FORM } = require('../utils/fabForms');
+const { FormError, validateFields, cleanAnswers, respondentOf, LIQAA_FORM, LIQAA_SURVEY } = require('../utils/fabForms');
 const { sendFormConfirmation } = require('../utils/fabFormEmail');
 const { _closedReason: payClosedReason, createPayment, afterPayment, paymentResult, publicPageInfo } = require('./paymentPageController');
 
@@ -14,6 +14,8 @@ const { _closedReason: payClosedReason, createPayment, afterPayment, paymentResu
 const REF_SEQ_KEY = 'fab_form_ref_seq';
 const SEEDED_KEY = 'fab_forms_seeded';
 const LIQAA_EN_KEY = 'fab_forms_liqaa_en';
+const LIQAA_SURVEY_KEY = 'fab_forms_liqaa_survey';
+const KINDS = ['form', 'survey'];
 const EN_COLUMNS = { titleEn: 'VARCHAR(200)', descriptionEn: 'TEXT', successMessageEn: 'TEXT', closedMessageEn: 'TEXT' };
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{2,39}$/;
 // "Days before the event" a reminder can go out.
@@ -153,6 +155,17 @@ async function _formFields(b, { partial = false, formId = null } = {}) {
     }
     out.paymentPageId = id;
   }
+  if (!partial && b.kind !== undefined) out.kind = KINDS.includes(b.kind) ? b.kind : 'form';
+  if (!partial || b.parentFormId !== undefined) {
+    const id = b.parentFormId ? String(b.parentFormId) : null;
+    if (id) {
+      const parent = UUID_RE.test(id) ? await FabForm.findByPk(id, { attributes: ['formId', 'kind'] }) : null;
+      if (!parent || parent.kind === 'survey' || id === formId) {
+        throw new FormError('Link the survey to a registration form', 'اختر نموذج تسجيل لربط الاستبيان به');
+      }
+    }
+    out.parentFormId = id;
+  }
   if (b.slug !== undefined && b.slug !== null && String(b.slug).trim() !== '') {
     const slug = String(b.slug).trim().toLowerCase();
     if (!SLUG_RE.test(slug)) {
@@ -177,6 +190,19 @@ const _checkPayerFields = (fields) => {
   }
 };
 
+// A survey takes no payment and sends no reminders or answer copies by
+// default; only a survey can belong to a registration form.
+const _surveyRules = (data, kind) => {
+  if (kind === 'survey') {
+    data.paymentPageId = null;
+    data.eventStartsAt = null;
+    data.reminderDays = [];
+  } else if (data.parentFormId !== undefined) {
+    data.parentFormId = null;
+  }
+  return data;
+};
+
 const _counts = async (ids) => {
   if (!ids.length) return {};
   const rows = await FabFormResponse.findAll({
@@ -188,10 +214,16 @@ const _counts = async (ids) => {
   return Object.fromEntries(rows.map(r => [r.formId, Number(r.n)]));
 };
 
-const _formJson = (form, count = 0, pages = new Map()) => {
+const _brief = (f) => ({ formId: f.formId, title: f.title, slug: f.slug, kind: f.kind, isActive: f.isActive, url: `${_origin()}/forms/${f.slug}` });
+// related: { parents: Map(formId → form), surveys: Map(parentId → [form]) }
+const _formJson = (form, count = 0, pages = new Map(), related = null) => {
   const pay = _payState(form, pages);
+  const parent = form.parentFormId && related?.parents.get(form.parentFormId);
   return {
     ...form.toJSON(),
+    kind: form.kind || 'form',
+    parent: parent ? _brief(parent) : null,
+    surveys: (related?.surveys.get(form.formId) || []).map(_brief),
     url: `${_origin()}/forms/${form.slug}`,
     responseCount: count,
     closedReason: _withPayment(closedReason(form, count), pay),
@@ -204,9 +236,23 @@ const _formJson = (form, count = 0, pages = new Map()) => {
     } : null
   };
 };
+const _related = (forms) => ({
+  parents: new Map(forms.map(f => [f.formId, f])),
+  surveys: forms.reduce((m, f) => {
+    if (f.parentFormId) m.set(f.parentFormId, [...(m.get(f.parentFormId) || []), f]);
+    return m;
+  }, new Map())
+});
 const _oneFormJson = async (form) => {
-  const [counts, pages] = await Promise.all([_counts([form.formId]), _payPages([form.paymentPageId])]);
-  return _formJson(form, counts[form.formId] || 0, pages);
+  const [counts, pages, near] = await Promise.all([
+    _counts([form.formId]),
+    _payPages([form.paymentPageId]),
+    FabForm.findAll({
+      where: { [Op.or]: [{ parentFormId: form.formId }, ...(form.parentFormId ? [{ formId: form.parentFormId }] : [])] },
+      order: [['createdAt', 'ASC']]
+    })
+  ]);
+  return _formJson(form, counts[form.formId] || 0, pages, _related(near));
 };
 
 // ---------- admin ----------
@@ -218,7 +264,8 @@ exports.listForms = async (req, res) => {
       _counts(forms.map(f => f.formId)),
       _payPages(forms.map(f => f.paymentPageId))
     ]);
-    res.json({ forms: forms.map(f => _formJson(f, counts[f.formId] || 0, pages)) });
+    const related = _related([...forms].reverse());
+    res.json({ forms: forms.map(f => _formJson(f, counts[f.formId] || 0, pages, related)) });
   } catch (e) { _fail(res, e); }
 };
 
@@ -232,7 +279,7 @@ exports.getForm = async (req, res) => {
 
 exports.createForm = async (req, res) => {
   try {
-    const data = await _formFields(req.body);
+    const data = _surveyRules(await _formFields(req.body), KINDS.includes(req.body?.kind) ? req.body.kind : 'form');
     if (data.paymentPageId) _checkPayerFields(data.fields);
     if (!data.slug) {
       for (let i = 0; i < 5 && !data.slug; i++) {
@@ -249,7 +296,7 @@ exports.updateForm = async (req, res) => {
   try {
     const form = await FabForm.findByPk(req.params.id);
     if (!form) return res.status(404).json({ message: 'Form not found', messageAr: 'النموذج غير موجود' });
-    const data = await _formFields(req.body, { partial: true, formId: form.formId });
+    const data = _surveyRules(await _formFields(req.body, { partial: true, formId: form.formId }), form.kind);
     const payPageId = data.paymentPageId !== undefined ? data.paymentPageId : form.paymentPageId;
     if (payPageId) _checkPayerFields(data.fields !== undefined ? data.fields : form.fields);
     const opens = data.opensAt !== undefined ? data.opensAt : form.opensAt;
@@ -303,6 +350,7 @@ exports.deleteForm = async (req, res) => {
     }
     await sequelize.transaction(async (t) => {
       await FabFormResponse.destroy({ where: { formId: form.formId }, transaction: t });
+      await FabForm.update({ parentFormId: null }, { where: { parentFormId: form.formId }, transaction: t });
       await form.destroy({ transaction: t });
     });
     res.json({ ok: true });
@@ -361,6 +409,7 @@ exports.getPublicForm = async (req, res) => {
     res.json({
       form: {
         slug: form.slug,
+        kind: form.kind || 'form',
         title: form.title,
         titleEn: form.titleEn || null,
         description: form.description,
@@ -389,11 +438,12 @@ exports.getPublicForm = async (req, res) => {
 exports.submitForm = async (req, res) => {
   try {
     const slug = String(req.params.slug || '').toLowerCase();
-    if (rateLimited(req, `form:${slug}`, 10, 10 * 60 * 1000)) {
-      return res.status(429).json({ message: 'Too many submissions — try again later', messageAr: 'محاولات كثيرة، حاول لاحقًا' });
-    }
     const form = await FabForm.findOne({ where: { slug } });
     if (!form) return res.status(404).json({ message: 'Form not found', messageAr: 'النموذج غير موجود' });
+    // A survey is filled by a whole hall at once, often on one wifi (one IP).
+    if (rateLimited(req, `form:${slug}`, form.kind === 'survey' ? 300 : 10, 10 * 60 * 1000)) {
+      return res.status(429).json({ message: 'Too many submissions — try again later', messageAr: 'محاولات كثيرة، حاول لاحقًا' });
+    }
 
     const closedFirst = _withPayment(
       closedReason(form, form.maxResponses ? await FabFormResponse.count({ where: { formId: form.formId } }) : 0),
@@ -429,7 +479,7 @@ exports.submitForm = async (req, res) => {
       await Settings.upsert({ key: REF_SEQ_KEY, value: next }, { transaction: t });
       const created = await FabFormResponse.create({
         formId: form.formId,
-        reference: `F-${String(next).padStart(4, '0')}`,
+        reference: `${form.kind === 'survey' ? 'S' : 'F'}-${String(next).padStart(4, '0')}`,
         answers,
         fieldsSnapshot: fields,
         respondentName: who.name,
@@ -520,6 +570,8 @@ exports.seedFabForms = async () => {
     ['fab_forms', 'reminderDays', `JSON NOT NULL DEFAULT '[7,2]'::json`],
     ['fab_forms', 'askAttendance', 'BOOLEAN NOT NULL DEFAULT true'],
     ['fab_forms', 'reminderMessage', 'TEXT'],
+    ['fab_forms', 'kind', `VARCHAR(10) NOT NULL DEFAULT 'form'`],
+    ['fab_forms', 'parentFormId', 'UUID'],
     ['fab_form_responses', 'payToken', 'UUID'],
     ['fab_form_responses', 'remindersSent', `JSON NOT NULL DEFAULT '[]'::json`],
     ['fab_form_responses', 'attendance', 'VARCHAR(10)'],
@@ -556,6 +608,27 @@ exports.seedFabForms = async () => {
     }
   } catch (e) {
     console.log('FabLab forms seed skipped:', e.message);
+  }
+  try {
+    if (!(await Settings.findByPk(LIQAA_SURVEY_KEY))) {
+      if (!(await FabForm.count({ where: { slug: LIQAA_SURVEY.slug } }))) {
+        const parent = await FabForm.findOne({ where: { slug: LIQAA_FORM.slug }, attributes: ['formId'] });
+        await FabForm.create({
+          ...LIQAA_SURVEY,
+          kind: 'survey',
+          parentFormId: parent?.formId || null,
+          fields: validateFields(LIQAA_SURVEY.fields),
+          isActive: false,
+          sendConfirmation: false,
+          reminderDays: [],
+          createdBy: 'FabLab'
+        });
+        console.log('📝 FabLab forms: created the لقاء satisfaction survey (inactive)');
+      }
+      await Settings.upsert({ key: LIQAA_SURVEY_KEY, value: true });
+    }
+  } catch (e) {
+    console.log('FabLab survey seed skipped:', e.message);
   }
   try {
     if (await Settings.findByPk(LIQAA_EN_KEY)) return;

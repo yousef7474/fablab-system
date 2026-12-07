@@ -64,7 +64,10 @@ const T = {
     payBank: 'وصلنا إيصال التحويل، وبعد مراجعته تصلك الفاتورة على بريدك.',
     payMada: 'ادفع المبلغ بجهاز مدى عند حضورك إلى فاب لاب، مع ذكر رقم الدفع.',
     payFree: 'تم تأكيد تسجيلك دون دفع (خصم كامل).',
-    viewReceipt: 'عرض الإيصال'
+    viewReceipt: 'عرض الإيصال',
+    surveySubmit: 'إرسال التقييم',
+    surveyDoneTitle: 'شكرًا لمشاركتك',
+    surveyDone: 'وصلنا تقييمك، شكرًا لوقتك.'
   },
   en: {
     brand: 'FabLab Al-Ahsa',
@@ -115,7 +118,10 @@ const T = {
     payBank: 'We received your transfer receipt; once it is checked, your invoice is emailed to you.',
     payMada: 'Pay by mada when you arrive at FabLab, quoting your payment reference.',
     payFree: 'Your registration is confirmed with nothing to pay (full discount).',
-    viewReceipt: 'View receipt'
+    viewReceipt: 'View receipt',
+    surveySubmit: 'Send feedback',
+    surveyDoneTitle: 'Thank you for your feedback',
+    surveyDone: 'We received your answers — thank you for your time.'
   }
 };
 
@@ -235,7 +241,7 @@ export const FormQuestions = ({ fields, answers, errors = {}, onChange, lang = '
               transition={{ duration: 0.22 }}
             >
               {!TICKED.includes(f.type) && (
-                <label className="ffp-label" htmlFor={['radio', 'checkbox'].includes(f.type) ? undefined : `${name}-in`}>
+                <label className="ffp-label" htmlFor={['radio', 'checkbox', 'rating'].includes(f.type) ? undefined : `${name}-in`}>
                   <span className="ffp-qn">{qn}</span>
                   <span className="ffp-label-text">
                     {tr(f, 'label', lang)}
@@ -308,6 +314,21 @@ export const FormQuestions = ({ fields, answers, errors = {}, onChange, lang = '
                         <input type="checkbox" checked={on} onChange={() => set(on ? list.filter(x => x !== o) : [...list, o])} disabled={disabled} />
                         <i className="ffp-box" aria-hidden="true">{TICK}</i>
                         <span>{optText(f, i, lang)}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+              {f.type === 'rating' && (
+                <div className="ffp-rating" role="radiogroup" aria-label={tr(f, 'label', lang)} style={{ '--n': f.options.length }}>
+                  {f.options.map((o, i) => {
+                    const n = i + 1;
+                    const on = Number(v) === n;
+                    return (
+                      <label key={n} className={`ffp-rate${on ? ' on' : ''}`} title={optText(f, i, lang)}>
+                        <input type="radio" name={name} checked={on} onChange={() => set(n)} onClick={() => { if (on && !f.required) set(''); }} disabled={disabled} />
+                        <b>{n}</b>
+                        {optText(f, i, lang) && <span>{optText(f, i, lang)}</span>}
                       </label>
                     );
                   })}
@@ -426,6 +447,7 @@ const FabFormPage = () => {
   useEffect(() => { load(); }, [load]);
 
   const fields = useMemo(() => form?.fields || [], [form]);
+  const isSurvey = form?.kind === 'survey';
   const shown = useMemo(() => visibleFields(fields, answers), [fields, answers]);
   const requiredShown = shown.filter(f => f.required && !NO_ANSWER.includes(f.type));
   const payment = form?.payment || null;
@@ -590,10 +612,10 @@ const FabFormPage = () => {
         )}
 
         {state === 'done' && (
-          <Status tone="green" title={t.doneTitle}
-            text={(lang === 'en' ? done?.successMessageEn : done?.successMessage) || t.doneDefault}
+          <Status tone="green" title={isSurvey ? t.surveyDoneTitle : t.doneTitle}
+            text={(lang === 'en' ? done?.successMessageEn : done?.successMessage) || (isSurvey ? t.surveyDone : t.doneDefault)}
             icon={<motion.svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><motion.path d="M20 6 9 17l-5-5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.6, delay: 0.2 }} /></motion.svg>}>
-            {done?.reference && (
+            {done?.reference && !isSurvey && (
               <div className="ffp-ref">
                 <span>{t.reference}</span>
                 <b dir="ltr">{done.reference}</b>
@@ -659,7 +681,7 @@ const FabFormPage = () => {
             <div className="ffp-actions">
               <button type="submit" className="ffp-btn primary big" disabled={sending}>
                 {sending ? <><span className="ffp-spin" aria-hidden="true" />{t.sending}</> : <>
-                  {payment ? (payAmountOf(payment, pay) <= 0 ? t.submitFree : t.submitPay) : t.submit}
+                  {payment ? (payAmountOf(payment, pay) <= 0 ? t.submitFree : t.submitPay) : isSurvey ? t.surveySubmit : t.submit}
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d={isRTL ? 'M19 12H5M11 18l-6-6 6-6' : 'M5 12h14M13 6l6 6-6 6'} /></svg>
                 </>}
               </button>
