@@ -15,11 +15,13 @@ const build = () => {
   r.get('/lookup/users', ctrl.lookupUsers);
   r.get('/lookup/workspaces', ctrl.lookupWorkspaces);
   r.get('/files/:fileId', ctrl.file);
+  r.post('/pdf', ctrl.bundlePdf);
   r.post('/', ctrl.create);
   r.get('/:id', ctrl.get);
   r.put('/:id', ctrl.update);
   r.delete('/:id', ctrl.remove);
   r.get('/:id/document', ctrl.document);
+  r.get('/:id/pdf', ctrl.pdf);
   r.post('/:id/files', rawFile, ctrl.upload);
   r.delete('/:id/files/:fileId', ctrl.removeFile);
   r.post('/:id/exit', ctrl.requestExit);

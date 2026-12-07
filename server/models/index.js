@@ -107,6 +107,7 @@ const ProductRequestVersion = require('./ProductRequestVersion');
 const ProductRequestFile = require('./ProductRequestFile');
 const CustodyRecord = require('./CustodyRecord');
 const CustodyFile = require('./CustodyFile');
+const StaffMessage = require('./StaffMessage');
 const MediaRequest = require('./MediaRequest');
 const MediaRequestEvent = require('./MediaRequestEvent');
 const MediaRequestFile = require('./MediaRequestFile');
@@ -1606,6 +1607,7 @@ module.exports = {
   ProductRequestFile,
   CustodyRecord,
   CustodyFile,
+  StaffMessage,
   MediaRequest,
   MediaRequestEvent,
   MediaRequestFile,

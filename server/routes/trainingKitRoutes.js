@@ -11,10 +11,12 @@ const rawFile = express.raw({ type: () => true, limit: '26mb' });
 // ── Employee: own kits ──
 router.get('/mine',                        employeeAuth, ctrl.myList);
 router.post('/mine',                       employeeAuth, ctrl.myCreate);
+router.get('/mine/trash',                  employeeAuth, ctrl.myTrash);
 router.get('/mine/files/:fileId',          employeeAuth, ctrl.myFile);
 router.get('/mine/:id',                    employeeAuth, ctrl.myGet);
 router.put('/mine/:id',                    employeeAuth, ctrl.mySave);
 router.delete('/mine/:id',                 employeeAuth, ctrl.myDelete);
+router.post('/mine/:id/restore',           employeeAuth, ctrl.myRestore);
 router.post('/mine/:id/files',             employeeAuth, rawFile, ctrl.myUpload);
 router.delete('/mine/:id/files/:fileId',   employeeAuth, ctrl.myDeleteFile);
 router.post('/mine/:id/submit',            employeeAuth, ctrl.mySubmit);

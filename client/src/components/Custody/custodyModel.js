@@ -100,10 +100,35 @@ export const routes = (base) => ({
   upload: (id) => `${base}/${id}/files`,
   removeFile: (id, fileId) => `${base}/${id}/files/${fileId}`,
   document: (id) => `${base}/${id}/document`,
+  pdf: (id) => `${base}/${id}/pdf`,
+  bundle: `${base}/pdf`,
   exit: (id) => `${base}/${id}/exit`,
   cancelExit: (id) => `${base}/${id}/exit/cancel`,
   decide: (id) => `${base}/${id}/decide`
 });
+
+// Downloads a server-made PDF (GET, or POST with a body).
+export const downloadPdf = async (api, url, name, body) => {
+  const res = body
+    ? await api.post(url, body, { responseType: 'blob', timeout: 180000 })
+    : await api.get(url, { responseType: 'blob', timeout: 180000 });
+  const href = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = name.endsWith('.pdf') ? name : `${name}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 8000);
+};
+// Error text from a blob response (PDF requests).
+export const blobError = async (err, fallback) => {
+  try {
+    const t = await err?.response?.data?.text?.();
+    const j = JSON.parse(t || '{}');
+    return j.messageAr || j.message || fallback;
+  } catch { return fallback; }
+};
 
 export const uploadPhoto = async (api, R, id, file, stage, itemKey) => {
   const { data } = await api.post(R.upload(id), file, {

@@ -4,6 +4,12 @@ import { motion } from 'framer-motion';
 import { toast } from 'react-toastify';
 import api from '../../../config/api';
 
+// Arabic / Persian digits (from phone keyboards) → 0-9, no spaces.
+const latin = (v) => String(v || '')
+  .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+  .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+  .replace(/\s+/g, '');
+
 const UserStep = ({ formData, onChange, onNext }) => {
   const { i18n } = useTranslation();
   const isRTL = i18n.language === 'ar';
@@ -20,7 +26,7 @@ const UserStep = ({ formData, onChange, onNext }) => {
 
     setLoading(true);
     try {
-      const response = await api.post('/borrowing/check-user', { identifier: identifier.trim() });
+      const response = await api.post('/borrowing/check-user', { identifier: latin(identifier) });
 
       if (response.data.exists) {
         const user = response.data.user;
@@ -50,7 +56,7 @@ const UserStep = ({ formData, onChange, onNext }) => {
   };
 
   const handleChange = (field, value) => {
-    onChange({ [field]: value });
+    onChange({ [field]: ['nationalId', 'phoneNumber'].includes(field) ? latin(value) : value });
   };
 
   const canProceed = () => {
@@ -82,7 +88,8 @@ const UserStep = ({ formData, onChange, onNext }) => {
               className="form-input"
               placeholder={isRTL ? 'أدخل رقم الهوية أو رقم الهاتف' : 'Enter National ID or Phone Number'}
               value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
+              inputMode="numeric"
+              onChange={(e) => setIdentifier(latin(e.target.value))}
               onKeyPress={(e) => e.key === 'Enter' && handleCheck()}
             />
           </div>

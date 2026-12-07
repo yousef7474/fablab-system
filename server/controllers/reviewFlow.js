@@ -267,11 +267,46 @@ const createReviewFlow = (cfg) => {
     try {
       const d = await mine(req);
       if (!d) return notFound(res);
+      // Types with an archive (training kits): any of them, approved or
+      // not, goes to the employee's «المحذوفة» and can be restored.
+      if (cfg.trash) {
+        await d.update({ deletedBy: 'employee' });
+        await d.destroy();
+        console.log(`${w.logTag} ${fmtNo(d[NO])} (${d[ID]}) moved to the archive by employee ${req.employee.employeeId}`);
+        return res.json({ ok: true, archived: true });
+      }
       if (d.currentVersion > 0) return bad(res, 409, 'Already submitted', `لا يمكن حذف ${w.one} سبق ${g('إرسالها', 'إرساله')} للمراجعة`);
       await File.destroy({ where: { [ID]: d[ID] } });
       await d.destroy({ force: true });
       res.json({ ok: true });
     } catch (err) { fail(res, 'myDelete')(err); }
+  };
+
+  // GET /mine/trash — what the employee deleted (restorable).
+  const myTrash = async (req, res) => {
+    try {
+      if (!cfg.trash) return res.json([]);
+      const docs = await Doc.findAll({
+        where: { employeeId: req.employee.employeeId, deletedBy: 'employee', deletedAt: { [Op.ne]: null } },
+        attributes: { exclude: ['data'] },
+        paranoid: false,
+        order: [['deletedAt', 'DESC']]
+      });
+      res.json(docs.map(d => ({ ...summary(d), deletedAt: d.deletedAt })));
+    } catch (err) { fail(res, 'myTrash')(err); }
+  };
+
+  // POST /mine/:id/restore — back where it was, with the same status.
+  const myRestore = async (req, res) => {
+    try {
+      if (!cfg.trash) return notFound(res);
+      const d = await Doc.findOne({ where: { [ID]: req.params.id, employeeId: req.employee.employeeId, deletedBy: 'employee' }, paranoid: false });
+      if (!d || !d.deletedAt) return notFound(res);
+      await d.restore();
+      await d.update({ deletedBy: null });
+      console.log(`${w.logTag} ${fmtNo(d[NO])} (${d[ID]}) restored by employee ${req.employee.employeeId}`);
+      res.json({ ok: true, ...summary(d) });
+    } catch (err) { fail(res, 'myRestore')(err); }
   };
 
   // POST /mine/:id/files — raw body; name in X-File-Name (URI-encoded),
@@ -514,6 +549,7 @@ const createReviewFlow = (cfg) => {
     try {
       const d = await Doc.findByPk(req.params.id);
       if (!d) return notFound(res);
+      if (cfg.trash) await d.update({ deletedBy: 'manager' });
       await d.destroy();
       if (cfg.onDeleted) await cfg.onDeleted(d);
       console.log(`${w.logTag} deleted ${fmtNo(d[NO])} (${d[ID]}) by admin ${req.admin.adminId}`);
@@ -522,7 +558,7 @@ const createReviewFlow = (cfg) => {
   };
 
   return {
-    myList, myCreate, myGet, mySave, myDelete, myUpload, myDeleteFile, myFile, mySubmit, myDocument, myZip,
+    myList, myCreate, myGet, mySave, myDelete, myTrash, myRestore, myUpload, myDeleteFile, myFile, mySubmit, myDocument, myZip,
     pmList, pmGet: reviewGet, pmDecide, pmFile: reviewFile, reviewDocument, reviewZip,
     adminList, adminGet: reviewGet, adminDecide, adminFile: reviewFile, adminDelete
   };

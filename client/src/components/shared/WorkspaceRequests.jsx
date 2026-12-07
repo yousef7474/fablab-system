@@ -10,6 +10,7 @@ import './WorkspaceRequests.css';
 import CustodyView from '../Custody/CustodyView';
 import CustodyEditor from '../Custody/CustodyEditor';
 import { useHostTheme } from '../TrainingKits/KitParts';
+import { downloadPdf, blobError } from '../Custody/custodyModel';
 import '../TrainingKits/TrainingKits.css';
 import '../Custody/Custody.css';
 
@@ -72,6 +73,21 @@ const WorkspaceRequests = ({ isRTL }) => {
   const theme = useHostTheme();
   const [custodyOpen, setCustodyOpen] = useState(null);
   const [custodyNew, setCustodyNew] = useState(null); // { ownership, workspace, record? }
+  const [custodyPdf, setCustodyPdf] = useState(null);  // requestId being exported
+  const exportCustody = async (r) => {
+    setCustodyPdf(r.requestId);
+    try {
+      await downloadPdf(api, '/custody/pdf', `عهد ${r.requestNumber} - ${r.fullName}`, {
+        workspaceRequestId: r.requestId, full: true,
+        title: `عهد حجز مساحة العمل ${r.requestNumber}`,
+        subtitle: `${r.fullName} · ${r.unitCode} · ${r.startDate} → ${r.endDate}`
+      });
+    } catch (err) {
+      toast.error(await blobError(err, isRTL ? 'تعذّر إنشاء ملف PDF' : 'Could not make the PDF'));
+    } finally {
+      setCustodyPdf(null);
+    }
+  };
   const L = (pair) => (isRTL ? pair[0] : pair[1]);
 
   const load = useCallback(async () => {
@@ -309,6 +325,11 @@ const WorkspaceRequests = ({ isRTL }) => {
                         <div className="ws-custody-row">
                           <button type="button" className="wsr-tool" onClick={() => setCustodyNew({ ownership: 'personal', workspace: r })}>＋ {L(['تسجيل أدوات شخصية', 'Their own items'])}</button>
                           <button type="button" className="wsr-tool" onClick={() => setCustodyNew({ ownership: 'fablab', workspace: r })}>＋ {L(['تسليم عهدة فاب لاب', 'Hand over FabLab items'])}</button>
+                          {(r.custody || []).length > 0 && (
+                            <button type="button" className="wsr-tool" disabled={custodyPdf === r.requestId} onClick={() => exportCustody(r)}>
+                              ⬇ {custodyPdf === r.requestId ? L(['جارٍ التجهيز…', 'Preparing…']) : L(['عهد الحجز PDF', 'Custody PDF'])}
+                            </button>
+                          )}
                         </div>
                       </div>
                       {clash && (

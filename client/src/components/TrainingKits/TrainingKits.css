@@ -658,3 +658,8 @@ select.tk-in option { background: var(--tk-panel); color: var(--tk-ink); }
 .tk-ai-copy:hover { color: var(--tk-violet); }
 .tk-ai-input { display: flex; gap: 8px; align-items: flex-end; padding: 12px 16px 16px; border-top: 1px solid var(--tk-line); }
 .tk-ai-input textarea { flex: 1; max-height: 160px; }
+/* A card with a side action (delete / restore) — employee kits */
+.tk-card-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.tk-card-act { display: flex; }
+.tk-card-del { opacity: .55; transition: opacity .2s, color .2s; }
+.tk-card-row:hover .tk-card-del, .tk-card-del:focus-visible { opacity: 1; color: var(--tk-red-ink); }

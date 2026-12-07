@@ -65,7 +65,7 @@ const BorrowingForm = () => {
 
   const handleNext = () => setActiveStep((prev) => prev + 1);
   const handleBack = () => setActiveStep((prev) => prev - 1);
-  const handleFormDataChange = (data) => setFormData({ ...formData, ...data });
+  const handleFormDataChange = (data) => setFormData(prev => ({ ...prev, ...data }));
 
   const handleSubmit = async () => {
     setLoading(true);

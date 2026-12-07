@@ -5,7 +5,8 @@ import { KIT_KIND, idOfDoc, numberOfDoc, g } from './kinds';
 
 // Cards — the employee's own kits / plans, the project manager's queue /
 // archive and the manager's approvals / approved archive.
-const KitList = ({ kits, onOpen, showAuthor = false, empty, kind = KIT_KIND }) => {
+// `cardAction(k)` adds a small button beside a card (delete / restore).
+const KitList = ({ kits, onOpen, showAuthor = false, empty, kind = KIT_KIND, cardAction }) => {
   if (!kits.length) {
     return (
       <div className="tk-blank">
@@ -18,7 +19,8 @@ const KitList = ({ kits, onOpen, showAuthor = false, empty, kind = KIT_KIND }) =
   }
   return (
     <div className="tk-list">
-      {kits.map(k => (
+      {kits.map(k => {
+        const card = (
         <button type="button" className="tk-card" key={idOfDoc(k)} onClick={() => onOpen(k)}>
           <span className="no">{kind.fmtNo(numberOfDoc(k))}</span>
           <div style={{ minWidth: 0 }}>
@@ -38,7 +40,9 @@ const KitList = ({ kits, onOpen, showAuthor = false, empty, kind = KIT_KIND }) =
             <span className="tk-meter"><i style={{ width: `${k.completion || 0}%` }} /></span>
           </div>
         </button>
-      ))}
+        );
+        return cardAction ? <div className="tk-card-row" key={idOfDoc(k)}>{card}<div className="tk-card-act">{cardAction(k)}</div></div> : card;
+      })}
     </div>
   );
 };

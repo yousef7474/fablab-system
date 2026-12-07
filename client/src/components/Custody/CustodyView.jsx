@@ -3,7 +3,8 @@ import { toast } from 'react-toastify';
 import { compressImage, errorText, printDocument } from '../TrainingKits/kitApi';
 import { Layer, Photo, AddPhotos } from './CustodyParts';
 import {
-  OWNERSHIP, CATEGORIES, CONDITIONS, B_TYPES, ROLE, label, statusOf, eventText, fmtDay, fmtWhen, isOverdue, todayYmd, routes, uploadPhoto
+  OWNERSHIP, CATEGORIES, CONDITIONS, B_TYPES, ROLE, label, statusOf, eventText, fmtDay, fmtWhen, isOverdue, todayYmd, routes, uploadPhoto,
+  downloadPdf, blobError
 } from './custodyModel';
 
 // Exit (their own items leaving) / return (FabLab's coming back): date,
@@ -153,6 +154,13 @@ const CustodyView = ({ api, base, theme, target, recordId, onClose, onChanged, o
     }
   };
   const print = () => printDocument(api, R.document(rec.recordId)).catch(err => toast.error(errorText(err, 'تعذّر تجهيز النموذج')));
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const pdf = async () => {
+    setPdfBusy(true);
+    try { await downloadPdf(api, R.pdf(rec.recordId), `${rec.recordNumber} - ${rec.beneficiaryName}`); }
+    catch (err) { toast.error(await blobError(err, 'تعذّر إنشاء ملف PDF')); }
+    finally { setPdfBusy(false); }
+  };
 
   if (!rec) {
     return <Layer target={target} theme={theme} onClose={onClose}><div className="tk-doc-loading">جارٍ التحميل…</div></Layer>;
@@ -180,7 +188,8 @@ const CustodyView = ({ api, base, theme, target, recordId, onClose, onChanged, o
           </div>
         </div>
         <div className="cu-head-actions">
-          <button type="button" className="tk-btn sm" onClick={print}>🖨 نموذج العهدة</button>
+          <button type="button" className="tk-btn sm" onClick={pdf} disabled={pdfBusy}>{pdfBusy ? 'جارٍ التجهيز…' : '⬇ PDF'}</button>
+          <button type="button" className="tk-btn sm" onClick={print}>🖨 طباعة</button>
           <button type="button" className="tk-btn ghost icon" onClick={onClose} disabled={busy} aria-label="إغلاق">✕</button>
         </div>
       </div>

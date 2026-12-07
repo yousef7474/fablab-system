@@ -60,6 +60,12 @@ const TrainingKit = sequelize.define('TrainingKit', {
   approvedVersion: {
     type: DataTypes.INTEGER,
     allowNull: true
+  },
+  // Who soft-deleted it: 'employee' (in their «المحذوفة» archive, they can
+  // restore it) or 'manager'.
+  deletedBy: {
+    type: DataTypes.STRING(12),
+    allowNull: true
   }
 }, {
   tableName: 'training_kits',

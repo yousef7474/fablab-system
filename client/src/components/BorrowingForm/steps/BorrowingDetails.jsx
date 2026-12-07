@@ -37,16 +37,36 @@ const BorrowingDetails = ({ formData, onChange, onNext, onBack }) => {
       toast.error(isRTL ? 'يرجى اختيار صورة صالحة' : 'Please select a valid image file');
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error(isRTL ? 'حجم الصورة يجب أن يكون أقل من 5 ميجابايت' : 'Image size must be less than 5MB');
+    if (file.size > 25 * 1024 * 1024) {
+      toast.error(isRTL ? 'حجم الصورة كبير جدًا' : 'Image is too large');
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      onChange({ componentPhotoBefore: event.target.result });
+    // Phone camera photos are several MB: shrink to 1600px JPEG before
+    // sending (keeps the request small on mobile data).
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.width * k));
+      c.height = Math.max(1, Math.round(img.height * k));
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      onChange({ componentPhotoBefore: c.toDataURL('image/jpeg', 0.82) });
     };
-    reader.readAsDataURL(file);
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      // Not decodable here (e.g. HEIC on some browsers): send as is if small.
+      if (file.size > 8 * 1024 * 1024) { toast.error(isRTL ? 'تعذّرت قراءة الصورة، التقطها بصيغة JPG' : 'Could not read the photo — use JPG'); return; }
+      const reader = new FileReader();
+      reader.onload = (event) => onChange({ componentPhotoBefore: event.target.result });
+      reader.readAsDataURL(file);
+    };
+    img.src = url;
   };
 
   const canProceed = formData.section && formData.purpose && formData.componentDescription && formData.componentPhotoBefore;

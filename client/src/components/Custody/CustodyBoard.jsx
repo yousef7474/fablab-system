@@ -4,8 +4,8 @@ import { KitFilters } from '../TrainingKits/KitList';
 import { errorText } from '../TrainingKits/kitApi';
 import CustodyEditor from './CustodyEditor';
 import CustodyView from './CustodyView';
-import { Photo } from './CustodyParts';
-import { OWNERSHIP, statusOf, fmtDay, isOverdue, itemCount, personKey, searchText, routes } from './custodyModel';
+import { Photo, Layer } from './CustodyParts';
+import { OWNERSHIP, statusOf, fmtDay, isOverdue, itemCount, personKey, searchText, routes, downloadPdf, blobError } from './custodyModel';
 import '../TrainingKits/TrainingKits.css';
 import './Custody.css';
 
@@ -49,6 +49,46 @@ const Card = ({ api, R, r, onOpen }) => {
   );
 };
 
+const FILTER_AR = { pending: 'بانتظار الاعتماد', active: 'القائمة', overdue: 'المتجاوزة للموعد', closed: 'المنتهية', rejected: 'المرفوضة', all: 'كل العهد' };
+const OWNER_AR = { all: '', personal: ' — ملك المستفيدين', fablab: ' — ملك فاب لاب' };
+
+// PDF of the records on screen: the register table, optionally followed
+// by each record's form with its photos.
+const PdfDialog = ({ api, R, theme, target, records, defaultTitle, onClose }) => {
+  const [title, setTitle] = useState(defaultTitle);
+  const [full, setFull] = useState(records.length <= 15);
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      await downloadPdf(api, R.bundle, title || 'سجل العهد', { ids: records.map(r => r.recordId), full, title, subtitle: `${records.length} سجل · ${fmtDay(new Date().toISOString())}` });
+      onClose();
+    } catch (err) {
+      toast.error(await blobError(err, 'تعذّر إنشاء ملف PDF'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Layer target={target} theme={theme} wide={false} onClose={() => !busy && onClose()} labelledBy="cu-pdf-title">
+      <h3 id="cu-pdf-title">⬇ تصدير العهد PDF</h3>
+      <p>يُصدَّر {records.length} سجل كما في القائمة الحالية (حسب التصفية والبحث).</p>
+      <div className="tk-field">
+        <label className="tk-lbl" htmlFor="cu-pdf-t">عنوان التقرير</label>
+        <input id="cu-pdf-t" className="tk-in" value={title} maxLength={150} onChange={(e) => setTitle(e.target.value)} />
+      </div>
+      <label className="cu-check">
+        <input type="checkbox" checked={full} disabled={records.length > 40} onChange={(e) => setFull(e.target.checked)} />
+        <span><b>إرفاق نموذج كل عهدة بصورها</b><small>{records.length > 40 ? 'متاح حتى 40 سجلًا — صفِّ القائمة أولًا.' : 'صفحة لكل عهدة بعد الجدول، مع صور الدخول والخروج والاعتماد.'}</small></span>
+      </label>
+      <div className="tk-modal-actions">
+        <button type="button" className="tk-btn ghost" onClick={onClose} disabled={busy}>إلغاء</button>
+        <button type="button" className="tk-btn primary" onClick={go} disabled={busy || !records.length}>{busy ? 'جارٍ إنشاء الملف…' : 'تنزيل PDF'}</button>
+      </div>
+    </Layer>
+  );
+};
+
 /**
  * «العهد» — every custody record: beneficiaries' own items brought into
  * FabLab and FabLab's items handed to beneficiaries, with their photos and
@@ -66,6 +106,7 @@ const CustodyBoard = ({ api, base = '/custody', theme, target, onWaiting }) => {
   const [open, setOpen] = useState(null);
   const [editor, setEditor] = useState(null); // { record? }
   const [person, setPerson] = useState(null);
+  const [pdfOpen, setPdfOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -112,6 +153,13 @@ const CustodyBoard = ({ api, base = '/custody', theme, target, onWaiting }) => {
     return [...map.values()].sort((a, b) => (b.holds + b.inside + b.pending) - (a.holds + a.inside + a.pending) || a.name.localeCompare(b.name, 'ar'));
   }, [scoped]);
 
+  // On the records view: the filtered list; by beneficiary: everything in
+  // scope (or the opened person's records).
+  const shownForPdf = mode === 'records' ? shown : (person ? scoped.filter(r => personKey(r) === person) : scoped);
+  const pdfTitle = mode === 'people' && person
+    ? `عهد ${shownForPdf[0]?.beneficiaryName || 'المستفيد'}`
+    : `سجل العهد — ${mode === 'records' ? FILTER_AR[filter] : 'حسب المستفيد'}${OWNER_AR[owner]}`;
+
   const afterSave = (id) => { setEditor(null); load(); setOpen(id); };
 
   return (
@@ -123,6 +171,7 @@ const CustodyBoard = ({ api, base = '/custody', theme, target, onWaiting }) => {
         </div>
         <div className="cu-tools">
           <input className="tk-in" style={{ maxWidth: 280 }} placeholder="بحث بالاسم أو الهوية أو الجوال أو القطعة…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="بحث" />
+          <button type="button" className="tk-btn" onClick={() => setPdfOpen(true)} disabled={!shownForPdf.length}>⬇ PDF</button>
           <button type="button" className="tk-btn primary" onClick={() => setEditor({})}>＋ تسجيل عهدة</button>
         </div>
       </div>
@@ -198,6 +247,7 @@ const CustodyBoard = ({ api, base = '/custody', theme, target, onWaiting }) => {
           onClose={() => setOpen(null)} onChanged={load}
           onEdit={(rec) => { setEditor({ record: rec }); }} />
       )}
+      {pdfOpen && <PdfDialog api={api} R={R} theme={theme} target={target} records={shownForPdf} defaultTitle={pdfTitle} onClose={() => setPdfOpen(false)} />}
       {editor && (
         <CustodyEditor api={api} base={base} theme={theme} target={target} record={editor.record} preset={editor.preset}
           onClose={() => setEditor(null)} onSaved={afterSave} />

@@ -27,6 +27,9 @@ import { ManagerRequestsTab } from '../Requests/ManagerRequests';
 import '../shared/ScheduleV2.css';
 import YearCalendar from '../YearCalendar/YearCalendar';
 import AssignedTasksBoard from '../Tasks/AssignedTasksBoard';
+import ManagerTaskModal from '../Tasks/ManagerTaskModal';
+import ManagerReview from './ManagerReview';
+import StaffMessages from './StaffMessages';
 import NotificationsPanel, { useUnreadNotifications } from '../Tasks/NotificationsPanel';
 import '../Admin/Admin.css';
 import './Manager.css';
@@ -103,7 +106,7 @@ const ManagerDashboard = () => {
 
   // Valid tabs for URL persistence
   const [unreadNotifications, , setUnreadNotifications] = useUnreadNotifications(api, 'manager');
-  const validTabs = ['schedule', 'tasks', 'notifications', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'year-calendar', 'settings'];
+  const validTabs = ['review', 'schedule', 'tasks', 'notifications', 'staff-messages', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'year-calendar', 'settings'];
 
   // Get initial tab from URL, localStorage, or default to 'schedule'
   const getInitialTab = () => {
@@ -2674,6 +2677,19 @@ const ManagerDashboard = () => {
 
         <nav className="sidebar-nav">
           <button
+            className={`nav-item ${activeTab === 'review' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('review'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
+            title={isRTL ? 'المراجعة الشاملة' : 'Review'}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="3" width="7" height="9" rx="1.5"/>
+              <rect x="14" y="3" width="7" height="5" rx="1.5"/>
+              <rect x="14" y="12" width="7" height="9" rx="1.5"/>
+              <rect x="3" y="16" width="7" height="5" rx="1.5"/>
+            </svg>
+            {sidebarOpen && <span>{isRTL ? 'المراجعة' : 'Review'}</span>}
+          </button>
+          <button
             className={`nav-item ${activeTab === 'schedule' ? 'active' : ''}`}
             onClick={() => { setActiveTab('schedule'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
           >
@@ -2711,6 +2727,17 @@ const ManagerDashboard = () => {
                 {unreadNotifications > 99 ? '99+' : unreadNotifications}
               </span>
             )}
+          </button>
+          <button
+            className={`nav-item ${activeTab === 'staff-messages' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('staff-messages'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
+            title={isRTL ? 'مراسلة الموظفين بالبريد' : 'Message employees'}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M22 2L11 13"/>
+              <path d="M22 2l-7 20-4-9-9-4 20-7z"/>
+            </svg>
+            {sidebarOpen && <span>{isRTL ? 'مراسلة الموظفين' : 'Message Staff'}</span>}
           </button>
           <button
             className={`nav-item ${activeTab === 'employees' ? 'active' : ''}`}
@@ -2905,7 +2932,11 @@ const ManagerDashboard = () => {
               </svg>
             </button>
             <div className="header-title">
-              <h1>{activeTab === 'schedule'
+              <h1>{activeTab === 'review'
+              ? (isRTL ? 'المراجعة الشاملة' : 'Review')
+              : activeTab === 'staff-messages'
+              ? (isRTL ? 'مراسلة الموظفين' : 'Message Staff')
+              : activeTab === 'schedule'
               ? (isRTL ? 'الجدول' : 'Schedule')
               : activeTab === 'tasks'
               ? (isRTL ? 'المهام' : 'Tasks')
@@ -2937,7 +2968,11 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'التقويم السنوي' : 'Year Calendar')
               : (isRTL ? 'الإعدادات' : 'Settings')
             }</h1>
-            <p>{activeTab === 'schedule'
+            <p>{activeTab === 'review'
+              ? (isRTL ? 'ما ينتظر قرارك وآخر المستجدات في المنصة' : 'What waits for you and the latest updates')
+              : activeTab === 'staff-messages'
+              ? (isRTL ? 'إرسال ملاحظات فورية لبريد الموظفين' : 'E-mail notes to employees instantly')
+              : activeTab === 'schedule'
               ? (isRTL ? 'عرض جدول المواعيد' : 'View appointments schedule')
               : activeTab === 'tasks'
               ? (isRTL ? 'إدارة وتعيين المهام للموظفين' : 'Manage and assign tasks to employees')
@@ -3741,6 +3776,8 @@ const ManagerDashboard = () => {
         )}
 
         {/* Tasks Content with Filter Tabs */}
+        {activeTab === 'review' && <ManagerReview onNavigate={setActiveTab} />}
+        {activeTab === 'staff-messages' && <StaffMessages sectionLabels={sectionLabels} />}
         {activeTab === 'tasks' && (
           <div className="tasks-content">
             <AssignedTasksBoard
@@ -6395,259 +6432,19 @@ const ManagerDashboard = () => {
       {/* Task Modal */}
       <AnimatePresence>
         {showTaskModal && (
-          <motion.div
-            className="task-modal-overlay"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setShowTaskModal(false)}
-          >
-            <motion.div
-              className="task-modal"
-              initial={{ opacity: 0, scale: 0.9, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="task-modal-header">
-                <h2>{selectedTask ? (isRTL ? 'تعديل المهمة' : 'Edit Task') : (isRTL ? 'مهمة جديدة' : 'New Task')}</h2>
-                <button className="task-modal-close" onClick={() => setShowTaskModal(false)}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <line x1="18" y1="6" x2="6" y2="18"/>
-                    <line x1="6" y1="6" x2="18" y2="18"/>
-                  </svg>
-                </button>
-              </div>
-
-              <div className="task-modal-body">
-                <div className="task-form-group">
-                  <label>{isRTL ? 'العنوان' : 'Title'} <span className="required">*</span></label>
-                  <input
-                    type="text"
-                    value={taskForm.title}
-                    onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })}
-                    placeholder={isRTL ? 'عنوان المهمة' : 'Task title'}
-                  />
-                </div>
-
-                <div className="task-form-group">
-                  <label>{isRTL ? 'الوصف' : 'Description'}</label>
-                  <textarea
-                    value={taskForm.description}
-                    onChange={(e) => setTaskForm({ ...taskForm, description: e.target.value })}
-                    placeholder={isRTL ? 'وصف المهمة (اختياري)' : 'Task description (optional)'}
-                  />
-                </div>
-
-                <div className="task-form-group">
-                  <label>{isRTL ? 'تعيين إلى' : 'Assign to'} <span className="required">*</span></label>
-                  <div className="select-all-checkbox">
-                    <label className="checkbox-label">
-                      <input
-                        type="checkbox"
-                        checked={taskForm.selectAllEmployees}
-                        onChange={(e) => {
-                          const selectAll = e.target.checked;
-                          setTaskForm({
-                            ...taskForm,
-                            selectAllEmployees: selectAll,
-                            employeeId: selectAll ? 'all' : '',
-                            employeeIds: selectAll ? employees.map(emp => emp.employeeId) : []
-                          });
-                        }}
-                      />
-                      <span>{isRTL ? 'تعيين لجميع الموظفين' : 'Assign to all employees'}</span>
-                    </label>
-                  </div>
-                  {!taskForm.selectAllEmployees && (
-                    <div className="employee-checkbox-list">
-                      {employees.map(emp => (
-                        <label key={emp.employeeId} className="employee-checkbox-item">
-                          <input
-                            type="checkbox"
-                            checked={taskForm.employeeIds.includes(emp.employeeId)}
-                            onChange={(e) => {
-                              const isChecked = e.target.checked;
-                              const newEmployeeIds = isChecked
-                                ? [...taskForm.employeeIds, emp.employeeId]
-                                : taskForm.employeeIds.filter(id => id !== emp.employeeId);
-                              setTaskForm({
-                                ...taskForm,
-                                employeeIds: newEmployeeIds,
-                                employeeId: newEmployeeIds.length === 1 ? newEmployeeIds[0] : ''
-                              });
-                            }}
-                          />
-                          <div className="employee-checkbox-avatar" style={{ background: getEmployeeColor(employees, emp.employeeId) }}>
-                            {emp.name?.charAt(0) || 'E'}
-                          </div>
-                          <div className="employee-checkbox-info">
-                            <span className="employee-checkbox-name">{emp.name}</span>
-                            <span className="employee-checkbox-section">{sectionLabels[emp.section] || emp.section}</span>
-                          </div>
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                  {!taskForm.selectAllEmployees && taskForm.employeeIds.length > 0 && (
-                    <div className="selected-count">
-                      {isRTL
-                        ? `تم تحديد ${taskForm.employeeIds.length} موظف`
-                        : `${taskForm.employeeIds.length} employee${taskForm.employeeIds.length > 1 ? 's' : ''} selected`}
-                    </div>
-                  )}
-                </div>
-
-                <div className="task-form-row">
-                  <div className="task-form-group">
-                    <label>{isRTL ? 'من تاريخ' : 'From Date'} <span className="required">*</span></label>
-                    <input
-                      type="date"
-                      value={taskForm.dueDate}
-                      onChange={(e) => setTaskForm({ ...taskForm, dueDate: e.target.value })}
-                    />
-                  </div>
-                  <div className="task-form-group">
-                    <label>{isRTL ? 'إلى تاريخ' : 'To Date'} <span className="optional">({isRTL ? 'اختياري' : 'optional'})</span></label>
-                    <input
-                      type="date"
-                      value={taskForm.dueDateEnd}
-                      onChange={(e) => setTaskForm({ ...taskForm, dueDateEnd: e.target.value })}
-                      min={taskForm.dueDate}
-                    />
-                  </div>
-                </div>
-
-                <div className="task-form-row">
-                  <div className="task-form-group">
-                    <label>{isRTL ? 'من الساعة' : 'Start Time'}</label>
-                    <input
-                      type="time"
-                      value={taskForm.dueTime}
-                      onChange={(e) => setTaskForm({ ...taskForm, dueTime: e.target.value })}
-                    />
-                  </div>
-                  <div className="task-form-group">
-                    <label>{isRTL ? 'إلى الساعة' : 'End Time'}</label>
-                    <input
-                      type="time"
-                      value={taskForm.dueTimeEnd}
-                      onChange={(e) => setTaskForm({ ...taskForm, dueTimeEnd: e.target.value })}
-                      min={taskForm.dueTime}
-                    />
-                  </div>
-                </div>
-
-                {/* Block Calendar Checkbox */}
-                <div className="task-form-group checkbox-group">
-                  <label className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={taskForm.blocksCalendar}
-                      onChange={(e) => setTaskForm({ ...taskForm, blocksCalendar: e.target.checked })}
-                    />
-                    <span className="checkbox-text">
-                      {isRTL ? 'حجز الموعد (منع العملاء من الحجز في هذا الوقت)' : 'Block time slot (prevents customers from booking)'}
-                    </span>
-                  </label>
-                  {taskForm.blocksCalendar && (!taskForm.dueTime || !taskForm.dueTimeEnd) && (
-                    <span className="warning-hint">
-                      {isRTL ? 'يرجى تحديد وقت البداية والنهاية لحجز الموعد' : 'Please set start and end time to block the slot'}
-                    </span>
-                  )}
-                </div>
-
-                {/* Who changes the status: the employee, or only the manager */}
-                <div className="task-form-group checkbox-group">
-                  <label className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={taskForm.employeeCanChangeStatus === false}
-                      onChange={(e) => setTaskForm({ ...taskForm, employeeCanChangeStatus: !e.target.checked })}
-                    />
-                    <span className="checkbox-text">
-                      {isRTL ? 'أنا فقط أغيّر حالة المهمة وأغلقها (الموظف يقبلها ويسجّل إنجاز الأيام فقط)' : 'Only I change / close the status (employee accepts and checks off days)'}
-                    </span>
-                  </label>
-                  <span className="warning-hint" style={{ color: 'var(--text-secondary)' }}>
-                    {isRTL ? 'يصل الموظف بريد ليقبل المهمة أو يرفضها مع السبب، وتُسجَّل «متأخرة» تلقائيًا إذا انتهى موعدها.' : 'The employee gets an email to accept or reject; it turns overdue automatically after its time.'}
-                  </span>
-                </div>
-
-                <div className="task-form-group">
-                  <label>{isRTL ? 'الأولوية' : 'Priority'}</label>
-                  <div className="priority-selector">
-                    <button
-                      type="button"
-                      className={`priority-btn low ${taskForm.priority === 'low' ? 'active' : ''}`}
-                      onClick={() => setTaskForm({ ...taskForm, priority: 'low' })}
-                    >
-                      {isRTL ? 'منخفضة' : 'Low'}
-                    </button>
-                    <button
-                      type="button"
-                      className={`priority-btn medium ${taskForm.priority === 'medium' ? 'active' : ''}`}
-                      onClick={() => setTaskForm({ ...taskForm, priority: 'medium' })}
-                    >
-                      {isRTL ? 'متوسطة' : 'Medium'}
-                    </button>
-                    <button
-                      type="button"
-                      className={`priority-btn high ${taskForm.priority === 'high' ? 'active' : ''}`}
-                      onClick={() => setTaskForm({ ...taskForm, priority: 'high' })}
-                    >
-                      {isRTL ? 'عالية' : 'High'}
-                    </button>
-                  </div>
-                </div>
-
-                {selectedTask && !(selectedTask.groupRows?.length > 1) && (
-                  <div className="task-form-group">
-                    <label>{isRTL ? 'الحالة' : 'Status'}</label>
-                    <select
-                      value={taskForm.status || selectedTask.status}
-                      onChange={(e) => handleUpdateTaskStatus(selectedTask.id, e.target.value)}
-                    >
-                      <option value="pending">{isRTL ? 'قيد الانتظار' : 'Pending'}</option>
-                      <option value="in_progress">{isRTL ? 'قيد التنفيذ' : 'In Progress'}</option>
-                      <option value="completed">{isRTL ? 'مكتمل' : 'Completed'}</option>
-                      <option value="cancelled">{isRTL ? 'ملغى' : 'Cancelled'}</option>
-                      <option value="uncompleted">{isRTL ? 'غير مكتمل' : 'Uncompleted'}</option>
-                      <option value="overdue">{isRTL ? 'متأخرة' : 'Overdue'}</option>
-                    </select>
-                  </div>
-                )}
-
-                <div className="task-form-group">
-                  <label>{isRTL ? 'ملاحظات' : 'Notes'}</label>
-                  <textarea
-                    value={taskForm.notes}
-                    onChange={(e) => setTaskForm({ ...taskForm, notes: e.target.value })}
-                    placeholder={isRTL ? 'ملاحظات إضافية' : 'Additional notes'}
-                  />
-                </div>
-              </div>
-
-              <div className="task-modal-actions">
-                <button className="btn-cancel" onClick={() => setShowTaskModal(false)}>
-                  {isRTL ? 'إلغاء' : 'Cancel'}
-                </button>
-                <button
-                  className="btn-submit"
-                  onClick={selectedTask ? handleUpdateTask : handleCreateTask}
-                  disabled={taskLoading || !taskForm.title || !(taskForm.employeeId || taskForm.employeeIds?.length > 0 || taskForm.selectAllEmployees) || !taskForm.dueDate}
-                >
-                  {taskLoading ? (
-                    <span className="loading-spinner"></span>
-                  ) : selectedTask ? (
-                    isRTL ? 'تحديث' : 'Update'
-                  ) : (
-                    isRTL ? 'إنشاء' : 'Create'
-                  )}
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
+          <ManagerTaskModal
+            theme={theme}
+            form={taskForm}
+            setForm={setTaskForm}
+            editing={selectedTask}
+            employees={employees}
+            sectionLabels={sectionLabels}
+            colorOf={(id) => getEmployeeColor(employees, id)}
+            loading={taskLoading}
+            onClose={() => setShowTaskModal(false)}
+            onSubmit={selectedTask ? handleUpdateTask : handleCreateTask}
+            onStatus={handleUpdateTaskStatus}
+          />
         )}
       </AnimatePresence>
 

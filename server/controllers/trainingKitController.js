@@ -82,6 +82,7 @@ const fileIdsOf = (data) => {
 
 const flow = createReviewFlow({
   Doc: TrainingKit,
+  trash: true,
   Version: TrainingKitVersion,
   File: TrainingKitFile,
   ID: 'kitId',

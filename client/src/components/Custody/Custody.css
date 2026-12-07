@@ -128,3 +128,9 @@
   .cu-card { grid-template-columns: 56px minmax(0, 1fr); }
   .cu-thumb { width: 56px; height: 50px; }
 }
+
+/* PDF export dialog */
+.cu-check { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--tk-line); background: var(--tk-panel-3); cursor: pointer; }
+.cu-check input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--tk-red); }
+.cu-check span { display: grid; gap: 2px; }
+.cu-check small { color: var(--tk-muted); }

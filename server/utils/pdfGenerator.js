@@ -15,6 +15,11 @@ if (!chromiumPath) {
 if (!chromiumPath) {
   try { chromiumPath = require('chromium').path; } catch {}
 }
+// Local development on Windows / macOS: the installed Chrome.
+if (!chromiumPath || !fs.existsSync(chromiumPath)) {
+  const local = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'];
+  chromiumPath = local.find(p => fs.existsSync(p)) || chromiumPath;
+}
 
 console.log('PDF Generator: Chromium path =', chromiumPath);
 
@@ -57,6 +62,12 @@ const _render = async (html, options, args) => {
       waitUntil: 'domcontentloaded',
       timeout: options.timeout || 60000
     });
+    // Web fonts (Arabic) must be in before printing, else the PDF falls
+    // back to a system font; never wait more than a few seconds for them.
+    await Promise.race([
+      page.evaluate(() => document.fonts && document.fonts.ready.then(() => true)).catch(() => {}),
+      new Promise(r => setTimeout(r, 6000))
+    ]);
     // Brief settle time for fonts / large inline images to decode.
     await new Promise(r => setTimeout(r, 800));
 

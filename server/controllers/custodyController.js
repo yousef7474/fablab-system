@@ -2,7 +2,8 @@ const crypto = require('crypto');
 const { Op } = require('sequelize');
 const { sequelize } = require('../config/database');
 const { CustodyRecord, CustodyFile, Settings, User, WorkspaceRequest, Notification } = require('../models');
-const { renderCustodyDocument, OWNERSHIP, STATUS_AR } = require('../utils/custodyDoc');
+const { renderCustodyDocument, renderCustodyRegister, OWNERSHIP, STATUS_AR } = require('../utils/custodyDoc');
+const { generatePdfFromHtml } = require('../utils/pdfGenerator');
 
 // «العهد» — items entering FabLab with a beneficiary (theirs) or handed to
 // one (FabLab's). Shared by the admin page (/api/custody, admins and
@@ -403,6 +404,53 @@ exports.document = async (req, res) => {
     res.send(renderCustodyDocument(rec.toJSON(), files.map(f => ({
       stage: f.stage, itemKey: f.itemKey, src: `data:${f.mime || 'image/jpeg'};base64,${Buffer.from(f.content).toString('base64')}`
     }))));
+  } catch (e) { fail(res, e); }
+};
+
+const photosFor = async (recordIds) => {
+  const files = await CustodyFile.findAll({ where: { recordId: recordIds }, order: [['createdAt', 'ASC']] });
+  const by = {};
+  files.forEach(f => (by[f.recordId] = by[f.recordId] || []).push({
+    stage: f.stage, itemKey: f.itemKey, src: `data:${f.mime || 'image/jpeg'};base64,${Buffer.from(f.content).toString('base64')}`
+  }));
+  return by;
+};
+const sendPdf = async (res, html, name) => {
+  const pdf = await generatePdfFromHtml(html, { landscape: false, format: 'A4', timeout: 90000 });
+  res.set('Content-Type', 'application/pdf');
+  res.set('Content-Disposition', `attachment; filename="custody.pdf"; filename*=UTF-8''${encodeURIComponent(name)}`);
+  res.send(pdf);
+};
+
+// GET /:id/pdf — the custody form as a PDF.
+exports.pdf = async (req, res) => {
+  try {
+    const rec = await CustodyRecord.findByPk(String(req.params.id));
+    if (!rec) throw err(404, 'Not found', 'العهدة غير موجودة');
+    const photos = (await photosFor([rec.recordId]))[rec.recordId] || [];
+    await sendPdf(res, renderCustodyDocument(rec.toJSON(), photos), `${rec.recordNumber} - ${rec.beneficiaryName}.pdf`);
+  } catch (e) { fail(res, e); }
+};
+
+// POST /pdf { ids?, workspaceRequestId?, full, title, subtitle } — a
+// register of several records (newest first), with each form when `full`.
+exports.bundlePdf = async (req, res) => {
+  try {
+    const b = req.body || {};
+    const where = {};
+    if (b.workspaceRequestId) where.workspaceRequestId = String(b.workspaceRequestId);
+    else if (Array.isArray(b.ids)) where.recordId = b.ids.map(String).slice(0, 500);
+    else throw err(400, 'Nothing to print', 'لا توجد سجلات للطباعة');
+    const rows = await CustodyRecord.findAll({ where, order: [['createdAt', 'DESC']] });
+    if (!rows.length) throw err(404, 'Nothing to print', 'لا توجد سجلات للطباعة');
+    const full = !!b.full;
+    if (full && rows.length > 40) throw err(400, 'Too many', 'النماذج الكاملة بالصور تُطبع لـ 40 سجلًا كحد أقصى — صفِّ القائمة أو اطبع الجدول فقط');
+    const photos = full ? await photosFor(rows.map(r => r.recordId)) : {};
+    const title = str(b.title, 150) || 'سجل العهد';
+    const html = renderCustodyRegister(rows.map(r => r.toJSON()), {
+      title, subtitle: str(b.subtitle, 200), full, photosOf: (r) => photos[r.recordId] || []
+    });
+    await sendPdf(res, html, `${title}.pdf`);
   } catch (e) { fail(res, e); }
 };
 

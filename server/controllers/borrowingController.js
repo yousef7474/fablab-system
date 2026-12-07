@@ -1,18 +1,53 @@
 const { User, Borrowing, Admin } = require('../models');
-const { generateUserId, generateBorrowingId } = require('../utils/idGenerator');
+const { generateBorrowingId } = require('../utils/idGenerator');
 const { sendBorrowingConfirmation, sendBorrowingStatusUpdate, sendReturnConfirmation, sendAdminBorrowingNotification } = require('../utils/borrowingEmailService');
 const { Op } = require('sequelize');
+const { sequelize } = require('../config/database');
+
+// Phones with an Arabic keyboard type ١٠٩٩… (and Persian ۱۰۹۹…); spaces,
+// dashes and a +966 prefix creep in too. Normalise before matching or
+// saving, so a returning beneficiary is found instead of registered twice.
+const digits = (v) => String(v == null ? '' : v).trim()
+  .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+  .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+  .replace(/[\s()\-.]/g, '');
+const phoneVariants = (p) => {
+  const d = digits(p);
+  if (!d) return [];
+  const local = d.replace(/^(\+|00)?966/, '0').replace(/^5/, '05');
+  return [...new Set([d, local, local.replace(/^0/, '+966'), local.replace(/^0/, '966')])];
+};
+const findUser = async ({ nationalId, phoneNumber, email }) => {
+  const or = [];
+  const id = digits(nationalId);
+  if (id) or.push({ nationalId: id });
+  const phones = phoneVariants(phoneNumber);
+  if (phones.length) or.push({ phoneNumber: phones });
+  const mail = String(email || '').trim().toLowerCase();
+  if (mail) or.push({ email: { [Op.iLike]: mail } });
+  return or.length ? User.findOne({ where: { [Op.or]: or } }) : null;
+};
+// Next free U#00000 id: the highest one, not the latest created (other
+// sign-up paths number users too).
+const nextUserId = async () => {
+  const [[top]] = await sequelize.query(`SELECT MAX(CAST(SUBSTRING("userId" FROM 3) AS INTEGER)) AS n FROM users WHERE "userId" ~ '^U#[0-9]+$'`);
+  let n = (Number(top?.n) || 0) + 1;
+  let id = `U#${String(n).padStart(5, '0')}`;
+  // eslint-disable-next-line no-await-in-loop
+  while (await User.findByPk(id)) { n += 1; id = `U#${String(n).padStart(5, '0')}`; }
+  return id;
+};
 
 // Check if user exists (reuse pattern from registrationController)
 exports.checkUser = async (req, res) => {
   try {
-    const { identifier } = req.body;
-
+    const id = digits(req.body?.identifier);
+    if (!id) return res.json({ exists: false });
     const user = await User.findOne({
       where: {
         [Op.or]: [
-          { nationalId: identifier },
-          { phoneNumber: identifier }
+          { nationalId: id },
+          { phoneNumber: phoneVariants(id) }
         ]
       }
     });
@@ -90,19 +125,25 @@ exports.createBorrowing = async (req, res) => {
         return res.status(400).json({ message: 'Personal information is required for new users', messageAr: 'المعلومات الشخصية مطلوبة للمستخدمين الجدد' });
       }
 
-      userId = await generateUserId();
-      user = await User.create({
-        userId,
-        applicationType: 'Beneficiary',
-        firstName,
-        lastName,
-        sex: sex || null,
-        nationality: nationality || null,
-        nationalId: nationalId || null,
-        phoneNumber,
-        email,
-        name: `${firstName} ${lastName}`
-      });
+      // Already registered (same ID, phone or email)? Use that record.
+      user = await findUser({ nationalId, phoneNumber, email });
+      if (user) {
+        userId = user.userId;
+      } else {
+        userId = await nextUserId();
+        user = await User.create({
+          userId,
+          applicationType: 'Beneficiary',
+          firstName: String(firstName).trim(),
+          lastName: String(lastName).trim(),
+          sex: ['Male', 'Female'].includes(sex) ? sex : null,
+          nationality: nationality || null,
+          nationalId: digits(nationalId) || null,
+          phoneNumber: digits(phoneNumber),
+          email: String(email).trim().toLowerCase(),
+          name: `${String(firstName).trim()} ${String(lastName).trim()}`
+        });
+      }
     }
 
     const borrowingId = await generateBorrowingId();
@@ -145,7 +186,13 @@ exports.createBorrowing = async (req, res) => {
     });
   } catch (error) {
     console.error('Error creating borrowing:', error);
-    res.status(500).json({ message: 'Server error', error: error.message });
+    if (error.name === 'SequelizeUniqueConstraintError') {
+      return res.status(409).json({
+        message: 'This ID number, phone or email is already registered — search for it in the first step',
+        messageAr: 'رقم الهوية أو الجوال أو البريد مسجّل مسبقًا — ابحث عنه في الخطوة الأولى بدل التسجيل من جديد'
+      });
+    }
+    res.status(500).json({ message: 'Server error', messageAr: 'تعذّر إرسال الطلب، حاول مرة أخرى', error: error.message });
   }
 };
 

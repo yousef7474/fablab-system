@@ -21,11 +21,16 @@ const EmployeeKitsTab = ({ portalTarget, theme }) => {
   const [viewing, setViewing] = useState(null); // kitId
   const [creating, setCreating] = useState(false);
   const [wrEditing, setWrEditing] = useState(null); // a workshop request started from an approved kit
+  const [trash, setTrash] = useState([]);           // kits the employee deleted (restorable)
 
   const load = useCallback(async () => {
     try {
-      const { data } = await employeeApi.get('/training-kits/mine');
+      const [{ data }, t] = await Promise.all([
+        employeeApi.get('/training-kits/mine'),
+        employeeApi.get('/training-kits/mine/trash').catch(() => ({ data: [] }))
+      ]);
       setKits(Array.isArray(data) ? data : []);
+      setTrash(Array.isArray(t.data) ? t.data : []);
     } catch (err) {
       toast.error(errorText(err, 'تعذّر تحميل الحقائب'));
     } finally {
@@ -101,14 +106,33 @@ const EmployeeKitsTab = ({ portalTarget, theme }) => {
     }
   };
 
+  // Any kit — draft, under review or approved — moves to «المحذوفة»,
+  // from where it can be restored as it was.
   const remove = async (k) => {
-    if (!window.confirm(`حذف المسودة «${k.title || 'بلا اسم'}» نهائيًا؟`)) return;
+    const name = k.title || 'بلا اسم';
+    const note = k.status === 'approved'
+      ? 'ستختفي من الحقائب المعتمدة ولن يمكن طلب ورشة منها حتى تستعيدها.'
+      : ['pm_review', 'manager_review'].includes(k.status)
+        ? 'ستُسحب من المراجعة لدى مسؤول إدارة المشاريع والمدير حتى تستعيدها.'
+        : '';
+    if (!window.confirm(`نقل الحقيبة «${name}» إلى المحذوفة؟\n${note}\nيمكنك استعادتها من «🗃 المحذوفة» في أي وقت.`)) return;
     try {
       await employeeApi.delete(`/training-kits/mine/${k.kitId}`);
-      toast.success('حُذفت المسودة');
+      toast.success(`نُقلت «${name}» إلى المحذوفة — يمكنك استعادتها من هناك`);
+      setViewing(null);
       load();
     } catch (err) {
       toast.error(errorText(err, 'تعذّر الحذف'));
+    }
+  };
+  const restore = async (k) => {
+    try {
+      await employeeApi.post(`/training-kits/mine/${k.kitId}/restore`);
+      toast.success(`استُعيدت «${k.title || 'بلا اسم'}» بحالتها السابقة`);
+      setFilter('all');
+      load();
+    } catch (err) {
+      toast.error(errorText(err, 'تعذّرت الاستعادة'));
     }
   };
 
@@ -123,9 +147,8 @@ const EmployeeKitsTab = ({ portalTarget, theme }) => {
     returned: kits.filter(k => k.status === 'returned').length,
     approved: kits.filter(k => k.status === 'approved').length
   }), [kits]);
-  const shown = kits.filter(k => filter === 'all'
+  const shown = filter === 'trash' ? trash : kits.filter(k => filter === 'all'
     || (filter === 'review' ? ['pm_review', 'manager_review'].includes(k.status) : k.status === filter));
-  const drafts = shown.filter(k => k.status === 'draft' && k.currentVersion === 0);
 
   return (
     <div className="tk" data-theme={theme} dir="rtl">
@@ -145,12 +168,20 @@ const EmployeeKitsTab = ({ portalTarget, theme }) => {
         { key: 'draft', label: 'مسودات', count: counts.draft },
         { key: 'returned', label: 'معادة للتعديل', count: counts.returned },
         { key: 'review', label: 'قيد المراجعة', count: counts.review },
-        { key: 'approved', label: 'معتمدة', count: counts.approved }
+        { key: 'approved', label: 'معتمدة', count: counts.approved },
+        { key: 'trash', label: '🗃 المحذوفة', count: trash.length }
       ]} />
+      {filter === 'trash' && trash.length > 0 && (
+        <div className="tk-note cyan" style={{ marginBottom: 12 }}><span className="tk-note-ico">🗃</span><div><b>أرشيف الحقائب المحذوفة</b>الحقائب التي حذفتها تبقى هنا. اضغط «↩ استعادة» لإرجاع أي حقيبة بحالتها ومحتواها وسجل مراجعاتها كما كانت.</div></div>
+      )}
 
       {loading ? <div className="tk-doc-loading">جارٍ التحميل…</div> : (
-        <KitList kits={shown} onOpen={open} empty={{
-          title: filter === 'all' ? 'لم تبدأ أي حقيبة بعد' : 'لا توجد حقائب في هذا التصنيف',
+        <KitList kits={shown} onOpen={filter === 'trash' ? restore : open}
+          cardAction={(k) => (filter === 'trash'
+            ? <button type="button" className="tk-btn sm ok" onClick={() => restore(k)} title="استعادة الحقيبة">↩ استعادة</button>
+            : <button type="button" className="tk-btn sm ghost icon tk-card-del" onClick={() => remove(k)} aria-label={`حذف «${k.title || 'بلا اسم'}»`} title="حذف (تُنقل إلى المحذوفة)">🗑</button>)}
+          empty={{
+          title: filter === 'trash' ? 'لا توجد حقائب محذوفة' : filter === 'all' ? 'لم تبدأ أي حقيبة بعد' : 'لا توجد حقائب في هذا التصنيف',
           text: filter === 'all' ? 'ابدأ حقيبة جديدة — تُحفظ تلقائيًا ويمكنك إكمالها لاحقًا. أو افتح حقيبة مثال مكتملة لترى طريقة التعبئة.' : '',
           action: filter === 'all' ? (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
@@ -159,12 +190,6 @@ const EmployeeKitsTab = ({ portalTarget, theme }) => {
             </div>
           ) : null
         }} />
-      )}
-      {drafts.length > 0 && (
-        <p className="tk-muted-s" style={{ marginTop: 10 }}>
-          لحذف مسودة لم تُرسل بعد:{' '}
-          {drafts.map((k, i) => <React.Fragment key={k.kitId}>{i > 0 && ' · '}<button type="button" className="tk-more" onClick={() => remove(k)}>حذف «{k.title || 'بلا اسم'}»</button></React.Fragment>)}
-        </p>
       )}
 
       {editing && (
@@ -176,11 +201,16 @@ const EmployeeKitsTab = ({ portalTarget, theme }) => {
         <KitReview api={employeeApi} scope="mine" kitId={viewing} portalTarget={portalTarget} theme={theme}
           onClose={() => { setViewing(null); load(); }}
           onEdit={(k) => openEditor(k.kitId)}
-          extraActions={(k) => (k.status === 'approved' ? (
-            <button type="button" className="tk-btn primary" onClick={() => requestWorkshop(k)} disabled={creating} title="ورشة جديدة مبنية على هذه الحقيبة — تمر على مسؤول إدارة المشاريع ثم المدير">
-              🛠 <span className="hide-sm">{creating ? 'جارٍ الإنشاء…' : 'طلب ورشة من هذه الحقيبة'}</span>
-            </button>
-          ) : null)} />
+          extraActions={(k) => (
+            <>
+              <button type="button" className="tk-btn danger" onClick={() => remove(k)} title="تُنقل إلى «المحذوفة» ويمكن استعادتها">🗑 <span className="hide-sm">حذف</span></button>
+              {k.status === 'approved' && (
+                <button type="button" className="tk-btn primary" onClick={() => requestWorkshop(k)} disabled={creating} title="ورشة جديدة مبنية على هذه الحقيبة — تمر على مسؤول إدارة المشاريع ثم المدير">
+                  🛠 <span className="hide-sm">{creating ? 'جارٍ الإنشاء…' : 'طلب ورشة من هذه الحقيبة'}</span>
+                </button>
+              )}
+            </>
+          )} />
       )}
       {wrEditing && (
         <WorkshopRequestEditor api={employeeApi} doc={wrEditing} portalTarget={portalTarget} theme={theme}
