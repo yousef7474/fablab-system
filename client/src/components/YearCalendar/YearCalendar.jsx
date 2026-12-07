@@ -104,7 +104,7 @@ const YearCalendar = ({ apiClient, readOnly = false, showSchedule = false } = {}
         client.get(`${eventsBasePath}/saudi-holidays?year=${year}`),
         readOnly && !showSchedule
           ? Promise.resolve({ data: [] })
-          : client.get(`/admin/schedule?includeTasks=true&year=${year}`).catch(() => ({ data: [] })),
+          : client.get(`/admin/schedule?includeTasks=true&mergeGroups=1&year=${year}`).catch(() => ({ data: [] })),
         readOnly
           ? Promise.resolve({ data: { showScheduleOverlay: true } })
           : client.get('/settings/calendar-prefs').catch(() => ({ data: { showScheduleOverlay: true } }))
@@ -170,6 +170,12 @@ const YearCalendar = ({ apiClient, readOnly = false, showSchedule = false } = {}
         });
       } else if (it.type === 'task') {
         const timeSuffix = it.startTime ? ` — ${String(it.startTime).slice(0, 5)}` : '';
+        const statusText = (st, acc) => (acc === 'awaiting'
+          ? (isRTL ? 'بانتظار قبول الموظف' : 'awaiting acceptance')
+          : isRTL ? (TASK_STATUS_AR[st] || st) : st);
+        // A task shared by several employees comes as one entry
+        // (?mergeGroups=1): list each of them with their own status.
+        const shared = Array.isArray(it.assignees) && it.assignees.length > 1;
         list.push({
           eventId: `sched-task-${it.id}`,
           title: `${isRTL ? 'مهمة' : 'Task'}: ${it.title || ''}${timeSuffix}`,
@@ -178,10 +184,12 @@ const YearCalendar = ({ apiClient, readOnly = false, showSchedule = false } = {}
           category: 'employee-task',
           color: '#ec4899',
           description: [
-            it.assignee && `${isRTL ? 'المكلّف' : 'Assignee'}: ${it.assignee}`,
-            it.section && `${isRTL ? 'القسم' : 'Section'}: ${it.section}`,
+            shared
+              ? `${isRTL ? 'المكلّفون' : 'Assignees'}: ${it.assignees.map(a => `${a.name || '—'} (${statusText(a.status, a.acceptance)})`).join(isRTL ? '، ' : ', ')}`
+              : it.assignee && `${isRTL ? 'المكلّف' : 'Assignee'}: ${it.assignee}`,
+            !shared && it.section && `${isRTL ? 'القسم' : 'Section'}: ${it.section}`,
             it.priority && `${isRTL ? 'الأولوية' : 'Priority'}: ${isRTL ? ({ high: 'عالية', medium: 'متوسطة', low: 'منخفضة', urgent: 'عاجلة' }[it.priority] || it.priority) : it.priority}`,
-            it.status && `${isRTL ? 'الحالة' : 'Status'}: ${it.acceptance === 'awaiting' ? (isRTL ? 'بانتظار قبول الموظف' : 'awaiting acceptance') : isRTL ? (TASK_STATUS_AR[it.status] || it.status) : it.status}`
+            !shared && it.status && `${isRTL ? 'الحالة' : 'Status'}: ${statusText(it.status, it.acceptance)}`
           ].filter(Boolean).join(' · ') || null,
           assignedTo: it.assignee || null,
           isReadOnly: true,

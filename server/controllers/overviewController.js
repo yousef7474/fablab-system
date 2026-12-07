@@ -722,15 +722,17 @@ exports.calendarSchedule = async (req, res) => {
         acceptance: { [Op.ne]: 'rejected' },
         [Op.or]: [{ dueDate: { [Op.between]: [from, to] } }, { dueDateEnd: { [Op.between]: [from, to] } }]
       },
-      attributes: ['taskId', 'groupId', 'title', 'dueDate', 'dueDateEnd', 'dueTime', 'dueTimeEnd', 'section', 'priority', 'status'],
+      attributes: ['taskId', 'groupId', 'title', 'dueDate', 'dueDateEnd', 'dueTime', 'dueTimeEnd', 'section', 'priority', 'status', 'acceptance'],
       include: [{ model: Employee, as: 'assignee', attributes: ['name'] }]
     });
-    // A task shared by several employees is one entry with all their names.
+    // A task shared by several employees is one entry listing all of them
+    // with their own status.
     const merged = [];
     const byGroup = {};
     for (const t of tasks) {
-      if (t.groupId && byGroup[t.groupId]) { byGroup[t.groupId].names.push(t.assignee?.name); continue; }
-      const x = { t, names: [t.assignee?.name] };
+      const who = { name: t.assignee?.name || null, status: t.status, acceptance: t.acceptance || 'accepted' };
+      if (t.groupId && byGroup[t.groupId]) { byGroup[t.groupId].people.push(who); continue; }
+      const x = { t, people: [who] };
       if (t.groupId) byGroup[t.groupId] = x;
       merged.push(x);
     }
@@ -743,10 +745,12 @@ exports.calendarSchedule = async (req, res) => {
         endTime: r.visitEndTime || r.endTime,
         section: SECTION_AR[r.fablabSection] || r.fablabSection
       })),
-      ...merged.map(({ t, names }) => ({
+      ...merged.map(({ t, people }) => ({
         id: t.taskId, type: 'task', title: t.title, date: t.dueDate, dueDateEnd: t.dueDateEnd,
         startTime: t.dueTime, endTime: t.dueTimeEnd, section: SECTION_AR[t.section] || t.section,
-        priority: t.priority, status: t.status, assignee: names.filter(Boolean).join('، ') || null
+        priority: t.priority, status: t.status, acceptance: t.acceptance || 'accepted',
+        assignee: people.map(p => p.name).filter(Boolean).join('، ') || null,
+        assignees: people
       }))
     ]);
   } catch (err) {

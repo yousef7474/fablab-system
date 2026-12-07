@@ -1189,8 +1189,30 @@ exports.getSchedule = async (req, res) => {
         description: task.description,
         dueDateEnd: task.dueDateEnd,
         acceptance: task.acceptance || 'accepted',
-        employeeCanChangeStatus: task.employeeCanChangeStatus !== false
+        employeeCanChangeStatus: task.employeeCanChangeStatus !== false,
+        groupId: task.groupId || null
       }));
+
+      // ?mergeGroups=1 (the year calendar): a task shared by several
+      // employees is one entry listing all of them with their own status.
+      // The daily schedule keeps one entry per employee for its status menus.
+      if (req.query.mergeGroups === '1') {
+        const merged = [];
+        const byGroup = {};
+        for (const t of taskItems) {
+          const who = { name: t.assignee, status: t.status, acceptance: t.acceptance };
+          if (t.groupId && byGroup[t.groupId]) {
+            const g = byGroup[t.groupId];
+            g.assignees.push(who);
+            g.assignee = g.assignees.map(a => a.name).filter(Boolean).join('، ');
+            continue;
+          }
+          const item = { ...t, assignees: [who] };
+          if (t.groupId) byGroup[t.groupId] = item;
+          merged.push(item);
+        }
+        return res.json([...scheduleItems, ...merged]);
+      }
 
       return res.json([...scheduleItems, ...taskItems]);
     }
