@@ -16,7 +16,9 @@ const R = MEDIA_ROUTES.employee;
 /**
  * The employee's media design request (طلب تصميم إعلان) — the paper form
  * «نموذج اعتماد طلب تصميم إعلان» in the system. Saves as you type;
- * «إرسال لفريق التصميم» sends it to the design team (admin dashboard).
+ * «إرسال» sends it for the brief's approval (PM → manager), or — approved
+ * with its kit — straight to the admin page, which forwards it to the
+ * media supervisor.
  * Editable while a draft or after a reviewer returned it to the employee.
  */
 const MediaRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose, onSubmitted }) => {
@@ -126,7 +128,7 @@ const MediaRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose, o
     try {
       if (!(await persist())) throw new Error('save');
       const { data: updated } = await api.post(R.submit(id), { note: note.trim() });
-      toast.success(`أُرسل الطلب ${fmtMediaNo(updated.number)} إلى فريق التصميم`);
+      toast.success(`أُرسل الطلب ${fmtMediaNo(updated.number)} — ${updated.status === 'intake' ? 'إلى صفحة الإدارة' : 'لاعتماد مسؤول إدارة المشاريع'}`);
       setSubmitOpen(false);
       onSubmitted?.(updated);
     } catch (err) {
@@ -190,7 +192,7 @@ const MediaRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose, o
           {!locked && <span className={`tk-save ${save.state === 'pending' ? 'pending' : save.state === 'error' ? 'err' : ''}`} role="status"><i aria-hidden="true" /><span className="hide-sm">{saveText}</span></span>}
           {events.length > 0 && <button type="button" className="tk-btn" onClick={() => setLineOpen(true)}>🗂 <span className="hide-sm">مسار الطلب</span></button>}
           <button type="button" className="tk-btn" onClick={preview} title="معاينة الطلب كمستند وطباعته">🖨 <span className="hide-sm">معاينة</span></button>
-          {!locked && <button type="button" className="tk-btn primary" onClick={openSubmit}>🎨 <span className="hide-sm">{resend ? 'إعادة الإرسال لفريق التصميم' : 'إرسال لفريق التصميم'}</span></button>}
+          {!locked && <button type="button" className="tk-btn primary" onClick={openSubmit}>🎨 <span className="hide-sm">{resend ? 'إعادة الإرسال' : 'إرسال الطلب'}</span></button>}
         </header>
 
         <section className="tk-band" aria-label="ملخص الطلب">
@@ -216,14 +218,14 @@ const MediaRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose, o
               <div>
                 <b>أعاد {ret.actorName} الطلب إليك لتعديل بياناته · {fmtDay(ret.createdAt)}</b>
                 <div className="tk-quote">{ret.note}</div>
-                <div className="tk-muted-s" style={{ marginTop: 6 }}>عدّل ما يلزم ثم اضغط «إعادة الإرسال لفريق التصميم» — يُحفظ كل ما سبق في مسار الطلب.</div>
+                <div className="tk-muted-s" style={{ marginTop: 6 }}>عدّل ما يلزم ثم اضغط «إعادة الإرسال» — يُحفظ كل ما سبق في مسار الطلب.</div>
               </div>
             </div>
           )}
           {!events.length && (
             <div className="tk-note cyan">
               <span className="tk-note-ico">📣</span>
-              <div><b>نموذج اعتماد طلب تصميم إعلان (لقسم، ورشة، برامج)</b>عبّئ بيانات النشاط وأرفق 3 صور على الأقل، ثم أرسله لفريق التصميم. يعود إليك التصميم لتراجعه وتعتمده، ثم يمر على مسؤول إدارة المشاريع والمدير.</div>
+              <div><b>نموذج اعتماد طلب تصميم إعلان (لقسم، ورشة، برامج)</b>عبّئ بيانات النشاط وأرفق 3 صور على الأقل، ثم أرسله. يعتمده مسؤول إدارة المشاريع ثم المدير، فيُحوَّل لصفحة الإدارة ثم للمشرف العام على الإعلام لتنفيذ التصميم.</div>
             </div>
           )}
           {locked && <div className="tk-note cyan"><span className="tk-note-ico">🔒</span><div><b>الطلب لدى {statusOf(doc).holder || 'المراجعين'}</b>لا يمكن تعديل النموذج الآن.</div></div>}
@@ -245,7 +247,7 @@ const MediaRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose, o
               <div className="tk-panel-head"><h3 className="tk-panel-title">اكتمال النموذج</h3></div>
               <div className="tk-done-top">
                 <b className="tk-big">{A.pct}%</b>
-                <div><div className="tk-meter lg"><i style={{ width: `${A.pct}%` }} /></div><p className="tk-done-sum">{A.issues.length ? `${ar(A.issues.length, NOTES)} — اضغط أي ملاحظة للانتقال إلى موضعها.` : 'النموذج مكتمل وجاهز للإرسال إلى فريق التصميم.'}</p></div>
+                <div><div className="tk-meter lg"><i style={{ width: `${A.pct}%` }} /></div><p className="tk-done-sum">{A.issues.length ? `${ar(A.issues.length, NOTES)} — اضغط أي ملاحظة للانتقال إلى موضعها.` : 'النموذج مكتمل وجاهز للإرسال.'}</p></div>
               </div>
               {A.issues.length > 0 && <div className="tk-issues">{A.issues.map((x, i) => <button type="button" key={i} className="tk-issue" onClick={() => goto(x.target)}>{x.text}</button>)}</div>}
             </section>
@@ -254,10 +256,10 @@ const MediaRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose, o
 
         {submitOpen && (
           <Modal onClose={() => !sending && setSubmitOpen(false)} labelledBy="mr-submit-title">
-            <h3 id="mr-submit-title">{resend ? 'إعادة إرسال الطلب لفريق التصميم' : 'إرسال الطلب لفريق التصميم'}</h3>
-            <p>يصل الطلب إلى فريق التصميم في لوحة الإدارة. عند تسليم التصميم يعود إليك لتراجعه وتعتمده أو تعيده بملاحظاتك، ثم يمر على مسؤول إدارة المشاريع والمدير.</p>
+            <h3 id="mr-submit-title">{resend ? 'إعادة إرسال الطلب' : 'إرسال الطلب'}</h3>
+            <p>{data.source.kitApproved ? 'الطلب معتمد مع الحقيبة التدريبية، فيصل مباشرة إلى صفحة الإدارة لتحويله إلى المشرف العام على الإعلام.' : 'يصل الطلب إلى مسؤول إدارة المشاريع ثم المدير للاعتماد، ثم يُحوَّل لصفحة الإدارة والمشرف العام على الإعلام.'} بعد رفع التصميم النهائي تراجعه صفحة الإدارة ثم مسؤول إدارة المشاريع ثم المدير، ويمكنك متابعة كل خطوة من مسار الطلب.</p>
             <div className="tk-field">
-              <label className="tk-lbl" htmlFor="mr-submit-note">{resend ? <>ما الذي عدّلته في الطلب؟ <span className="tk-req">*</span></> : 'ملاحظة لفريق التصميم (اختياري)'}</label>
+              <label className="tk-lbl" htmlFor="mr-submit-note">{resend ? <>ما الذي عدّلته في الطلب؟ <span className="tk-req">*</span></> : 'ملاحظة (اختياري)'}</label>
               <AutoArea id="mr-submit-note" rows={3} value={note} onChange={setNote} placeholder={resend ? 'مثال: غيّرت التاريخ إلى 12 فبراير وأضفت محورًا جديدًا حسب الملاحظات.' : 'مثال: نفضّل الألوان الداكنة مع شعار المؤسسة.'} />
             </div>
             <div className="tk-modal-actions">

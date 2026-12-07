@@ -64,3 +64,18 @@
   .tk .mr-stages li + li::before { display: none; }
   .tk .mr-kv th { width: 120px; }
 }
+
+/* Admin page notes / links styled as buttons */
+.tk .tk-note.amber { border-color: color-mix(in srgb, var(--tk-amber) 40%, transparent); background: var(--tk-amber-soft); }
+.tk a.tk-btn { text-decoration: none; }
+
+/* صفحة المشرف العام على الإعلام (/media-desk/:token) */
+.mr-desk { min-height: 100vh; background: var(--tk-bg); color: var(--tk-ink); font-family: var(--tk-font); }
+.mr-desk-top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 10px 20px; min-height: 64px; background: var(--tk-panel); border-bottom: 1px solid var(--tk-line); }
+.mr-desk-top img { height: 36px; }
+.mr-desk[data-theme="dark"] .mr-desk-top img { filter: brightness(0) invert(1); }
+.mr-desk-top .ttl { display: grid; line-height: 1.3; }
+.mr-desk-top .ttl b { font-family: var(--tk-display); font-size: 16px; }
+.mr-desk-top .ttl span { font-size: 12.5px; color: var(--tk-ink-2); }
+.mr-desk-main { max-width: 1100px; margin: 0 auto; padding: 24px 18px 48px; }
+@media (max-width: 560px) { .mr-desk-top .hide-sm { display: none; } .mr-desk-top { padding: 8px 12px; } }

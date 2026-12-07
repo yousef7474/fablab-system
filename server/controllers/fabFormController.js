@@ -630,6 +630,23 @@ exports.seedFabForms = async () => {
   } catch (e) {
     console.log('FabLab survey seed skipped:', e.message);
   }
+  // The event is spelled ASALA TECH (the first forms said ASLA TECH).
+  // Fix the texts once; the link (slug) stays so shared links and QR
+  // codes keep working.
+  try {
+    if (!(await Settings.findByPk('fab_forms_asala_spelling'))) {
+      const TEXT = ['title', 'titleEn', 'description', 'descriptionEn', 'successMessage', 'successMessageEn', 'closedMessage', 'closedMessageEn'];
+      const forms = await FabForm.findAll({ where: { slug: { [Op.in]: [LIQAA_FORM.slug, LIQAA_SURVEY.slug] } } });
+      for (const f of forms) {
+        const patch = {};
+        for (const k of TEXT) if (typeof f[k] === 'string' && f[k].includes('ASLA TECH')) patch[k] = f[k].split('ASLA TECH').join('ASALA TECH');
+        if (Object.keys(patch).length) { await f.update(patch); console.log(`📝 FabLab forms: spelling ASALA TECH in «${f.slug}»`); }
+      }
+      await Settings.upsert({ key: 'fab_forms_asala_spelling', value: true });
+    }
+  } catch (e) {
+    console.log('FabLab forms spelling fix skipped:', e.message);
+  }
   try {
     if (await Settings.findByPk(LIQAA_EN_KEY)) return;
     const form = await FabForm.findOne({ where: { slug: LIQAA_FORM.slug } });

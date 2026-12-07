@@ -102,6 +102,9 @@ const WorkshopRequestFile = require('./WorkshopRequestFile');
 const FinancialRequest = require('./FinancialRequest');
 const FinancialRequestVersion = require('./FinancialRequestVersion');
 const FinancialRequestFile = require('./FinancialRequestFile');
+const ProductRequest = require('./ProductRequest');
+const ProductRequestVersion = require('./ProductRequestVersion');
+const ProductRequestFile = require('./ProductRequestFile');
 const MediaRequest = require('./MediaRequest');
 const MediaRequestEvent = require('./MediaRequestEvent');
 const MediaRequestFile = require('./MediaRequestFile');
@@ -441,6 +444,10 @@ FinancialRequest.belongsTo(Employee, { foreignKey: 'employeeId', as: 'author' })
 FinancialRequest.hasMany(FinancialRequestVersion, { foreignKey: 'requestId', as: 'versions', onDelete: 'CASCADE' });
 FinancialRequestVersion.belongsTo(FinancialRequest, { foreignKey: 'requestId', as: 'request' });
 FinancialRequest.hasMany(FinancialRequestFile, { foreignKey: 'requestId', as: 'files', onDelete: 'CASCADE' });
+ProductRequest.belongsTo(Employee, { foreignKey: 'employeeId', as: 'author' });
+ProductRequest.hasMany(ProductRequestVersion, { foreignKey: 'requestId', as: 'versions', onDelete: 'CASCADE' });
+ProductRequestVersion.belongsTo(ProductRequest, { foreignKey: 'requestId', as: 'request' });
+ProductRequest.hasMany(ProductRequestFile, { foreignKey: 'requestId', as: 'files', onDelete: 'CASCADE' });
 
 // Media design requests (طلب تصميم إعلان) — their own line with an event log
 MediaRequest.belongsTo(Employee, { foreignKey: 'employeeId', as: 'author' });
@@ -1591,6 +1598,9 @@ module.exports = {
   FinancialRequest,
   FinancialRequestVersion,
   FinancialRequestFile,
+  ProductRequest,
+  ProductRequestVersion,
+  ProductRequestFile,
   MediaRequest,
   MediaRequestEvent,
   MediaRequestFile,

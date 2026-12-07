@@ -253,8 +253,8 @@ function respondentOf(fields, answers) {
 // switched off so the admin can review it before sharing).
 const LIQAA_FORM = {
   slug: 'asla-tech-2026',
-  title: 'التسجيل في لقاء أصالتك (ASLA TECH 2026)',
-  titleEn: 'Register for the Asalatak Meetup (ASLA TECH 2026)',
+  title: 'التسجيل في لقاء أصالتك (ASALA TECH 2026)',
+  titleEn: 'Register for the Asalatak Meetup (ASALA TECH 2026)',
   description: [
     'لقاء الابتكار والبحث العلمي وبراءات الاختراع',
     'لقاء حواري مع / م. فوزي العيسى - مستشار الفاب لاب',

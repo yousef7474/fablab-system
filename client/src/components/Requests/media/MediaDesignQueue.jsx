@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import api from '../../../config/api';
 import KitList, { KitFilters } from '../../TrainingKits/KitList';
-import { useHostTheme } from '../../TrainingKits/KitParts';
+import { useHostTheme, Modal } from '../../TrainingKits/KitParts';
 import { errorText } from '../../TrainingKits/kitApi';
 import MediaReview from './MediaReview';
 import { MEDIA_KIND, MEDIA_ROUTES } from './mediaKind';
@@ -11,25 +11,93 @@ import './Media.css';
 
 const R = MEDIA_ROUTES.designer;
 const MATCH = {
-  design: (x) => x.status === 'design',
-  check: (x) => x.status === 'employee_check',
-  review: (x) => ['pm_review', 'manager_review', 'returned_employee'].includes(x.status),
+  intake: (x) => x.status === 'intake' || (x.status === 'design' && !x.forwardedAt),
+  design: (x) => x.status === 'design' && !!x.forwardedAt,
+  check: (x) => x.status === 'admin_check',
+  review: (x) => ['brief_pm', 'brief_manager', 'pm_review', 'manager_review', 'returned_employee', 'employee_check'].includes(x.status),
   approved: (x) => x.status === 'approved',
   all: () => true
 };
+const EMPTY = {
+  intake: ['لا توجد فرص تصميم جديدة', 'يصل الطلب هنا بعد اعتماد المدير (أو مباشرة إن كان معتمدًا مع حقيبة تدريبية)، مع بريد تذكير.'],
+  design: ['لا توجد طلبات لدى المشرف العام على الإعلام', ''],
+  check: ['لا توجد تصاميم بانتظار مراجعتك', 'يعود الطلب هنا فور رفع المشرف التصميم النهائي.']
+};
 const searchText = (x) => `${x.title || ''} ${x.author?.name || ''} ${MEDIA_KIND.fmtNo(x.number)}`.toLowerCase();
+const deskUrl = (token) => `${window.location.origin}/media-desk/${token}`;
 
-// Admin dashboard tab «طلبات التصميم» — the design team's queue. A request
-// arrives when the employee sends it; the designer reads it, uploads the
-// design and sends it back to the employee; returns from the employee, the
-// project manager or the manager come back here with their notes.
+/** Emails for the reminders and the media supervisor's link. */
+const FlowSettings = ({ onClose }) => {
+  const [s, setS] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.get(R.settings).then(({ data }) => setS(data)).catch(err => { toast.error(errorText(err, 'تعذّر تحميل الإعدادات')); onClose(); });
+  }, [onClose]);
+  const save = async (rotate = false) => {
+    if (rotate && !window.confirm('سيتوقف الرابط الحالي عن العمل ويُنشأ رابط جديد للمشرف. متابعة؟')) return;
+    setBusy(true);
+    try {
+      const { data } = await api.put(R.settings, { ...s, siteUrl: window.location.origin, rotate });
+      setS(data);
+      toast.success(rotate ? 'أُنشئ رابط جديد للمشرف — أرسله له' : 'حُفظت الإعدادات');
+      if (!rotate) onClose();
+    } catch (err) {
+      toast.error(errorText(err, 'تعذّر الحفظ'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const copy = () => navigator.clipboard?.writeText(deskUrl(s.token)).then(() => toast.success('نُسخ الرابط'), () => toast.error('تعذّر النسخ'));
+  const field = (k, label, hint, type = 'text') => (
+    <div className="tk-field">
+      <label className="tk-lbl" htmlFor={`mf-${k}`}>{label}</label>
+      {hint && <p className="tk-hint">{hint}</p>}
+      <input id={`mf-${k}`} className="tk-in" type={type} dir={type === 'email' ? 'ltr' : undefined} value={s[k] || ''} onChange={(e) => setS(v => ({ ...v, [k]: e.target.value }))} />
+    </div>
+  );
+  return (
+    <Modal onClose={() => !busy && onClose()} labelledBy="mf-title">
+      <h3 id="mf-title">⚙ إعدادات مسار طلبات التصميم</h3>
+      {!s ? <div className="tk-doc-loading">جارٍ التحميل…</div> : (
+        <div style={{ display: 'grid', gap: 12 }}>
+          {!s.mailEnabled && <div className="tk-note amber" style={{ margin: 0 }}><span className="tk-note-ico">!</span><div><b>إرسال البريد غير مفعّل على الخادم</b>تُحفظ العناوين، لكن لن تُرسل رسائل حتى يُضبط SendGrid.</div></div>}
+          {field('adminEmail', 'بريد صفحة الإدارة', 'يصله تذكير «فرصة تصميم إعلان متاحة» عند وصول طلب، و«التصميم النهائي جاهز» عند رفعه. يمكن كتابة أكثر من بريد مفصولة بفاصلة.', 'email')}
+          {field('supervisorName', 'اسم المشرف العام على الإعلام', 'يظهر في صفحته وفي مسار الطلب.')}
+          {field('supervisorEmail', 'بريد المشرف العام على الإعلام', 'يصله كل طلب تحوّله له، مع رابط صفحته الخاصة.', 'email')}
+          <div className="tk-field">
+            <span className="tk-lbl">رابط المشرف الخاص</span>
+            <p className="tk-hint">صفحة بلا تسجيل دخول يستلم عليها كل طلبات التصميم ويرفع منها التصميم النهائي. لا تشاركه مع غيره.</p>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <input className="tk-in" dir="ltr" readOnly value={deskUrl(s.token)} aria-label="رابط المشرف" style={{ flex: '1 1 280px' }} onFocus={(e) => e.target.select()} />
+              <button type="button" className="tk-btn" onClick={copy}>📋 نسخ</button>
+              <a className="tk-btn ghost" href={deskUrl(s.token)} target="_blank" rel="noopener noreferrer">↗ فتح</a>
+              <button type="button" className="tk-btn warn" disabled={busy} onClick={() => save(true)}>↻ رابط جديد</button>
+            </div>
+          </div>
+          <div className="tk-modal-actions">
+            <button type="button" className="tk-btn ghost" onClick={onClose} disabled={busy}>إلغاء</button>
+            <button type="button" className="tk-btn primary" onClick={() => save(false)} disabled={busy}>{busy ? 'جارٍ الحفظ…' : 'حفظ'}</button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+};
+
+// Admin dashboard tab «طلبات التصميم» — the admin page of the design line.
+// A request arrives after the manager approves it (or straight away when
+// it was approved with its training kit); the admin forwards it to the
+// media supervisor (email + his link), then checks the final design he
+// uploads: approve → project manager → manager, or back to him.
 const MediaDesignQueue = () => {
   const theme = useHostTheme();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState('design');
+  const [filter, setFilter] = useState('intake');
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [unset, setUnset] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -42,6 +110,11 @@ const MediaDesignQueue = () => {
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+  const checkSettings = useCallback(() => {
+    api.get(R.settings).then(({ data }) => setUnset(!data.adminEmail || !data.supervisorEmail)).catch(() => {});
+  }, []);
+  useEffect(() => { checkSettings(); }, [checkSettings]);
+  const closeSettings = useCallback(() => { setSettingsOpen(false); checkSettings(); }, [checkSettings]);
 
   const counts = useMemo(() => Object.fromEntries(Object.keys(MATCH).map(k => [k, items.filter(MATCH[k]).length])), [items]);
   const q = search.trim().toLowerCase();
@@ -52,24 +125,35 @@ const MediaDesignQueue = () => {
       <div className="tk-tab-head">
         <div>
           <h3>📣 طلبات التصميم</h3>
-          <p>طلبات «نموذج اعتماد طلب تصميم إعلان» من الموظفين. افتح الطلب لقراءة بياناته وصوره، ثم ارفع التصميم وأرسله لمنفذ الطلب. يعود إليك الطلب مع الملاحظات إذا رفض منفذ الطلب التصميم أو أعاده مسؤول إدارة المشاريع أو المدير للمصمم.</p>
+          <p>تصل هنا طلبات تصميم الإعلانات بعد اعتماد المدير (أو مباشرة إن كانت معتمدة مع الحقيبة التدريبية). اطّلع على الطلب ثم حوّله إلى المشرف العام على الإعلام؛ يرفع التصميم النهائي من رابطه الخاص فيعود إليك للمراجعة، ثم يُرسل لمسؤول إدارة المشاريع ثم المدير للاعتماد النهائي.</p>
         </div>
-        <input className="tk-in" style={{ maxWidth: 280 }} placeholder="بحث بالنشاط أو الموظف أو الرقم…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="بحث" />
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <input className="tk-in" style={{ maxWidth: 260 }} placeholder="بحث بالنشاط أو الموظف أو الرقم…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="بحث" />
+          <button type="button" className="tk-btn" onClick={() => setSettingsOpen(true)}>⚙ الإعدادات</button>
+        </div>
       </div>
+      {unset && (
+        <div className="tk-note amber" style={{ marginBottom: 12 }}>
+          <span className="tk-note-ico">✉</span>
+          <div><b>أكمل إعدادات البريد</b>أضف بريد صفحة الإدارة وبريد المشرف العام على الإعلام لتصل التذكيرات والطلبات. <button type="button" className="tk-more" onClick={() => setSettingsOpen(true)}>فتح الإعدادات</button></div>
+        </div>
+      )}
       <KitFilters value={filter} onChange={setFilter} options={[
-        { key: 'design', label: 'بانتظار التصميم', count: counts.design },
-        { key: 'check', label: 'لدى منفذ الطلب للمراجعة', count: counts.check },
-        { key: 'review', label: 'لدى الاعتماد', count: counts.review },
+        { key: 'intake', label: 'فرص تصميم جديدة', count: counts.intake },
+        { key: 'design', label: 'لدى المشرف العام على الإعلام', count: counts.design },
+        { key: 'check', label: 'تصاميم بانتظار مراجعتي', count: counts.check },
+        { key: 'review', label: 'لدى الاعتماد أو المنفذ', count: counts.review },
         { key: 'approved', label: 'المعتمدة', count: counts.approved },
         { key: 'all', label: 'الكل', count: counts.all }
       ]} />
       {loading ? <div className="tk-doc-loading">جارٍ التحميل…</div> : (
         <KitList kits={shown} kind={MEDIA_KIND} showAuthor onOpen={(x) => setOpen(x.id)} empty={{
-          title: filter === 'design' ? 'لا توجد طلبات بانتظار التصميم' : 'لا توجد طلبات هنا',
-          text: filter === 'design' ? 'تظهر هنا الطلبات فور إرسالها من الموظفين، وعند إعادتها للمصمم مع ملاحظات.' : ''
+          title: (EMPTY[filter] || ['لا توجد طلبات هنا'])[0],
+          text: (EMPTY[filter] || [])[1] || ''
         }} />
       )}
       {open && <MediaReview api={api} role="designer" requestId={open} theme={theme} onClose={() => { setOpen(null); load(); }} onChanged={load} />}
+      {settingsOpen && <div className="tk" data-theme={theme} dir="rtl"><FlowSettings onClose={closeSettings} /></div>}
     </div>
   );
 };

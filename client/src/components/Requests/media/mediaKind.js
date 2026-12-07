@@ -26,7 +26,12 @@ export const MEDIA_ROUTES = {
     doc: (id) => `${BASE}/design/requests/${id}/document`,
     upload: (id) => `${BASE}/design/requests/${id}/files`,
     dropFile: (id, fid) => `${BASE}/design/requests/${id}/files/${fid}`,
-    deliver: (id) => `${BASE}/design/requests/${id}/deliver`
+    deliver: (id) => `${BASE}/design/requests/${id}/deliver`,
+    forward: (id) => `${BASE}/design/requests/${id}/forward`,
+    back: (id) => `${BASE}/design/requests/${id}/return`,
+    remind: (id) => `${BASE}/design/requests/${id}/remind`,
+    check: (id) => `${BASE}/design/requests/${id}/check`,
+    settings: `${BASE}/design/settings`
   },
   pm: {
     list: `${BASE}/pm/requests`,
@@ -43,6 +48,20 @@ export const MEDIA_ROUTES = {
     decide: (id) => `${BASE}/admin/requests/${id}/decide`,
     remove: (id) => `${BASE}/admin/requests/${id}`
   }
+};
+
+// The media supervisor's link (no login): every route carries the key.
+export const deskRoutes = (token) => {
+  const D = `${BASE}/desk/${encodeURIComponent(token)}`;
+  return {
+    list: D,
+    kit: (id) => `${D}/requests/${id}`,
+    file: (fid) => `${D}/files/${fid}`,
+    doc: (id) => `${D}/requests/${id}/document`,
+    upload: (id) => `${D}/requests/${id}/files`,
+    dropFile: (id, fid) => `${D}/requests/${id}/files/${fid}`,
+    deliver: (id) => `${D}/requests/${id}/deliver`
+  };
 };
 
 export const MEDIA_KIND = {

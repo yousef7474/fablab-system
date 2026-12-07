@@ -15,8 +15,8 @@ const R = MEDIA_ROUTES.employee;
 const MATCH = {
   all: () => true,
   mine: (x) => EDITABLE.includes(x.status) || x.status === 'employee_check',
-  design: (x) => x.status === 'design',
-  review: (x) => ['pm_review', 'manager_review'].includes(x.status),
+  design: (x) => ['intake', 'design', 'admin_check'].includes(x.status),
+  review: (x) => ['brief_pm', 'brief_manager', 'pm_review', 'manager_review'].includes(x.status),
   approved: (x) => x.status === 'approved'
 };
 
@@ -93,7 +93,7 @@ const EmployeeMediaRequests = ({ portalTarget, theme }) => {
       <div className="tk-tab-head">
         <div>
           <h3>📣 طلبات التصميم</h3>
-          <p>«نموذج اعتماد طلب تصميم إعلان» داخل النظام: تعبّئ بيانات النشاط وصوره، فيصمّم فريق التصميم الإعلان ويعيده إليك لتراجعه وتعتمده، ثم يمر على مسؤول إدارة المشاريع والمدير. يُحفظ المسار كاملًا بكل ملاحظاته وإصداراته.</p>
+          <p>«نموذج اعتماد طلب تصميم إعلان» داخل النظام: تعبّئ بيانات النشاط وصوره، فيعتمده مسؤول إدارة المشاريع ثم المدير (الطلب من حقيبة معتمدة لا يحتاج ذلك)، ثم تحوّله صفحة الإدارة إلى المشرف العام على الإعلام الذي يرفع التصميم النهائي، فتراجعه صفحة الإدارة ثم مسؤول إدارة المشاريع ثم المدير للاعتماد النهائي. يُحفظ المسار كاملًا بكل ملاحظاته وإصداراته.</p>
         </div>
         {newBtn}
       </div>
@@ -108,7 +108,7 @@ const EmployeeMediaRequests = ({ portalTarget, theme }) => {
       <KitFilters value={filter} onChange={setFilter} options={[
         { key: 'all', label: 'الكل', count: counts.all },
         { key: 'mine', label: 'بانتظاري', count: counts.mine },
-        { key: 'design', label: 'لدى فريق التصميم', count: counts.design },
+        { key: 'design', label: 'لدى الإدارة والإعلام', count: counts.design },
         { key: 'review', label: 'قيد الاعتماد', count: counts.review },
         { key: 'approved', label: 'المعتمدة', count: counts.approved }
       ]} />

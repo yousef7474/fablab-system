@@ -9,6 +9,7 @@ import { KIT_KIND } from './kinds';
 import { PLAN_KIND } from '../ExecutionPlans/planKind';
 import { WR_KIND } from '../Requests/workshop/wrKind';
 import { FR_KIND } from '../Requests/finance/frKind';
+import { PRODUCT_KIND } from '../Products/prKind';
 import { MEDIA_KIND } from '../Requests/media/mediaKind';
 import MediaReview from '../Requests/media/MediaReview';
 import AssignedTasksBoard from '../Tasks/AssignedTasksBoard';
@@ -31,9 +32,11 @@ const TYPES = [
   { key: 'plans', kind: PLAN_KIND, label: 'الخطط التنفيذية', plural: 'الخطط', none: 'لا توجد خطط' },
   { key: 'workshops', kind: WR_KIND, label: 'طلبات الورش', plural: 'طلبات الورش', none: 'لا توجد طلبات ورش' },
   { key: 'finance', kind: FR_KIND, label: 'طلبات الصرف', plural: 'طلبات الصرف', none: 'لا توجد طلبات صرف' },
-  // The design request has its own line: designer ⇄ employee before it
-  // reaches the PM, so «معادة» means «with the designer or the employee».
-  { key: 'media', kind: MEDIA_KIND, label: 'طلبات التصميم', plural: 'طلبات التصميم', none: 'لا توجد طلبات تصميم', returnedLabel: 'لدى التصميم أو المنفذ' }
+  { key: 'products', kind: PRODUCT_KIND, label: 'طلبات المنتجات', plural: 'طلبات المنتجات', none: 'لا توجد طلبات منتجات' },
+  // The design request has its own line: she approves the brief first,
+  // then the admin page and the media supervisor make the design before it
+  // comes back to her, so «معادة» means «with the media team or the employee».
+  { key: 'media', kind: MEDIA_KIND, label: 'طلبات التصميم', plural: 'طلبات التصميم', none: 'لا توجد طلبات تصميم', returnedLabel: 'لدى الإعلام أو المنفذ' }
 ];
 // Sidebar icon tiles for the document types.
 const TYPE_ICON_PATHS = {
@@ -41,6 +44,7 @@ const TYPE_ICON_PATHS = {
   plans: ['M4 22V4', 'M4 4h12l-2 4 2 4H4'],
   workshops: ['M22 10L12 5 2 10l10 5 10-5z', 'M6 12v5c3 2 9 2 12 0v-5'],
   finance: ['M12 1v22', 'M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6'],
+  products: ['M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z', 'M3.27 6.96L12 12.01l8.73-5.05', 'M12 22.08V12'],
   media: ['M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M18.5 5.5a9 9 0 0 1 0 13']
 };
 // Sidebar entries that are not review queues: the tasks she assigned and
@@ -67,9 +71,9 @@ const TABS = [
   { key: 'all', label: 'الكل', icon: '🗂' }
 ];
 const inTab = (k, key) => ({
-  queue: k.status === 'pm_review',
-  manager: k.status === 'manager_review',
-  returned: ['returned', 'design', 'employee_check', 'returned_employee'].includes(k.status),
+  queue: ['pm_review', 'brief_pm'].includes(k.status),
+  manager: ['manager_review', 'brief_manager'].includes(k.status),
+  returned: ['returned', 'intake', 'design', 'admin_check', 'employee_check', 'returned_employee'].includes(k.status),
   approved: k.status === 'approved',
   all: true
 }[key]);
@@ -145,7 +149,7 @@ const ProjectManagerBoard = () => {
         {me && me.isPM && (
           <nav className="ep-kindswitch emp-nav" role="tablist" aria-label="نوع المستندات">
             {TYPES.map(t => {
-              const waiting = (lists[t.key] || []).filter(k => k.status === 'pm_review').length;
+              const waiting = (lists[t.key] || []).filter(k => inTab(k, 'queue')).length;
               return (
                 <button key={t.key} type="button" role="tab" className={`emp-tab ${type === t.key ? 'active' : ''}`} aria-selected={type === t.key} onClick={() => { switchType(t.key); setNavOpen(false); }}>
                   <span className="emp-tab-icon"><TypeIcon name={t.key} /></span>

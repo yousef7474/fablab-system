@@ -1,0 +1,32 @@
+/* طلب إنشاء منتج — editor additions on top of TrainingKits.css */
+.pd .pd-amount { font-size: 18px; font-family: var(--tk-display); font-weight: 600; }
+.pd .pd-amount small { font-family: var(--tk-font); font-size: 12px; opacity: .8; }
+.pd-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.pd-chip { min-height: 38px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--tk-line); background: var(--tk-panel-3); color: var(--tk-ink-2); font: inherit; font-size: 13px; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.pd-chip:hover:not(:disabled) { border-color: var(--tk-red); color: var(--tk-ink); }
+.pd-chip.on { background: color-mix(in srgb, var(--tk-red) 16%, transparent); border-color: var(--tk-red); color: var(--tk-ink); font-weight: 600; }
+.pd-chip:disabled { cursor: default; opacity: .75; }
+.pd-chip:focus-visible { outline: 2px solid var(--tk-red); outline-offset: 2px; }
+.pd-links { display: grid; gap: 8px; }
+.pd-link { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) auto auto; gap: 8px; align-items: center; }
+.pd-link a.tk-ibtn { text-decoration: none; display: inline-grid; place-items: center; }
+.pd-cost { display: grid; grid-template-columns: minmax(0, 1.4fr) 160px minmax(0, 1.2fr) auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+.pd-qty { display: grid; grid-template-columns: minmax(0, 1fr) 72px; gap: 6px; }
+.pd-qty select.tk-in { padding-inline: 6px; }
+.pd-total { display: flex; align-items: center; min-height: 44px; font-weight: 600; }
+.pd-stock { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; font-size: 13px; color: var(--tk-ink-2); }
+.pd-stock input { width: 18px; height: 18px; accent-color: var(--tk-red); }
+.pd-pn { display: inline-grid; place-items: center; width: 28px; height: 28px; margin-top: 8px; border-radius: 8px; background: var(--tk-panel-3); border: 1px solid var(--tk-line); font-family: var(--tk-mono); font-size: 12.5px; }
+.pd-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.pd-sum > div { display: grid; gap: 2px; padding: 10px 14px; border-radius: 12px; background: var(--tk-panel-3); border: 1px solid var(--tk-line); }
+.pd-sum span { font-size: 12px; color: var(--tk-ink-2); }
+.pd-sum b { font-size: 16px; }
+.pd-sum .big b { font-size: 19px; }
+.pd-sum b small { font-family: var(--tk-font); font-size: 12px; font-weight: 400; color: var(--tk-ink-2); }
+.pd-sum .big { border-color: color-mix(in srgb, var(--tk-red) 45%, var(--tk-line)); }
+@media (max-width: 760px) {
+  .pd-link { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .pd-link > :first-child { grid-column: 1 / -1; }
+  .pd-cost { grid-template-columns: minmax(0, 1fr) 130px auto; }
+  .pd-cost > :nth-child(3) { grid-column: 1 / -1; grid-row: 2; }
+}

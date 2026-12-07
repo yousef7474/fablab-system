@@ -22,13 +22,19 @@ router.post('/mine/:id/submit',                employeeAuth, ctrl.mySubmit);
 router.post('/mine/:id/check',                 employeeAuth, ctrl.myCheck);
 router.get('/mine/:id/document',               employeeAuth, ctrl.myDocument);
 
-// ── Design team — any admin dashboard account ──
+// ── Admin page (طلبات التصميم) — any admin dashboard account ──
+router.get('/design/settings',                 adminAuth, ctrl.designSettings);
+router.put('/design/settings',                 adminAuth, ctrl.designSaveSettings);
 router.get('/design/requests',                 adminAuth, ctrl.designList);
 router.get('/design/files/:fileId',            adminAuth, ctrl.reviewFile);
 router.get('/design/requests/:id',             adminAuth, ctrl.reviewGet);
 router.post('/design/requests/:id/files',      adminAuth, rawFile, ctrl.designUpload);
 router.delete('/design/requests/:id/files/:fileId', adminAuth, ctrl.designDeleteFile);
 router.post('/design/requests/:id/deliver',    adminAuth, ctrl.designDeliver);
+router.post('/design/requests/:id/forward',    adminAuth, ctrl.designForward);
+router.post('/design/requests/:id/return',     adminAuth, ctrl.designReturn);
+router.post('/design/requests/:id/remind',     adminAuth, ctrl.designRemind);
+router.post('/design/requests/:id/check',      adminAuth, ctrl.designCheck);
 router.get('/design/requests/:id/document',    adminAuth, ctrl.reviewDocument);
 
 // ── Project manager (مسؤول إدارة المشاريع) — an employee login ──
@@ -45,5 +51,14 @@ router.get('/admin/requests/:id',              adminAuth, requireManager, ctrl.r
 router.post('/admin/requests/:id/decide',      adminAuth, requireManager, ctrl.adminDecide);
 router.get('/admin/requests/:id/document',     adminAuth, requireManager, ctrl.reviewDocument);
 router.delete('/admin/requests/:id',           adminAuth, requireManager, ctrl.adminDelete);
+
+// ── Media supervisor (المشرف العام على الإعلام) — his link, no login ──
+router.get('/desk/:token',                          ctrl.deskAuth, ctrl.deskList);
+router.get('/desk/:token/files/:fileId',            ctrl.deskAuth, ctrl.deskFile);
+router.get('/desk/:token/requests/:id',             ctrl.deskAuth, ctrl.deskGet);
+router.get('/desk/:token/requests/:id/document',    ctrl.deskAuth, ctrl.deskDocument);
+router.post('/desk/:token/requests/:id/files',      ctrl.deskAuth, rawFile, ctrl.deskUpload);
+router.delete('/desk/:token/requests/:id/files/:fileId', ctrl.deskAuth, ctrl.deskDeleteFile);
+router.post('/desk/:token/requests/:id/deliver',    ctrl.deskAuth, ctrl.deskDeliver);
 
 module.exports = router;

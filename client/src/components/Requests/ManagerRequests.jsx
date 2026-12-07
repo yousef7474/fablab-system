@@ -7,6 +7,7 @@ import { useHostTheme } from '../TrainingKits/KitParts';
 import { errorText } from '../TrainingKits/kitApi';
 import { WR_KIND } from './workshop/wrKind';
 import { FR_KIND } from './finance/frKind';
+import { PRODUCT_KIND } from '../Products/prKind';
 import { MEDIA_KIND } from './media/mediaKind';
 import MediaReview from './media/MediaReview';
 import '../TrainingKits/TrainingKits.css';
@@ -20,6 +21,7 @@ import './workshop/WorkshopRequest.css';
 export const REQUEST_TYPES = [
   { key: 'workshop', kind: WR_KIND, label: 'طلبات الورش', none: 'لا توجد طلبات ورش' },
   { key: 'finance', kind: FR_KIND, label: 'طلبات الصرف المالي', none: 'لا توجد طلبات صرف' },
+  { key: 'product', kind: PRODUCT_KIND, label: 'طلبات إنشاء المنتجات', none: 'لا توجد طلبات منتجات' },
   { key: 'media', kind: MEDIA_KIND, label: 'طلبات التصميم', none: 'لا توجد طلبات تصميم' }
 ];
 // The media request names its manager routes `manager`.
@@ -76,8 +78,8 @@ export const RequestApprovals = () => {
 
 const MATCH = {
   approved: (d) => d.status === 'approved',
-  pending: (d) => d.status === 'manager_review',
-  progress: (d) => ['pm_review', 'returned'].includes(d.status),
+  pending: (d) => ['manager_review', 'brief_manager'].includes(d.status),
+  progress: (d) => !['approved', 'manager_review', 'brief_manager', 'draft'].includes(d.status),
   all: () => true
 };
 
@@ -133,7 +135,9 @@ export const ManagerRequestsTab = () => {
           ? 'طلبات إقامة ورشة من حقيبة تدريبية معتمدة. اعتمادك النهائي يُنشئ الورشة تلقائيًا في نظام الورش.'
           : type === 'finance'
             ? 'طلبات الصرف المالي للبرامج والمشاريع، بعد مراجعة مسؤول إدارة المشاريع. اطبع الطلب المعتمد للتوقيع والختم.'
-            : 'طلبات تصميم الإعلانات: يصمّمها فريق التصميم ويراجعها منفذ الطلب، ثم مسؤول إدارة المشاريع، ثم أنت. يظهر سجل المسار كاملًا مع كل نسخة تصميم.'}
+            : type === 'product'
+              ? 'منتجات يصممها الموظفون لتُصنع في الفاب لاب: الهدف والغرض، والتصميم، والمواد والتكلفة، وخطة التنفيذ — بعد مراجعة مسؤول إدارة المشاريع.'
+              : 'طلبات تصميم الإعلانات: تعتمد الطلب مبدئيًا بعد مسؤول إدارة المشاريع فيُحوَّل لصفحة الإدارة والمشرف العام على الإعلام، ثم يعود إليك التصميم النهائي بعد مراجعة الإدارة ومسؤول إدارة المشاريع للاعتماد والتنزيل. يظهر سجل المسار كاملًا مع كل نسخة تصميم.'}
       </p>
       <KitFilters value={filter} onChange={setFilter} options={[
         { key: 'pending', label: 'بانتظار اعتمادي', count: counts.pending },

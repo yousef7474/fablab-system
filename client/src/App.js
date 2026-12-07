@@ -29,6 +29,7 @@ const PublicVolunteerReport = lazy(() => import('./components/Public/PublicVolun
 const PublicAttendanceReport = lazy(() => import('./components/Public/PublicAttendanceReport'));
 const ManagerOverview = lazy(() => import('./components/Public/ManagerOverview'));
 const PublicOvertimeApproval = lazy(() => import('./components/Public/PublicOvertimeApproval'));
+const MediaDesk = lazy(() => import('./components/Requests/media/MediaDesk'));
 const FablabVisitForm = lazy(() => import('./components/FablabVisit/FablabVisitForm'));
 const PublicFablabVisitApproval = lazy(() => import('./components/Public/PublicFablabVisitApproval'));
 const ProjectSupportForm = lazy(() => import('./components/ProjectSupport/ProjectSupportForm'));
@@ -160,6 +161,8 @@ const AppContent = () => {
           <Route path="/public/report/:token" element={<PublicAttendanceReport />} />
           <Route path="/public/overview/:token" element={<ManagerOverview />} />
           <Route path="/public/overtime/:token" element={<PublicOvertimeApproval />} />
+          {/* The media supervisor's page (token-gated) */}
+          <Route path="/media-desk/:token" element={<MediaDesk />} />
           <Route path="/fablab-visit" element={<FablabVisitForm />} />
           <Route path="/workspace" element={<WorkspaceRegistration />} />
           <Route path="/public/fablab-visit/:token" element={<PublicFablabVisitApproval />} />

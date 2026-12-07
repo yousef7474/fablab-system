@@ -12,7 +12,11 @@ const fmtMediaNo = (n) => (n == null ? 'MR-—' : `MR-${String(n).padStart(3, '0
 
 const STATUS_AR = {
   draft: 'مسودة',
-  design: 'لدى فريق التصميم',
+  brief_pm: 'اعتماد مبدئي — لدى مسؤول إدارة المشاريع',
+  brief_manager: 'اعتماد مبدئي — لدى المدير',
+  intake: 'في صفحة الإدارة — بانتظار التحويل للإعلام',
+  design: 'لدى المشرف العام على الإعلام',
+  admin_check: 'التصميم النهائي لدى صفحة الإدارة للمراجعة',
   employee_check: 'بانتظار مراجعة منفذ الطلب',
   pm_review: 'لدى مسؤول إدارة المشاريع',
   manager_review: 'لدى المدير للاعتماد',
@@ -20,20 +24,28 @@ const STATUS_AR = {
   approved: 'معتمد'
 };
 
-const ROLE_AR = { employee: 'منفذ الطلب', designer: 'فريق التصميم', pm: 'مسؤول إدارة المشاريع', manager: 'المدير' };
+const ROLE_AR = { employee: 'منفذ الطلب', designer: 'فريق التصميم', admin: 'صفحة الإدارة', supervisor: 'المشرف العام على الإعلام', pm: 'مسؤول إدارة المشاريع', manager: 'المدير' };
 
 // What happened at each step (noun phrases, so they read for anyone).
 const eventLabel = (e) => {
   switch (e.type) {
-    case 'submitted': return 'إرسال الطلب لفريق التصميم';
-    case 'resubmitted': return 'تعديل الطلب وإعادة إرساله لفريق التصميم';
+    case 'submitted': return e.statusAfter === 'design' ? 'إرسال الطلب لفريق التصميم' : e.statusAfter === 'intake' ? 'إرسال الطلب (معتمد) إلى صفحة الإدارة' : 'إرسال الطلب للاعتماد المبدئي';
+    case 'resubmitted': return e.statusAfter === 'design' ? 'تعديل الطلب وإعادة إرساله لفريق التصميم' : e.statusAfter === 'intake' ? 'تعديل الطلب وإعادة إرساله إلى صفحة الإدارة' : 'تعديل الطلب وإعادة إرساله للاعتماد المبدئي';
+    case 'brief_pm_approved': return 'اعتماد مبدئي من مسؤول إدارة المشاريع وإرساله للمدير';
+    case 'brief_manager_approved': return 'اعتماد المدير للطلب وتحويله إلى صفحة الإدارة';
+    case 'brief_pm_returned':
+    case 'brief_manager_returned': return 'إعادة الطلب لمنفذ الطلب قبل التصميم لتعديل بياناته';
+    case 'forwarded': return 'تحويل الطلب إلى المشرف العام على الإعلام';
+    case 'admin_returned': return 'إعادة الطلب لمنفذ الطلب لاستكمال بياناته';
+    case 'design_approved': return `اعتماد التصميم النهائي (الإصدار ${e.designVersion}) وإرساله لمسؤول إدارة المشاريع`;
+    case 'design_rejected': return `إعادة التصميم (الإصدار ${e.designVersion}) للمشرف العام على الإعلام للتعديل`;
     case 'design_delivered': return `تسليم التصميم — الإصدار ${e.designVersion}`;
     case 'employee_approved': return `اعتماد التصميم (الإصدار ${e.designVersion}) وإرساله لمسؤول إدارة المشاريع`;
     case 'employee_rejected': return `رفض التصميم (الإصدار ${e.designVersion}) وإعادته للمصمم`;
     case 'pm_approved': return 'اعتماد الطلب وإرساله للمدير';
     case 'manager_approved': return 'الاعتماد النهائي';
     case 'pm_returned':
-    case 'manager_returned': return e.returnTo === 'employee' ? 'إعادة الطلب لمنفذ الطلب لتعديل بياناته' : 'إعادة الطلب للمصمم لتعديل التصميم';
+    case 'manager_returned': return e.returnTo === 'employee' ? 'إعادة الطلب لمنفذ الطلب لتعديل بياناته' : 'إعادة التصميم للمشرف العام على الإعلام لتعديله';
     default: return e.type;
   }
 };

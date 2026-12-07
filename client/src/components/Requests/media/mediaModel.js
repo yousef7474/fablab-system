@@ -48,7 +48,11 @@ export const EDITABLE = ['draft', 'returned_employee'];
 // Status → label, tone (KitList pill) and who has the request now.
 export const STATUS = {
   draft: { label: 'مسودة', tone: 'muted', holder: 'منفذ الطلب' },
-  design: { label: 'لدى فريق التصميم', tone: 'cyan', holder: 'فريق التصميم' },
+  brief_pm: { label: 'اعتماد مبدئي — لدى مسؤول إدارة المشاريع', tone: 'amber', holder: 'مسؤول إدارة المشاريع' },
+  brief_manager: { label: 'اعتماد مبدئي — لدى المدير', tone: 'cyan', holder: 'المدير' },
+  intake: { label: 'في صفحة الإدارة — بانتظار التحويل للإعلام', tone: 'violet', holder: 'صفحة الإدارة' },
+  design: { label: 'لدى المشرف العام على الإعلام', tone: 'cyan', holder: 'المشرف العام على الإعلام' },
+  admin_check: { label: 'التصميم النهائي لدى صفحة الإدارة', tone: 'violet', holder: 'صفحة الإدارة' },
   employee_check: { label: 'بانتظار مراجعة منفذ الطلب', tone: 'amber', holder: 'منفذ الطلب' },
   pm_review: { label: 'لدى مسؤول إدارة المشاريع', tone: 'amber', holder: 'مسؤول إدارة المشاريع' },
   manager_review: { label: 'لدى المدير للاعتماد', tone: 'cyan', holder: 'المدير' },
@@ -60,21 +64,34 @@ export const statusOf = (doc) => STATUS[doc?.status] || STATUS.draft;
 // The stages, in order — the progress strip in the review screen.
 export const STAGES = [
   { key: 'employee', label: 'منفذ الطلب', icon: '✍', statuses: ['draft', 'returned_employee'] },
-  { key: 'designer', label: 'فريق التصميم', icon: '🎨', statuses: ['design'] },
-  { key: 'check', label: 'مراجعة منفذ الطلب', icon: '👁', statuses: ['employee_check'] },
+  { key: 'brief', label: 'الاعتماد المبدئي', icon: '📋', statuses: ['brief_pm', 'brief_manager'] },
+  { key: 'intake', label: 'صفحة الإدارة', icon: '📥', statuses: ['intake'] },
+  { key: 'designer', label: 'المشرف العام على الإعلام', icon: '🎨', statuses: ['design'] },
+  { key: 'check', label: 'مراجعة التصميم', icon: '👁', statuses: ['admin_check', 'employee_check'] },
   { key: 'pm', label: 'مسؤول إدارة المشاريع', icon: '📋', statuses: ['pm_review'] },
   { key: 'manager', label: 'المدير', icon: '✓', statuses: ['manager_review'] }
 ];
 export const stageIndex = (status) => (status === 'approved' ? STAGES.length : STAGES.findIndex(s => s.statuses.includes(status)));
 
-export const ROLE_LABEL = { employee: 'منفذ الطلب', designer: 'فريق التصميم', pm: 'مسؤول إدارة المشاريع', manager: 'المدير' };
+export const ROLE_LABEL = { employee: 'منفذ الطلب', designer: 'فريق التصميم', admin: 'صفحة الإدارة', supervisor: 'المشرف العام على الإعلام', pm: 'مسؤول إدارة المشاريع', manager: 'المدير' };
 
 // Each step of the line — label, icon and tone.
 export const eventInfo = (e) => {
   switch (e.type) {
-    case 'submitted': return { label: 'أرسل الطلب لفريق التصميم', icon: '📨', tone: 'cyan' };
-    case 'resubmitted': return { label: 'عدّل الطلب وأعاد إرساله لفريق التصميم', icon: '✎', tone: 'cyan' };
-    case 'design_delivered': return { label: `سلّم التصميم — الإصدار ${e.designVersion}`, icon: '🎨', tone: 'violet' };
+    case 'submitted':
+    case 'resubmitted': {
+      const where = e.statusAfter === 'design' ? 'لفريق التصميم' : e.statusAfter === 'intake' ? 'إلى صفحة الإدارة (معتمد)' : 'للاعتماد المبدئي';
+      return e.type === 'submitted' ? { label: `أرسل الطلب ${where}`, icon: '📨', tone: 'cyan' } : { label: `عدّل الطلب وأعاد إرساله ${where}`, icon: '✎', tone: 'cyan' };
+    }
+    case 'brief_pm_approved': return { label: 'اعتماد مبدئي من مسؤول إدارة المشاريع — أُرسل للمدير', icon: '✓', tone: 'mint' };
+    case 'brief_manager_approved': return { label: 'اعتمد المدير الطلب — حُوّل إلى صفحة الإدارة', icon: '✓', tone: 'mint' };
+    case 'brief_pm_returned':
+    case 'brief_manager_returned': return { label: `${e.type === 'brief_pm_returned' ? 'إعادة من مسؤول إدارة المشاريع' : 'إعادة من المدير'} إلى منفذ الطلب قبل التصميم`, icon: '↩', tone: 'red' };
+    case 'forwarded': return { label: 'حوّلت صفحة الإدارة الطلب إلى المشرف العام على الإعلام', icon: '📤', tone: 'violet' };
+    case 'admin_returned': return { label: 'أعادت صفحة الإدارة الطلب لمنفذ الطلب لاستكمال بياناته', icon: '↩', tone: 'red' };
+    case 'design_delivered': return { label: `سلّم التصميم النهائي — الإصدار ${e.designVersion}`, icon: '🎨', tone: 'violet' };
+    case 'design_approved': return { label: `اعتمدت صفحة الإدارة التصميم (الإصدار ${e.designVersion}) — أُرسل لمسؤول إدارة المشاريع`, icon: '✓', tone: 'mint' };
+    case 'design_rejected': return { label: `أعادت صفحة الإدارة التصميم (الإصدار ${e.designVersion}) للمشرف للتعديل`, icon: '↩', tone: 'red' };
     case 'employee_approved_final': return { label: `اعتمد التصميم (الإصدار ${e.designVersion}) — الطلب معتمد مع الحقيبة التدريبية`, icon: '★', tone: 'mint' };
     case 'employee_approved': return { label: `اعتمد التصميم (الإصدار ${e.designVersion}) وأرسله لمسؤول إدارة المشاريع`, icon: '✓', tone: 'mint' };
     case 'employee_rejected': return { label: `رفض التصميم (الإصدار ${e.designVersion}) وأعاده للمصمم`, icon: '↩', tone: 'red' };
@@ -82,7 +99,7 @@ export const eventInfo = (e) => {
     case 'manager_approved': return { label: 'الاعتماد النهائي من المدير', icon: '★', tone: 'mint' };
     case 'pm_returned':
     case 'manager_returned':
-      return { label: `${e.type === 'pm_returned' ? 'إعادة من مسؤول إدارة المشاريع' : 'إعادة من المدير'} ${e.returnTo === 'employee' ? 'إلى منفذ الطلب لتعديل البيانات' : 'إلى المصمم لتعديل التصميم'}`, icon: '↩', tone: 'red' };
+      return { label: `${e.type === 'pm_returned' ? 'إعادة من مسؤول إدارة المشاريع' : 'إعادة من المدير'} ${e.returnTo === 'employee' ? 'إلى منفذ الطلب لتعديل البيانات' : 'إلى المشرف العام على الإعلام لتعديل التصميم'}`, icon: '↩', tone: 'red' };
     default: return { label: e.type, icon: '•', tone: 'muted' };
   }
 };
@@ -91,8 +108,8 @@ export const deliveries = (events = []) => events.filter(e => e.type === 'design
 export const currentDelivery = (doc) => deliveries(doc?.events).filter(e => e.designVersion === doc?.designVersion).pop() || null;
 // The latest return note addressed to someone (designer / employee).
 export const lastReturn = (events = [], to) => [...events].reverse().find(e => (to === 'designer'
-  ? ['employee_rejected', 'pm_returned', 'manager_returned'].includes(e.type) && (e.type === 'employee_rejected' || e.returnTo === 'designer')
-  : ['pm_returned', 'manager_returned'].includes(e.type) && e.returnTo === 'employee')) || null;
+  ? ['employee_rejected', 'design_rejected', 'pm_returned', 'manager_returned'].includes(e.type) && (['employee_rejected', 'design_rejected'].includes(e.type) || e.returnTo === 'designer')
+  : ['pm_returned', 'manager_returned', 'brief_pm_returned', 'brief_manager_returned', 'admin_returned'].includes(e.type) && e.returnTo === 'employee')) || null;
 
 export { fmtDateTime };
 

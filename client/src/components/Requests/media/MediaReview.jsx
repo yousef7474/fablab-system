@@ -5,7 +5,7 @@ import { MEDIA_FIELDS, weekdayOf } from './mediaForm';
 import { MEDIA_ROUTES } from './mediaKind';
 import { fmtDay } from '../../TrainingKits/kitModel';
 import { AutoArea, AuthedImage, Portal, useBodyLock, Modal } from '../../TrainingKits/KitParts';
-import { uploadFile, fetchDocument, printDocument, errorText } from '../../TrainingKits/kitApi';
+import { uploadFile, fetchDocument, printDocument, downloadFile, errorText } from '../../TrainingKits/kitApi';
 import { StageStrip, DesignView, MediaTimeline, DesignFile } from './MediaParts';
 import '../../TrainingKits/TrainingKits.css';
 import './Media.css';
@@ -18,20 +18,25 @@ const SHOW = (f, k) => {
 };
 
 /**
- * A media design request for any of its four roles:
- *   employee  — sees the line; checks a delivered design (approve → PM,
- *               reject with notes → designer); edits when it is with them
- *   designer  — the design team (admin dashboard): uploads the design
- *               files and delivers version N to the employee
- *   pm        — مسؤول إدارة المشاريع: approve → manager, or return to the
- *               designer / to the employee
- *   manager   — final approval or return (designer / employee); delete
+ * A media design request for any of its roles:
+ *   employee  — sees the line; edits when it is with them (and checks a
+ *               delivered design on the old line, employee_check)
+ *   designer  — the admin page (لوحة الإدارة): forwards a request to the
+ *               media supervisor or returns it to the employee, reminds the
+ *               supervisor, checks his final design (approve → PM, or back
+ *               to him), and can upload a design on his behalf
+ *   desk      — the media supervisor's link: uploads the final design and
+ *               delivers it to the admin page (routes passed in `routes`)
+ *   pm        — مسؤول إدارة المشاريع: the brief (approve → manager, or
+ *               back to the employee) and the final design (approve →
+ *               manager, or back to the supervisor / the employee)
+ *   manager   — the same, final; delete
  * Everyone sees the request, the current design, every design version and
  * the whole line with its notes, and can print it.
  */
-const MediaReview = ({ api, role, requestId, portalTarget, theme = 'dark', onClose, onChanged, onEdit }) => {
+const MediaReview = ({ api, role, routes, requestId, portalTarget, theme = 'dark', onClose, onChanged, onEdit }) => {
   useBodyLock();
-  const R = MEDIA_ROUTES[role];
+  const R = routes || MEDIA_ROUTES[role];
   const [doc, setDoc] = useState(null);
   const [tab, setTab] = useState(null);
   const [html, setHtml] = useState('');
@@ -41,6 +46,7 @@ const MediaReview = ({ api, role, requestId, portalTarget, theme = 'dark', onClo
   const [picked, setPicked] = useState(() => new Set());
   const [delOpen, setDelOpen] = useState(false);
   const [delText, setDelText] = useState('');
+  const [onBehalf, setOnBehalf] = useState(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -66,7 +72,7 @@ const MediaReview = ({ api, role, requestId, portalTarget, theme = 'dark', onClo
   const st = doc ? statusOf(doc) : null;
 
   // First tab: the design once there is one, else the request.
-  useEffect(() => { if (doc && !tab) setTab(doc.designVersion > 0 ? 'design' : 'request'); }, [doc, tab]);
+  useEffect(() => { if (doc && !tab) setTab(doc.designVersion > 0 && !['brief_pm', 'brief_manager', 'intake'].includes(doc.status) ? 'design' : 'request'); }, [doc, tab]);
   useEffect(() => {
     if (tab !== 'doc' || !doc) return undefined;
     let live = true;
@@ -117,8 +123,36 @@ const MediaReview = ({ api, role, requestId, portalTarget, theme = 'dark', onClo
     if (!picked.size) { toast.error('أرفق ملف التصميم واختره قبل الإرسال'); return; }
     act(async () => {
       const { data: u } = await api.post(R.deliver(doc.id), { fileIds: [...picked], note: comment.trim() });
-      after(u, `سُلّم التصميم — الإصدار ${u.designVersion} — وأُرسل لمنفذ الطلب`);
+      setOnBehalf(false);
+      after(u, `سُلّم التصميم — الإصدار ${u.designVersion} — وأُرسل لصفحة الإدارة للمراجعة`);
     });
+  };
+  // ── admin page ──
+  const forward = () => act(async () => {
+    const { data: u } = await api.post(R.forward(doc.id), { note: comment.trim() });
+    after(u, u.mailed ? 'حُوّل الطلب إلى المشرف العام على الإعلام وأُرسل له بريد بالرابط' : 'حُوّل الطلب إلى صفحة المشرف العام على الإعلام — لم يُرسل بريد (تحقق من إعدادات البريد)');
+  });
+  const sendBack = () => {
+    if (!comment.trim()) { toast.error('اكتب ما المطلوب تعديله في الطلب'); return; }
+    act(async () => { const { data: u } = await api.post(R.back(doc.id), { note: comment.trim() }); after(u, 'أُعيد الطلب لمنفذ الطلب مع ملاحظاتك'); });
+  };
+  const remind = () => act(async () => {
+    const { data: r } = await api.post(R.remind(doc.id), { note: comment.trim() });
+    setComment('');
+    if (r.mailed && r.mailEnabled) toast.success('أُرسل تذكير بالبريد للمشرف العام على الإعلام');
+    else toast.warn(r.mailEnabled ? 'لم يُضبط بريد المشرف العام على الإعلام — أضفه من «الإعدادات»' : 'إرسال البريد غير مفعّل على الخادم');
+  });
+  const checkDesign = (decision) => {
+    if (decision === 'return' && !comment.trim()) { toast.error('اكتب الملاحظات المطلوب تعديلها في التصميم'); return; }
+    act(async () => {
+      const { data: u } = await api.post(R.check(doc.id), { decision, comment: comment.trim() });
+      after(u, decision === 'approve' ? 'اعتُمد التصميم وأُرسل لمسؤول إدارة المشاريع' : 'أُعيد التصميم للمشرف العام على الإعلام مع ملاحظاتك');
+    });
+  };
+  const downloadAll = async () => {
+    for (const f of (cur?.files || [])) {
+      try { await downloadFile(api, R.file(f.fileId), f.name); } catch (err) { toast.error(errorText(err, `تعذّر تنزيل ${f.name}`)); }
+    }
   };
   // ── PM / manager ──
   const decide = (decision, returnTo) => {
@@ -127,7 +161,7 @@ const MediaReview = ({ api, role, requestId, portalTarget, theme = 'dark', onClo
       const { data: u } = await api.post(R.decide(doc.id), { decision, comment: comment.trim(), returnTo });
       after(u, decision === 'approve'
         ? (role === 'pm' ? 'اعتُمد الطلب وأُرسل إلى المدير' : 'اعتُمد الطلب اعتمادًا نهائيًا')
-        : (returnTo === 'designer' ? 'أُعيد الطلب لفريق التصميم مع ملاحظاتك' : 'أُعيد الطلب لمنفذ الطلب مع ملاحظاتك'));
+        : (returnTo === 'designer' ? 'أُعيد التصميم للمشرف العام على الإعلام مع ملاحظاتك' : 'أُعيد الطلب لمنفذ الطلب مع ملاحظاتك'));
     });
   };
   const remove = () => act(async () => {
@@ -157,17 +191,73 @@ const MediaReview = ({ api, role, requestId, portalTarget, theme = 'dark', onClo
         </section>
       );
     }
-    if (role === 'designer' && doc.status === 'design') {
+    const brief = (role === 'pm' && doc.status === 'brief_pm') || (role === 'manager' && doc.status === 'brief_manager');
+    if (brief) {
       return (
         <section className="mr-act" aria-labelledby="mr-act-t">
-          <h3 id="mr-act-t">{doc.designVersion ? `تعديل التصميم — الإصدار ${doc.designVersion + 1}` : 'تصميم الإعلان — الإصدار 1'}</h3>
+          <h3 id="mr-act-t">الاعتماد المبدئي للطلب — قبل التصميم</h3>
+          <p className="tk-muted-s" style={{ margin: 0 }}>
+            راجع بيانات النشاط وصوره في تبويب «الطلب». {role === 'pm' ? 'اعتمادك يرسل الطلب إلى المدير.' : 'اعتمادك يحوّل الطلب إلى صفحة الإدارة، ومنها إلى المشرف العام على الإعلام لتنفيذ التصميم.'} الإعادة ترجعه لمنفذ الطلب لتعديل بياناته.
+          </p>
+          <AutoArea rows={3} value={comment} onChange={setComment} placeholder="الملاحظات — مطلوبة عند الإعادة، واختيارية عند الاعتماد" aria-label="ملاحظات القرار" />
+          <div className="row">
+            <button type="button" className="tk-btn ok" disabled={busy} onClick={() => decide('approve')}>✓ {role === 'pm' ? 'اعتماد وإرسال للمدير' : 'اعتماد وتحويل لصفحة الإدارة'}</button>
+            <button type="button" className="tk-btn warn" disabled={busy} onClick={() => decide('return', 'employee')}>↩ إعادة لمنفذ الطلب</button>
+          </div>
+        </section>
+      );
+    }
+    if (role === 'designer' && (doc.status === 'intake' || (doc.status === 'design' && !doc.forwardedAt))) {
+      return (
+        <section className="mr-act" aria-labelledby="mr-act-t">
+          <h3 id="mr-act-t">فرصة تصميم إعلان — حوّلها للمشرف العام على الإعلام</h3>
+          <p className="tk-muted-s" style={{ margin: 0 }}>اطّلع على بيانات الطلب وصوره في تبويب «الطلب»، ثم حوّله: يصل للمشرف بريد برابط صفحته، ومنها يرفع التصميم النهائي ليعود إليك للمراجعة. إن كانت البيانات ناقصة أعده لمنفذ الطلب.</p>
+          <AutoArea rows={2} value={comment} onChange={setComment} placeholder="ملاحظة للمشرف (اختياري) — أو ما المطلوب من منفذ الطلب عند الإعادة" aria-label="ملاحظة" />
+          <div className="row">
+            <button type="button" className="tk-btn primary" disabled={busy} onClick={forward}>📤 تحويل إلى المشرف العام على الإعلام</button>
+            {doc.status === 'intake' && <button type="button" className="tk-btn warn" disabled={busy} onClick={sendBack}>↩ إعادة لمنفذ الطلب</button>}
+          </div>
+        </section>
+      );
+    }
+    if (role === 'designer' && doc.status === 'admin_check') {
+      return (
+        <section className="mr-act" aria-labelledby="mr-act-t">
+          <h3 id="mr-act-t">راجع التصميم النهائي — الإصدار {doc.designVersion}</h3>
+          <p className="tk-muted-s" style={{ margin: 0 }}>التصميم في تبويب «التصميم». تحقق من كل التفاصيل (الاسم، التاريخ، الوقت، الأعمار، الرسوم، الصور). اعتمادك يرسله إلى مسؤول إدارة المشاريع ثم المدير، والإعادة ترجعه للمشرف مع ملاحظاتك.</p>
+          <AutoArea rows={3} value={comment} onChange={setComment} placeholder="ملاحظاتك — مطلوبة عند الإعادة" aria-label="ملاحظاتك على التصميم" />
+          <div className="row">
+            <button type="button" className="tk-btn ok" disabled={busy} onClick={() => checkDesign('approve')}>✓ اعتماد وإرسال لمسؤول إدارة المشاريع</button>
+            <button type="button" className="tk-btn warn" disabled={busy} onClick={() => checkDesign('return')}>↩ إعادة للمشرف للتعديل</button>
+          </div>
+        </section>
+      );
+    }
+    if (role === 'designer' && doc.status === 'design' && !onBehalf) {
+      return (
+        <section className="mr-act" aria-labelledby="mr-act-t">
+          <h3 id="mr-act-t">الطلب لدى المشرف العام على الإعلام</h3>
+          {toDesigner && <div className="tk-note red" style={{ margin: 0 }}><span className="tk-note-ico">↩</span><div><b>آخر ملاحظات أُرسلت له — {toDesigner.actorName} · {fmtDay(toDesigner.createdAt)}</b><div className="tk-quote">{toDesigner.note}</div></div></div>}
+          <p className="tk-muted-s" style={{ margin: 0 }}>حُوّل {doc.forwardedAt ? fmtDateTime(doc.forwardedAt) : ''}. يعود إليك هنا فور رفعه التصميم النهائي. يمكنك تذكيره بالبريد، أو رفع تصميم استلمته منه بطريقة أخرى.</p>
+          <AutoArea rows={2} value={comment} onChange={setComment} placeholder="رسالة مع التذكير (اختياري)" aria-label="رسالة التذكير" />
+          <div className="row">
+            <button type="button" className="tk-btn" disabled={busy} onClick={remind}>✉ إرسال تذكير بالبريد</button>
+            <button type="button" className="tk-btn ghost" disabled={busy} onClick={() => { setComment(''); setOnBehalf(true); }}>⬆ رفع التصميم نيابة عنه</button>
+          </div>
+        </section>
+      );
+    }
+    if ((role === 'designer' || role === 'desk') && doc.status === 'design') {
+      return (
+        <section className="mr-act" aria-labelledby="mr-act-t">
+          <h3 id="mr-act-t">{doc.designVersion ? `تعديل التصميم — الإصدار ${doc.designVersion + 1}` : 'التصميم النهائي — الإصدار 1'}{role === 'designer' ? ' (نيابة عن المشرف)' : ''}</h3>
           {toDesigner && (
             <div className="tk-note red" style={{ margin: 0 }}>
               <span className="tk-note-ico">↩</span>
               <div><b>ملاحظات {toDesigner.actorName} · {fmtDay(toDesigner.createdAt)}</b><div className="tk-quote">{toDesigner.note}</div></div>
             </div>
           )}
-          <p className="tk-muted-s" style={{ margin: 0 }}>راجع بيانات الطلب وصوره في تبويب «الطلب»، ثم ارفع ملفات التصميم (صور أو PDF أو ملفات المصدر) واختر ما يُسلَّم في هذا الإصدار.</p>
+          <p className="tk-muted-s" style={{ margin: 0 }}>راجع بيانات الطلب وصوره في تبويب «الطلب» (تنزيل الصور من هناك)، ثم ارفع ملفات التصميم النهائي (صور أو PDF أو ملفات المصدر) واختر ما يُسلَّم في هذا الإصدار. يعود التصميم إلى صفحة الإدارة للمراجعة والاعتماد.</p>
           <div className="mr-up-list">
             {pending.map(f => (
               <div className="tk-file" key={f.fileId}>
@@ -182,9 +272,10 @@ const MediaReview = ({ api, role, requestId, portalTarget, theme = 'dark', onClo
               <input type="file" multiple hidden onChange={(e) => { addDesign(e.target.files); e.target.value = ''; }} />
             </label>
           </div>
-          <AutoArea rows={2} value={comment} onChange={setComment} placeholder="ملاحظة لمنفذ الطلب (اختياري) — مثال: عدّلت الألوان والتاريخ حسب الملاحظات" aria-label="ملاحظة المصمم" />
+          <AutoArea rows={2} value={comment} onChange={setComment} placeholder="ملاحظة لصفحة الإدارة (اختياري) — مثال: عدّلت الألوان والتاريخ حسب الملاحظات" aria-label="ملاحظة المصمم" />
           <div className="row">
-            <button type="button" className="tk-btn primary" disabled={busy || !picked.size || uploading.length > 0} onClick={deliver}>🎨 إرسال التصميم لمنفذ الطلب</button>
+            <button type="button" className="tk-btn primary" disabled={busy || !picked.size || uploading.length > 0} onClick={deliver}>🎨 إرسال التصميم النهائي لصفحة الإدارة</button>
+            {role === 'designer' && <button type="button" className="tk-btn ghost" disabled={busy} onClick={() => setOnBehalf(false)}>إلغاء</button>}
             <span className="tk-muted-s">{picked.size ? `${picked.size} ملف سيُسلَّم` : 'لم يُختر ملف بعد'}</span>
           </div>
         </section>
@@ -195,13 +286,13 @@ const MediaReview = ({ api, role, requestId, portalTarget, theme = 'dark', onClo
         <section className="mr-act" aria-labelledby="mr-act-t">
           <h3 id="mr-act-t">قرارك على الطلب — التصميم الإصدار {doc.designVersion}</h3>
           <p className="tk-muted-s" style={{ margin: 0 }}>
-            {role === 'pm' ? 'اعتمادك يرسل الطلب إلى المدير للاعتماد النهائي.' : 'اعتمادك نهائي ويُحفظ التصميم المعتمد مع الطلب.'}
-            {' '}عند الإعادة اختر: للمصمم (تعديل التصميم، ثم يراجعه منفذ الطلب) أو لمنفذ الطلب (تعديل بيانات الطلب، ثم يعود للتصميم).
+            {role === 'pm' ? 'اعتمادك يرسل الطلب إلى المدير للاعتماد النهائي.' : 'اعتمادك نهائي ويُحفظ التصميم المعتمد مع الطلب لتنزيله.'}
+            {' '}عند الإعادة اختر: للمشرف العام على الإعلام (تعديل التصميم، ثم تراجعه صفحة الإدارة) أو لمنفذ الطلب (تعديل بيانات الطلب).
           </p>
           <AutoArea rows={3} value={comment} onChange={setComment} placeholder="الملاحظات — مطلوبة عند الإعادة، واختيارية عند الاعتماد" aria-label="ملاحظات القرار" />
           <div className="row">
             <button type="button" className="tk-btn ok" disabled={busy} onClick={() => decide('approve')}>✓ {role === 'pm' ? 'اعتماد وإرسال للمدير' : 'اعتماد نهائي'}</button>
-            <button type="button" className="tk-btn warn" disabled={busy} onClick={() => decide('return', 'designer')}>↩ إعادة للمصمم</button>
+            <button type="button" className="tk-btn warn" disabled={busy} onClick={() => decide('return', 'designer')}>↩ إعادة للمشرف (تعديل التصميم)</button>
             <button type="button" className="tk-btn warn" disabled={busy} onClick={() => decide('return', 'employee')}>↩ إعادة لمنفذ الطلب</button>
           </div>
         </section>
@@ -220,7 +311,15 @@ const MediaReview = ({ api, role, requestId, portalTarget, theme = 'dark', onClo
       );
     }
     if (doc.status === 'approved') {
-      return <div className="tk-note mint"><span className="tk-note-ico">✓</span><div><b>طلب معتمد — التصميم الإصدار {doc.designVersion}</b>اعتُمد بتاريخ {fmtDay(doc.approvedAt)}. التصميم المعتمد في تبويب «التصميم» ويمكن طباعة الطلب كاملًا.</div></div>;
+      return (
+        <div className="tk-note mint">
+          <span className="tk-note-ico">✓</span>
+          <div>
+            <b>طلب معتمد — التصميم الإصدار {doc.designVersion}</b>اعتُمد بتاريخ {fmtDay(doc.approvedAt)}. التصميم المعتمد في تبويب «التصميم» ويمكن طباعة الطلب كاملًا.
+            {cur && (cur.files || []).length > 0 && <div style={{ marginTop: 8 }}><button type="button" className="tk-btn primary sm" onClick={downloadAll}>⬇ تنزيل التصميم النهائي ({cur.files.length} {cur.files.length === 1 ? 'ملف' : 'ملفات'})</button></div>}
+          </div>
+        </div>
+      );
     }
     return <div className="tk-note cyan"><span className="tk-note-ico">⏳</span><div><b>الطلب الآن لدى {st.holder}</b>{st.label}.</div></div>;
   };
@@ -309,7 +408,11 @@ const MediaReview = ({ api, role, requestId, portalTarget, theme = 'dark', onClo
                     {form.images.map(im => (
                       <figure className="tk-itile" key={im.fileId}>
                         <div className="ph"><AuthedImage api={api} url={fileUrl(im.fileId)} alt={im.caption || im.name} /></div>
-                        <figcaption className="meta"><span>{im.caption || im.name}</span></figcaption>
+                        <figcaption className="meta" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{ flex: 1, minWidth: 0 }}>{im.caption || im.name}</span>
+                          <button type="button" className="tk-ibtn" title="تنزيل الصورة" aria-label={`تنزيل ${im.name || 'الصورة'}`}
+                            onClick={() => downloadFile(api, fileUrl(im.fileId), im.name || 'image').catch(err => toast.error(errorText(err, 'تعذّر التنزيل')))}>⬇</button>
+                        </figcaption>
                       </figure>
                     ))}
                   </div>

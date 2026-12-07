@@ -26,7 +26,11 @@ export const fmtMediaNo = (n) => (n == null || n === '' ? 'MR-—' : `MR-${Strin
 // Where the request is now, as the employee reads it in the plan.
 export const MEDIA_STAGE = {
   draft: 'مسودة لم تُرسل بعد',
-  design: 'لدى فريق التصميم',
+  brief_pm: 'اعتماد مبدئي — لدى مسؤول إدارة المشاريع',
+  brief_manager: 'اعتماد مبدئي — لدى المدير',
+  intake: 'في صفحة الإدارة',
+  design: 'لدى المشرف العام على الإعلام',
+  admin_check: 'التصميم لدى صفحة الإدارة للمراجعة',
   employee_check: 'بانتظار مراجعتك للتصميم',
   pm_review: 'لدى مسؤول إدارة المشاريع',
   manager_review: 'لدى المدير للاعتماد',
@@ -34,7 +38,7 @@ export const MEDIA_STAGE = {
   approved: 'معتمد'
 };
 export const MEDIA_STAGE_TONE = {
-  draft: 'muted', design: 'cyan', employee_check: 'amber', pm_review: 'amber', manager_review: 'cyan', returned_employee: 'red', approved: 'mint'
+  draft: 'muted', brief_pm: 'amber', brief_manager: 'cyan', intake: 'violet', design: 'cyan', admin_check: 'violet', employee_check: 'amber', pm_review: 'amber', manager_review: 'cyan', returned_employee: 'red', approved: 'mint'
 };
 // The employee edits the request only in these stages.
 export const MEDIA_EDITABLE = ['draft', 'returned_employee'];

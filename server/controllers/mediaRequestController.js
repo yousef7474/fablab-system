@@ -1,20 +1,29 @@
 // Media design requests (طلب تصميم إعلان — «المتطلبات الإعلامية»): their own
 // line, separate from the kits' review flow.
 //
-//   draft ──employee sends──▶ design ──designer delivers vN──▶ employee_check
-//   employee_check ──employee approves──▶ pm_review ──PM approves──▶ manager_review ──manager approves──▶ approved
-//   employee_check ──employee rejects (notes)──▶ design            (designer adjusts, delivers vN+1)
-//   pm_review / manager_review ──return (notes) to designer──▶ design
-//   pm_review / manager_review ──return (notes) to employee──▶ returned_employee ──employee edits + re-sends──▶ design
+//   draft ──employee sends──▶ brief_pm ──PM──▶ brief_manager ──manager──▶ intake
+//     (a request approved with its training kit goes straight to intake)
+//   intake (admin page, reminder email) ──forward──▶ design (the media
+//     supervisor's link /media-desk/:token, email) ──delivers vN──▶ admin_check
+//   admin_check ──admin approves──▶ pm_review ──PM──▶ manager_review ──manager──▶ approved
+//   admin_check ──admin returns (notes)──▶ design
+//   brief_* / intake ──return (notes)──▶ returned_employee ──employee re-sends──▶ brief_pm
+//     (or intake once the manager approved the brief)
+//   pm_review / manager_review ──return to the designer──▶ design, or to the
+//     employee ──▶ returned_employee
+//   employee_check — the old line (designer → employee check), kept for
+//     requests sent before it changed.
 //
 // Every step is a MediaRequestEvent (who, when, note, design version,
-// files) — the whole line, visible to the employee, the design team (admin
-// dashboard), the project manager and the manager.
+// files) — the whole line, visible to the employee, the admin page, the
+// media supervisor, the project manager and the manager.
 const path = require('path');
+const crypto = require('crypto');
 const sgMail = require('@sendgrid/mail');
 const { Op } = require('sequelize');
 const { sequelize } = require('../config/database');
-const { MediaRequest, MediaRequestEvent, MediaRequestFile, Employee, Settings, ExecutionPlan, ExecutionPlanFile } = require('../models');
+const models = require('../models');
+const { MediaRequest, MediaRequestEvent, MediaRequestFile, Employee, Settings, ExecutionPlan, ExecutionPlanFile } = models;
 const { pmStatus, requirePM } = require('./reviewFlow');
 const { renderMediaRequestDocument, fmtMediaNo } = require('../utils/mediaRequestDoc');
 const { mediaMissing, normalizeMediaForm } = require('../utils/mediaFormDoc');
@@ -72,6 +81,67 @@ const commentBox = (label, text) => (text
   ? `<div style="background:#fff7ed;border-right:4px solid #f59e0b;border-radius:8px;padding:10px 14px;margin:12px 0"><b>${esc(label)}</b><div style="white-space:pre-wrap">${esc(text)}</div></div>`
   : '');
 const OPEN_EMP = '<p>افتح «الطلبات» ← «طلبات التصميم» في لوحة الموظف.</p>';
+const OPEN_ADMIN = '<p>افتح لوحة الإدارة ← «طلبات التصميم».</p>';
+const button = (url, label) => (url ? `<p style="margin:18px 0"><a href="${esc(url)}" style="display:inline-block;background:#EE2329;color:#fff;text-decoration:none;font-weight:700;padding:10px 20px;border-radius:8px">${esc(label)}</a></p>` : '');
+
+// ─────────────── The admin page & media supervisor (settings) ───────────────
+//
+// media_flow: { adminEmail, supervisorEmail, supervisorName, siteUrl, token }
+// — set from the admin page. adminEmail gets «a design opportunity is
+// waiting» and «the final design is ready»; the supervisor gets each
+// forwarded request with the link to his page; token is that link's key.
+const FLOW_SETTING = 'media_flow';
+const SUPERVISOR = 'المشرف العام على الإعلام';
+const newToken = () => crypto.randomBytes(24).toString('base64url');
+const flowSettings = async () => {
+  const row = await Settings.findByPk(FLOW_SETTING);
+  let v = row?.value && typeof row.value === 'object' ? row.value : {};
+  if (!v.token) {
+    v = { ...v, token: newToken() };
+    await Settings.upsert({ key: FLOW_SETTING, value: v });
+  }
+  return {
+    adminEmail: String(v.adminEmail || ''),
+    supervisorEmail: String(v.supervisorEmail || ''),
+    supervisorName: String(v.supervisorName || '').trim() || SUPERVISOR,
+    siteUrl: String(process.env.CLIENT_URL || v.siteUrl || '').replace(/\/+$/, ''),
+    token: v.token
+  };
+};
+const emails = (s) => String(s || '').split(/[,;\s]+/).map(x => x.trim()).filter(x => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+const deskLink = (S) => (S.siteUrl ? `${S.siteUrl}/media-desk/${S.token}` : '');
+const adminLink = (S) => (S.siteUrl ? `${S.siteUrl}/admin/dashboard` : '');
+
+// Notifications for the PM's and the manager's «الإشعارات».
+const notify = async (feeds, type, title, d, body, actorName, tone = 'info') => {
+  if (!models.Notification) return;
+  try {
+    await models.Notification.bulkCreate(feeds.map(audience => ({
+      audience, type, title: String(title).slice(0, 300), body: body || null, employeeId: d.employeeId, actorName: actorName || null, tone
+    })));
+  } catch (err) { console.error('media notification failed:', err.message); }
+};
+
+// «A design opportunity is waiting» → the admin page's email.
+const mailIntake = async (d, how) => {
+  const S = await flowSettings();
+  const name = d.title || 'طلب تصميم';
+  await sendMail(emails(S.adminEmail), `فرصة تصميم إعلان متاحة — ${name}`,
+    `<p>وصل طلب تصميم إعلان جديد إلى صفحة الإدارة: <b>«${esc(name)}»</b> (${fmtMediaNo(d.requestNumber)}) — ${esc(how)}.</p>
+     <p>اطّلع عليه، ثم حوّله إلى ${esc(S.supervisorName)} لتنفيذ التصميم، أو أعده لمنفذ الطلب إن كانت بياناته ناقصة.</p>${button(adminLink(S), 'فتح صفحة الإدارة')}${OPEN_ADMIN}`);
+};
+// The request (or a return note) → the media supervisor, with his link.
+const mailSupervisor = async (d, { note, again = false, returned = false, from } = {}) => {
+  const S = await flowSettings();
+  const to = emails(S.supervisorEmail);
+  const name = d.title || 'طلب تصميم';
+  await sendMail(to, `${returned ? 'مطلوب تعديل على تصميم' : again ? 'تذكير: طلب تصميم بانتظارك' : 'طلب تصميم إعلان جديد'} — ${name}`,
+    `<p>مرحباً ${esc(S.supervisorName)}،</p>
+     <p>${returned ? `أعاد <b>${esc(from || 'المراجع')}</b> تصميم` : again ? 'تذكير بطلب تصميم' : 'وصلك طلب تصميم'} <b>«${esc(name)}»</b> (${fmtMediaNo(d.requestNumber)})${returned ? ' مع ملاحظات للتعديل' : ' للاعتماد والتنفيذ'}.</p>
+     ${commentBox(returned ? 'الملاحظات:' : 'ملاحظة صفحة الإدارة:', note)}
+     <p>تجد في صفحتك بيانات الطلب وصوره، ومنها ترفع التصميم النهائي ليعود إلى صفحة الإدارة للمراجعة والاعتماد.</p>${button(deskLink(S), 'فتح صفحة طلبات التصميم')}`);
+  return to.length > 0;
+};
 
 // ─────────────── Helpers ───────────────
 
@@ -92,6 +162,7 @@ const summary = (d) => ({
   designVersion: d.designVersion,
   submittedAt: d.submittedAt,
   approvedAt: d.approvedAt,
+  forwardedAt: d.forwardedAt,
   createdAt: d.createdAt,
   updatedAt: d.updatedAt,
   lastNote: d.lastNote,
@@ -299,25 +370,42 @@ exports.myFile = async (req, res) => {
   } catch (err) { fail(res, 'myFile')(err); }
 };
 
-// Send (or re-send after a return to the employee) to the design team.
+// Send (or re-send after a return to the employee): to the project
+// manager for the brief's approval, or — approved with its training kit,
+// or the manager already approved the brief — straight to the admin page.
 exports.mySubmit = async (req, res) => {
   try {
     const d = await mine(req);
     if (!d) return notFound(res);
-    if (!EDITABLE.includes(d.status)) return wrongState(res, 'الطلب مُرسل بالفعل لفريق التصميم');
+    if (!EDITABLE.includes(d.status)) return wrongState(res, 'الطلب مُرسل بالفعل');
     const miss = mediaMissing(d.data?.form);
     if (miss.length) return bad(res, 400, 'Form incomplete', `أكمل النموذج قبل الإرسال: ${miss.slice(0, 4).join('، ')}${miss.length > 4 ? '…' : ''}`, { missing: miss });
     const note = String(req.body?.note || '').trim();
     const resend = d.status === 'returned_employee' || (await MediaRequestEvent.count({ where: { requestId: d.requestId } })) > 0;
     if (resend && !note) return bad(res, 400, 'Describe what you changed', 'اكتب ما الذي عدّلته في الطلب قبل إعادة إرساله');
+    const withKit = !!d.data?.source?.kitApproved;
+    const briefOk = withKit || (await MediaRequestEvent.count({ where: { requestId: d.requestId, type: 'brief_manager_approved' } })) > 0;
+    const to = briefOk ? 'intake' : 'brief_pm';
+    const pm = to === 'brief_pm' ? await pmEmployee() : null;
+    if (to === 'brief_pm' && !pm) return bad(res, 409, 'No project manager is set', 'لم يُحدَّد مسؤول إدارة المشاريع بعد — تواصل مع المدير', { code: 'NO_PM' });
+    const type = resend ? 'resubmitted' : 'submitted';
     await sequelize.transaction(async (transaction) => {
       await lockRequest(d.requestId, transaction);
       await addEvent(d, {
-        type: resend ? 'resubmitted' : 'submitted', actorRole: 'employee', actorName: req.employee.name, actorId: req.employee.employeeId,
-        note: note || null, data: d.data, statusAfter: 'design'
+        type, actorRole: 'employee', actorName: req.employee.name, actorId: req.employee.employeeId,
+        note: note || null, data: d.data, statusAfter: to
       }, transaction);
-      await d.update({ status: 'design', submittedAt: new Date(), lastNote: note || null, lastEventType: resend ? 'resubmitted' : 'submitted' }, { transaction });
+      await d.update({ status: to, submittedAt: new Date(), lastNote: note || null, lastEventType: type }, { transaction });
     });
+    const name = d.title || 'طلب تصميم';
+    if (to === 'brief_pm') {
+      sendMail(pm.email, `طلب تصميم إعلان للاعتماد — ${name}`,
+        `<p>مرحباً ${esc(pm.name)}،</p><p>أرسل <b>${esc(req.employee.name)}</b> طلب تصميم الإعلان <b>«${esc(name)}»</b> (${fmtMediaNo(d.requestNumber)}) لاعتمادك قبل تحويله لفريق الإعلام.</p>
+         ${commentBox('ملاحظة:', note)}<p>افتحي «لوحة إدارة المشاريع» ← «طلبات التصميم».</p>`);
+      notify(['pm'], 'media_submitted', `${req.employee.name} أرسل طلب تصميم إعلان للاعتماد — ${name}`, d, note, req.employee.name);
+    } else {
+      mailIntake(d, withKit ? 'معتمد مع الحقيبة التدريبية' : 'بعد اعتماد المدير وتعديل منفذ الطلب');
+    }
     res.json(await full(d));
   } catch (err) { fail(res, 'mySubmit')(err); }
 };
@@ -390,36 +478,69 @@ exports.reviewGet = async (req, res) => {
   } catch (err) { fail(res, 'reviewGet')(err); }
 };
 
+// ── Design files & delivery — shared by the media supervisor's page and
+// the admin page (uploading on the supervisor's behalf). ──
+const uploadDesign = async (req, res, d, role, by) => {
+  if (d.status !== 'design') return wrongState(res, 'الطلب ليس لدى التصميم الآن');
+  const up = readUpload(req, res);
+  if (!up) return undefined;
+  const f = await MediaRequestFile.create({
+    requestId: d.requestId, kind: 'design', name: up.name, mime: up.mime, size: up.buf.length, content: up.buf,
+    uploadedByRole: role, uploadedBy: by || null
+  });
+  return res.status(201).json({ fileId: f.fileId, name: f.name, size: f.size, mime: f.mime, kind: f.kind });
+};
+// A design file not delivered yet can be removed; delivered ones stay.
+const dropDesign = async (req, res, d) => {
+  if (d.status !== 'design') return wrongState(res, 'الطلب ليس لدى التصميم الآن');
+  const events = await eventsOf(d.requestId);
+  if (events.some(e => (e.files || []).some(f => f.fileId === req.params.fileId))) {
+    return bad(res, 409, 'Already delivered', 'هذا الملف ضمن تصميم سبق تسليمه ويبقى في السجل');
+  }
+  await MediaRequestFile.destroy({ where: { requestId: d.requestId, fileId: req.params.fileId, kind: 'design' } });
+  return res.json({ ok: true });
+};
+// Deliver design version N+1 → the admin page checks it (admin_check).
+const deliverDesign = async (req, res, d, actor) => {
+  if (d.status !== 'design') return wrongState(res, 'الطلب ليس لدى التصميم الآن');
+  const ids = Array.isArray(req.body?.fileIds) ? [...new Set(req.body.fileIds.map(String))] : [];
+  if (!ids.length) return bad(res, 400, 'Attach the design', 'أرفق ملف التصميم قبل الإرسال');
+  const rows = await MediaRequestFile.findAll({ where: { requestId: d.requestId, fileId: ids, kind: 'design' }, attributes: ['fileId', 'name', 'size', 'mime'], order: [['createdAt', 'ASC']] });
+  if (rows.length !== ids.length) return bad(res, 400, 'Unknown files', 'بعض الملفات غير موجودة في هذا الطلب');
+  const note = String(req.body?.note || '').trim().slice(0, 4000);
+  const version = d.designVersion + 1;
+  await sequelize.transaction(async (transaction) => {
+    await lockRequest(d.requestId, transaction);
+    await addEvent(d, {
+      type: 'design_delivered', ...actor, note: note || null, designVersion: version,
+      files: rows.map(f => ({ fileId: f.fileId, name: f.name, size: f.size, mime: f.mime || '' })), statusAfter: 'admin_check'
+    }, transaction);
+    await d.update({ status: 'admin_check', designVersion: version, lastNote: note || null, lastEventType: 'design_delivered' }, { transaction });
+  });
+  if (actor.actorRole === 'supervisor') {
+    const S = await flowSettings();
+    const name = d.title || 'طلب تصميم';
+    sendMail(emails(S.adminEmail), `التصميم النهائي جاهز للمراجعة — ${name}`,
+      `<p>رفع <b>${esc(actor.actorName)}</b> التصميم النهائي (الإصدار ${version}) لطلب <b>«${esc(name)}»</b> (${fmtMediaNo(d.requestNumber)}).</p>
+       ${commentBox('ملاحظة المشرف:', note)}<p>راجعه في صفحة الإدارة، ثم اعتمده ليُحوَّل إلى مسؤول إدارة المشاريع ثم المدير، أو أعده للمشرف مع الملاحظات.</p>${button(adminLink(S), 'فتح صفحة الإدارة')}`);
+  }
+  return res.json(await full(d));
+};
+
 exports.designUpload = async (req, res) => {
   try {
     const d = await sentRequest(req.params.id);
     if (!d) return notFound(res);
-    if (d.status !== 'design') return wrongState(res, 'الطلب ليس لدى فريق التصميم الآن');
-    const up = readUpload(req, res);
-    if (!up) return;
-    const f = await MediaRequestFile.create({
-      requestId: d.requestId, kind: 'design', name: up.name, mime: up.mime, size: up.buf.length, content: up.buf,
-      uploadedByRole: 'designer', uploadedBy: req.admin?.adminId || null
-    });
-    res.status(201).json({ fileId: f.fileId, name: f.name, size: f.size, mime: f.mime, kind: f.kind });
+    await uploadDesign(req, res, d, 'designer', req.admin?.adminId);
   } catch (err) { fail(res, 'designUpload')(err); }
 };
-
-// A design file not delivered yet can be removed; delivered ones stay.
 exports.designDeleteFile = async (req, res) => {
   try {
     const d = await sentRequest(req.params.id);
     if (!d) return notFound(res);
-    if (d.status !== 'design') return wrongState(res, 'الطلب ليس لدى فريق التصميم الآن');
-    const events = await eventsOf(d.requestId);
-    if (events.some(e => (e.files || []).some(f => f.fileId === req.params.fileId))) {
-      return bad(res, 409, 'Already delivered', 'هذا الملف ضمن تصميم سبق تسليمه ويبقى في السجل');
-    }
-    await MediaRequestFile.destroy({ where: { requestId: d.requestId, fileId: req.params.fileId, kind: 'design' } });
-    res.json({ ok: true });
+    await dropDesign(req, res, d);
   } catch (err) { fail(res, 'designDeleteFile')(err); }
 };
-
 exports.reviewFile = async (req, res) => {
   try {
     const f = await MediaRequestFile.findByPk(req.params.fileId);
@@ -428,33 +549,192 @@ exports.reviewFile = async (req, res) => {
     sendFile(res, f);
   } catch (err) { fail(res, 'reviewFile')(err); }
 };
-
-// Deliver design version N+1 to the employee.
+// The admin page uploads a design it received another way, on the
+// supervisor's behalf.
 exports.designDeliver = async (req, res) => {
   try {
     const d = await sentRequest(req.params.id);
     if (!d) return notFound(res);
-    if (d.status !== 'design') return wrongState(res, 'الطلب ليس لدى فريق التصميم الآن');
-    const ids = Array.isArray(req.body?.fileIds) ? [...new Set(req.body.fileIds.map(String))] : [];
-    if (!ids.length) return bad(res, 400, 'Attach the design', 'أرفق ملف التصميم قبل الإرسال');
-    const rows = await MediaRequestFile.findAll({ where: { requestId: d.requestId, fileId: ids, kind: 'design' }, attributes: ['fileId', 'name', 'size', 'mime'], order: [['createdAt', 'ASC']] });
-    if (rows.length !== ids.length) return bad(res, 400, 'Unknown files', 'بعض الملفات غير موجودة في هذا الطلب');
-    const note = String(req.body?.note || '').trim();
-    const version = d.designVersion + 1;
-    await sequelize.transaction(async (transaction) => {
-      await lockRequest(d.requestId, transaction);
-      await addEvent(d, {
-        type: 'design_delivered', actorRole: 'designer', actorName: adminName(req), actorId: req.admin?.adminId || null,
-        note: note || null, designVersion: version, files: rows.map(f => ({ fileId: f.fileId, name: f.name, size: f.size, mime: f.mime || '' })), statusAfter: 'employee_check'
-      }, transaction);
-      await d.update({ status: 'employee_check', designVersion: version, lastNote: note || null, lastEventType: 'design_delivered' }, { transaction });
-    });
-    const name = d.title || 'طلب تصميم';
-    sendMail(d.author?.email, `تصميم جاهز لمراجعتك — ${name}`,
-      `<p>مرحباً ${esc(d.author?.name)}،</p><p>سلّم فريق التصميم (${esc(adminName(req))}) <b>الإصدار ${version}</b> من تصميم طلبك <b>«${esc(name)}»</b> (${fmtMediaNo(d.requestNumber)}).</p>
-       ${commentBox('ملاحظة المصمم:', note)}<p>راجع التصميم، ثم اعتمده ليصل إلى مسؤول إدارة المشاريع، أو أعده للمصمم مع ملاحظاتك.</p>${OPEN_EMP}`);
-    res.json(await full(d));
+    await deliverDesign(req, res, d, { actorRole: 'admin', actorName: adminName(req, 'إدارة المنصة'), actorId: req.admin?.adminId || null });
   } catch (err) { fail(res, 'designDeliver')(err); }
+};
+
+// One step taken on the admin page: event + status, in one transaction.
+const step = async (d, event, to, transaction0) => {
+  const run = async (transaction) => {
+    await lockRequest(d.requestId, transaction);
+    await addEvent(d, { ...event, designVersion: d.designVersion, statusAfter: to }, transaction);
+    await d.update({ status: to, lastNote: event.note || null, lastEventType: event.type, ...(to === 'design' && !d.forwardedAt ? { forwardedAt: new Date() } : {}) }, { transaction });
+  };
+  return transaction0 ? run(transaction0) : sequelize.transaction(run);
+};
+const adminActor = (req) => ({ actorRole: 'admin', actorName: adminName(req, 'إدارة المنصة'), actorId: req.admin?.adminId || null });
+
+// intake → design: forward to the media supervisor (email with his link).
+exports.designForward = async (req, res) => {
+  try {
+    const d = await sentRequest(req.params.id);
+    if (!d) return notFound(res);
+    // (also a request the old line left with the design team)
+    if (!(d.status === 'intake' || (d.status === 'design' && !d.forwardedAt))) return wrongState(res, 'الطلب ليس في صفحة الإدارة بانتظار التحويل');
+    const note = String(req.body?.note || '').trim().slice(0, 4000);
+    await step(d, { type: 'forwarded', ...adminActor(req), note: note || null }, 'design');
+    const mailed = await mailSupervisor(d, { note });
+    res.json({ ...(await full(d)), mailed });
+  } catch (err) { fail(res, 'designForward')(err); }
+};
+// intake → returned_employee: the data is incomplete.
+exports.designReturn = async (req, res) => {
+  try {
+    const d = await sentRequest(req.params.id);
+    if (!d) return notFound(res);
+    if (d.status !== 'intake') return wrongState(res, 'الطلب ليس في صفحة الإدارة بانتظار التحويل');
+    const note = String(req.body?.note || '').trim().slice(0, 4000);
+    if (!note) return bad(res, 400, 'Write what needs fixing', 'اكتب ما المطلوب تعديله في الطلب');
+    await step(d, { type: 'admin_returned', ...adminActor(req), note, returnTo: 'employee' }, 'returned_employee');
+    sendMail(d.author?.email, `مطلوب تعديل على طلب التصميم — ${d.title || 'طلب تصميم'}`,
+      `<p>مرحباً ${esc(d.author?.name)}،</p><p>أعادت صفحة الإدارة طلبك <b>«${esc(d.title || '')}»</b> (${fmtMediaNo(d.requestNumber)}) لاستكمال بياناته قبل تحويله لفريق الإعلام.</p>${commentBox('الملاحظات:', note)}${OPEN_EMP}`);
+    res.json(await full(d));
+  } catch (err) { fail(res, 'designReturn')(err); }
+};
+// design: send the supervisor a reminder.
+exports.designRemind = async (req, res) => {
+  try {
+    const d = await sentRequest(req.params.id);
+    if (!d) return notFound(res);
+    if (d.status !== 'design') return wrongState(res, 'الطلب ليس لدى المشرف العام على الإعلام');
+    const mailed = await mailSupervisor(d, { again: true, note: String(req.body?.note || '').trim().slice(0, 4000) });
+    res.json({ ok: true, mailed, mailEnabled: !!process.env.SENDGRID_API_KEY });
+  } catch (err) { fail(res, 'designRemind')(err); }
+};
+// admin_check: approve the final design → PM, or return it to the supervisor.
+exports.designCheck = async (req, res) => {
+  try {
+    const d = await sentRequest(req.params.id);
+    if (!d) return notFound(res);
+    if (d.status !== 'admin_check') return wrongState(res, 'لا يوجد تصميم بانتظار مراجعة صفحة الإدارة');
+    const approve = req.body?.decision === 'approve';
+    if (!approve && req.body?.decision !== 'return') return bad(res, 400, 'Choose approve or return', 'اختر الاعتماد أو الإعادة');
+    const note = String(req.body?.comment || '').trim().slice(0, 4000);
+    if (!approve && !note) return bad(res, 400, 'Write what needs changing', 'اكتب الملاحظات المطلوب تعديلها في التصميم');
+    const pm = approve ? await pmEmployee() : null;
+    if (approve && !pm) return bad(res, 409, 'No project manager is set', 'لم يُحدَّد مسؤول إدارة المشاريع بعد', { code: 'NO_PM' });
+    const actor = adminActor(req);
+    await step(d, { type: approve ? 'design_approved' : 'design_rejected', ...actor, note: note || null, returnTo: approve ? null : 'designer' }, approve ? 'pm_review' : 'design');
+    const name = d.title || 'طلب تصميم';
+    if (approve) {
+      sendMail(pm.email, `تصميم إعلان للمراجعة — ${name}`,
+        `<p>مرحباً ${esc(pm.name)}،</p><p>اعتمدت صفحة الإدارة التصميم النهائي (الإصدار ${d.designVersion}) لطلب <b>«${esc(name)}»</b> (${fmtMediaNo(d.requestNumber)}) وأرسلته لمراجعتك.</p>
+         ${commentBox('ملاحظة:', note)}<p>افتحي «لوحة إدارة المشاريع» ← «طلبات التصميم».</p>`);
+      notify(['pm'], 'media_design_ready', `تصميم إعلان بانتظار مراجعتك — ${name}`, d, note, actor.actorName);
+    } else {
+      mailSupervisor(d, { note, returned: true, from: actor.actorName });
+    }
+    res.json(await full(d));
+  } catch (err) { fail(res, 'designCheck')(err); }
+};
+
+// The admin page's settings: emails, the supervisor's name and link.
+const settingsOut = (S) => ({
+  adminEmail: S.adminEmail, supervisorEmail: S.supervisorEmail, supervisorName: S.supervisorName, siteUrl: S.siteUrl,
+  token: S.token, mailEnabled: !!process.env.SENDGRID_API_KEY
+});
+exports.designSettings = async (req, res) => {
+  try { res.json(settingsOut(await flowSettings())); } catch (err) { fail(res, 'designSettings')(err); }
+};
+exports.designSaveSettings = async (req, res) => {
+  try {
+    const S = await flowSettings();
+    const b = req.body || {};
+    const clean = (v, max = 300) => String(v == null ? '' : v).trim().slice(0, max);
+    const adminEmail = clean(b.adminEmail); const supervisorEmail = clean(b.supervisorEmail);
+    for (const [k, v] of [['adminEmail', adminEmail], ['supervisorEmail', supervisorEmail]]) {
+      if (v && emails(v).length !== v.split(/[,;\s]+/).filter(Boolean).length) return bad(res, 400, `Invalid ${k}`, 'تحقق من صحة البريد الإلكتروني');
+    }
+    const origin = clean(b.siteUrl, 200);
+    const value = {
+      adminEmail, supervisorEmail, supervisorName: clean(b.supervisorName, 120) || SUPERVISOR,
+      siteUrl: /^https?:\/\/[^\s/]+$/i.test(origin) ? origin : S.siteUrl,
+      token: b.rotate ? newToken() : S.token
+    };
+    await Settings.upsert({ key: FLOW_SETTING, value });
+    console.log(`media flow settings updated by admin ${req.admin?.adminId}${b.rotate ? ' (new supervisor link)' : ''}`);
+    res.json(settingsOut(await flowSettings()));
+  } catch (err) { fail(res, 'designSaveSettings')(err); }
+};
+
+// ═════════════════════ Media supervisor (link with a key) ═════════════════════
+//
+// No login: /media-desk/:token. He sees every request forwarded to him,
+// reads it, downloads its images, uploads the final design and delivers it
+// back to the admin page.
+
+const deskAuth = async (req, res, next) => {
+  try {
+    const S = await flowSettings();
+    const a = Buffer.from(String(req.params.token || '')); const b = Buffer.from(S.token);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return bad(res, 404, 'Not found', 'الرابط غير صحيح أو تغيّر — اطلب الرابط الجديد من إدارة المنصة');
+    req.desk = S;
+    next();
+  } catch (err) { fail(res, 'deskAuth')(err); }
+};
+const deskRequest = (id) => MediaRequest.findOne({ where: { requestId: id, forwardedAt: { [Op.ne]: null }, ...sentWhere }, include: [withAuthor] });
+// The supervisor sees the request, its files and the line — not the
+// employee's email.
+const deskFull = async (d) => {
+  const x = await full(d);
+  if (x.author) delete x.author.email;
+  return x;
+};
+exports.deskAuth = deskAuth;
+exports.deskList = async (req, res) => {
+  try {
+    const list = await MediaRequest.findAll({ where: { forwardedAt: { [Op.ne]: null }, ...sentWhere }, attributes: { exclude: ['data'] }, include: [withAuthor], order: [['updatedAt', 'DESC']] });
+    res.json({ supervisorName: req.desk.supervisorName, requests: list.map(summary) });
+  } catch (err) { fail(res, 'deskList')(err); }
+};
+exports.deskGet = async (req, res) => {
+  try {
+    const d = await deskRequest(req.params.id);
+    if (!d) return notFound(res);
+    res.json(await deskFull(d));
+  } catch (err) { fail(res, 'deskGet')(err); }
+};
+exports.deskFile = async (req, res) => {
+  try {
+    const f = await MediaRequestFile.findByPk(req.params.fileId);
+    const d = f && await MediaRequest.findOne({ where: { requestId: f.requestId, forwardedAt: { [Op.ne]: null } }, attributes: ['requestId'] });
+    if (!f || !d) return bad(res, 404, 'File not found', 'الملف غير موجود');
+    sendFile(res, f);
+  } catch (err) { fail(res, 'deskFile')(err); }
+};
+exports.deskDocument = async (req, res) => {
+  try {
+    const d = await deskRequest(req.params.id);
+    if (!d) return notFound(res);
+    await sendDocument(res, d);
+  } catch (err) { fail(res, 'deskDocument')(err); }
+};
+exports.deskUpload = async (req, res) => {
+  try {
+    const d = await deskRequest(req.params.id);
+    if (!d) return notFound(res);
+    await uploadDesign(req, res, d, 'supervisor', null);
+  } catch (err) { fail(res, 'deskUpload')(err); }
+};
+exports.deskDeleteFile = async (req, res) => {
+  try {
+    const d = await deskRequest(req.params.id);
+    if (!d) return notFound(res);
+    await dropDesign(req, res, d);
+  } catch (err) { fail(res, 'deskDeleteFile')(err); }
+};
+exports.deskDeliver = async (req, res) => {
+  try {
+    const d = await deskRequest(req.params.id);
+    if (!d) return notFound(res);
+    await deliverDesign(req, res, d, { actorRole: 'supervisor', actorName: req.desk.supervisorName, actorId: null });
+  } catch (err) { fail(res, 'deskDeliver')(err); }
 };
 
 exports.reviewDocument = async (req, res) => {
@@ -467,10 +747,11 @@ exports.reviewDocument = async (req, res) => {
 
 // ═════════════════════ Project manager & manager ═════════════════════
 
-const readDecision = (req, res) => {
+// At the brief stage a return always goes to the employee.
+const readDecision = (req, res, brief = false) => {
   const decision = req.body?.decision === 'approve' ? 'approved' : req.body?.decision === 'return' ? 'returned' : null;
   const comment = String(req.body?.comment || '').trim();
-  const returnTo = req.body?.returnTo === 'employee' ? 'employee' : req.body?.returnTo === 'designer' ? 'designer' : null;
+  const returnTo = brief ? 'employee' : req.body?.returnTo === 'employee' ? 'employee' : req.body?.returnTo === 'designer' ? 'designer' : null;
   if (!decision) { bad(res, 400, 'Choose approve or return', 'اختر الاعتماد أو الإعادة'); return null; }
   if (decision === 'returned' && !comment) { bad(res, 400, 'Write what needs fixing', 'اكتب الملاحظات المطلوب تعديلها قبل إعادة الطلب'); return null; }
   if (decision === 'returned' && !returnTo) { bad(res, 400, 'Choose who fixes it', 'اختر إعادة الطلب للمصمم أو للموظف'); return null; }
@@ -478,16 +759,49 @@ const readDecision = (req, res) => {
 };
 
 const RETURN_LINE = {
-  designer: 'إلى فريق التصميم لتعديل التصميم، ثم يراجعه منفذ الطلب من جديد',
-  employee: 'إليك لتعديل بيانات الطلب، ثم يُعاد إلى فريق التصميم'
+  designer: 'إلى المشرف العام على الإعلام لتعديل التصميم، ثم تراجعه صفحة الإدارة من جديد',
+  employee: 'إليك لتعديل بيانات الطلب، ثم تعيد إرساله'
+};
+
+// The brief (before design): PM → manager → the admin page.
+const decideBrief = async (req, res, stage, d) => {
+  const dec = readDecision(req, res, true);
+  if (!dec) return;
+  const approved = dec.decision === 'approved';
+  const to = approved ? (stage === 'pm' ? 'brief_manager' : 'intake') : 'returned_employee';
+  const actor = stage === 'pm'
+    ? { actorRole: 'pm', actorName: req.employee.name, actorId: req.employee.employeeId }
+    : { actorRole: 'manager', actorName: adminName(req, 'المدير'), actorId: req.admin?.adminId || null };
+  const type = `brief_${stage}_${approved ? 'approved' : 'returned'}`;
+  await sequelize.transaction(async (transaction) => {
+    await lockRequest(d.requestId, transaction);
+    await addEvent(d, { type, ...actor, note: dec.comment || null, designVersion: d.designVersion, returnTo: approved ? null : 'employee', statusAfter: to }, transaction);
+    await d.update({ status: to, lastNote: dec.comment || null, lastEventType: type }, { transaction });
+  });
+  const name = d.title || 'طلب تصميم';
+  const no = fmtMediaNo(d.requestNumber);
+  if (!approved) {
+    sendMail(d.author?.email, `مطلوب تعديل على طلب التصميم — ${name}`,
+      `<p>مرحباً ${esc(d.author?.name)}،</p><p>أعاد <b>${esc(actor.actorName)}</b> طلبك <b>«${esc(name)}»</b> (${no}) قبل تحويله لفريق الإعلام، لتعديل بياناته.</p>${commentBox('الملاحظات:', dec.comment)}${OPEN_EMP}`);
+    if (stage === 'manager') notify(['pm'], 'media_returned', `أعاد المدير طلب التصميم للتعديل — ${name}`, d, dec.comment, actor.actorName, 'warn');
+  } else if (stage === 'pm') {
+    notify(['manager'], 'media_pm_approved', `طلب تصميم إعلان بانتظار اعتمادك المبدئي — ${name}`, d, dec.comment, actor.actorName);
+  } else {
+    sendMail(d.author?.email, `اعتُمد طلب التصميم وحُوّل لفريق الإعلام — ${name}`,
+      `<p>مرحباً ${esc(d.author?.name)}،</p><p>اعتمد المدير طلبك <b>«${esc(name)}»</b> (${no})، وحُوّل إلى صفحة الإدارة لتسليمه للمشرف العام على الإعلام.</p>${commentBox('ملاحظة:', dec.comment)}`);
+    mailIntake(d, `اعتمده ${actor.actorName}`);
+  }
+  res.json(await full(await sentRequest(d.requestId)));
 };
 
 const decide = (stage) => async (req, res) => {
   try {
+    const d0 = await sentRequest(req.params.id);
+    if (!d0) return notFound(res);
+    if (d0.status === (stage === 'pm' ? 'brief_pm' : 'brief_manager')) return decideBrief(req, res, stage, d0);
     const dec = readDecision(req, res);
     if (!dec) return;
-    const d = await sentRequest(req.params.id);
-    if (!d) return notFound(res);
+    const d = d0;
     const want = stage === 'pm' ? 'pm_review' : 'manager_review';
     if (d.status !== want) return wrongState(res, stage === 'pm' ? 'الطلب ليس بانتظار مراجعتك' : 'الطلب ليس بانتظار اعتماد المدير');
     const approved = dec.decision === 'approved';
@@ -501,10 +815,13 @@ const decide = (stage) => async (req, res) => {
       await addEvent(d, {
         type, ...actor, note: dec.comment || null, designVersion: d.designVersion, returnTo: approved ? null : dec.returnTo, statusAfter: to
       }, transaction);
-      await d.update({ status: to, lastNote: dec.comment || null, lastEventType: type, ...(to === 'approved' ? { approvedAt: new Date() } : {}) }, { transaction });
+      await d.update({ status: to, lastNote: dec.comment || null, lastEventType: type, ...(to === 'approved' ? { approvedAt: new Date() } : {}), ...(to === 'design' && !d.forwardedAt ? { forwardedAt: new Date() } : {}) }, { transaction });
     });
     const name = d.title || 'طلب تصميم';
     const no = fmtMediaNo(d.requestNumber);
+    if (!approved && dec.returnTo === 'designer') mailSupervisor(d, { note: dec.comment, returned: true, from: actor.actorName });
+    if (stage === 'pm' && approved) notify(['manager'], 'media_pm_approved', `تصميم إعلان بانتظار اعتمادك النهائي — ${name}`, d, dec.comment, actor.actorName);
+    if (stage === 'manager') notify(['pm'], approved ? 'media_approved' : 'media_returned', `${approved ? 'اعتمد المدير تصميم' : 'أعاد المدير تصميم'} — ${name}`, d, dec.comment, actor.actorName, approved ? 'good' : 'warn');
     if (stage === 'pm') {
       if (approved) {
         sendMail(d.author?.email, `اعتُمدت مراجعة طلب التصميم — ${name}`,
@@ -518,20 +835,21 @@ const decide = (stage) => async (req, res) => {
       const pm = firstPm?.actorId ? await Employee.findByPk(firstPm.actorId) : null;
       const to2 = [d.author?.email, pm?.email].filter(Boolean);
       if (approved) {
-        sendMail(to2, `اعتُمد طلب التصميم — ${name}`,
-          `<p>اعتمد <b>${esc(actor.actorName)}</b> طلب التصميم <b>«${esc(name)}»</b> (${no} — التصميم الإصدار ${d.designVersion}) اعتمادًا نهائيًا.</p>${commentBox('ملاحظة:', dec.comment)}<p>التصميم المعتمد محفوظ مع الطلب ويمكن طباعته من «طلبات التصميم».</p>`);
+        const S = await flowSettings();
+        sendMail([...to2, ...emails(S.adminEmail), ...emails(S.supervisorEmail)], `اعتُمد تصميم الإعلان — ${name}`,
+          `<p>اعتمد <b>${esc(actor.actorName)}</b> تصميم <b>«${esc(name)}»</b> (${no} — التصميم الإصدار ${d.designVersion}) اعتمادًا نهائيًا.</p>${commentBox('ملاحظة:', dec.comment)}<p>التصميم النهائي محفوظ مع الطلب ويمكن تنزيله وطباعته من «طلبات التصميم».</p>`);
       } else {
         sendMail(to2, `مطلوب تعديل على طلب التصميم — ${name}`,
-          `<p>أعاد <b>${esc(actor.actorName)}</b> طلب التصميم <b>«${esc(name)}»</b> (${no}) ${dec.returnTo === 'designer' ? 'إلى فريق التصميم لتعديل التصميم' : 'إلى منفذ الطلب لتعديل بياناته'}.</p>${commentBox('الملاحظات:', dec.comment)}<p>بعد التعديل يمر الطلب على منفذ الطلب ثم مسؤول إدارة المشاريع ثم المدير.</p>`);
+          `<p>أعاد <b>${esc(actor.actorName)}</b> طلب التصميم <b>«${esc(name)}»</b> (${no}) ${dec.returnTo === 'designer' ? 'إلى المشرف العام على الإعلام لتعديل التصميم' : 'إلى منفذ الطلب لتعديل بياناته'}.</p>${commentBox('الملاحظات:', dec.comment)}<p>بعد التعديل يمر التصميم على صفحة الإدارة ثم مسؤول إدارة المشاريع ثم المدير.</p>`);
       }
     }
     res.json(await full(await sentRequest(d.requestId)));
   } catch (err) { fail(res, `${stage}Decide`)(err); }
 };
 
-exports.pmList = listFor((req) => (req.query.scope === 'queue' ? { status: 'pm_review' } : {}));
+exports.pmList = listFor((req) => (req.query.scope === 'queue' ? { status: { [Op.in]: ['pm_review', 'brief_pm'] } } : {}));
 exports.pmDecide = decide('pm');
-exports.adminList = listFor((req) => (req.query.scope === 'pending' ? { status: 'manager_review' } : req.query.scope === 'approved' ? { status: 'approved' } : {}));
+exports.adminList = listFor((req) => (req.query.scope === 'pending' ? { status: { [Op.in]: ['manager_review', 'brief_manager'] } } : req.query.scope === 'approved' ? { status: 'approved' } : {}));
 exports.adminDecide = decide('manager');
 
 // Manager only. A soft delete (deletedAt): gone from every screen, the
