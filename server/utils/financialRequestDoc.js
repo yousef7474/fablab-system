@@ -131,7 +131,7 @@ const STATUS_AR = {
  *   author   — { name, section }
  *   files    — { [fileId]: { name, size } }
  */
-const renderFinanceDocument = ({ req, version, data, author, files = {} }) => {
+const renderFinanceDocument = ({ req, version, data, author, files = {}, asKit = null }) => {
   const d = data || {};
   const h = d.header || {};
   const f = d.funding || {};
@@ -238,7 +238,7 @@ const renderFinanceDocument = ({ req, version, data, author, files = {} }) => {
 
   return `<!DOCTYPE html>
 <html dir="rtl" lang="ar"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>طلب صرف مالي${has(h.title) ? ` — ${esc(h.title)}` : ''} — ${fmtReqNo(req?.requestNumber)}</title>
+<title>${asKit ? esc(asKit.label) : 'طلب صرف مالي'}${has(h.title) ? ` — ${esc(h.title)}` : ''} — ${asKit ? asKit.no : fmtReqNo(req?.requestNumber)}</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
 <style>
   *{box-sizing:border-box}
@@ -305,9 +305,9 @@ const renderFinanceDocument = ({ req, version, data, author, files = {} }) => {
   <header class="band">
     <div class="top">
       <div class="logos">${fablab ? `<img src="${fablab}" alt="FabLab">` : ''}${found ? `<img src="${found}" alt="">` : ''}</div>
-      <div class="meta">${fmtReqNo(req?.requestNumber)}<br>${version ? `الإصدار ${version.versionNumber}` : 'مسودة'}${version?.submittedAt ? ` · ${esc(fmtDate(version.submittedAt))}` : ''}</div>
+      <div class="meta">${asKit ? asKit.no : fmtReqNo(req?.requestNumber)}<br>${version ? `الإصدار ${version.versionNumber}` : 'مسودة'}${version?.submittedAt ? ` · ${esc(fmtDate(version.submittedAt))}` : ''}</div>
     </div>
-    <p class="kicker">طلب صرف مالي — الملف المالي التفصيلي</p>
+    <p class="kicker">${asKit ? `${esc(asKit.label)} — يُعتمد مع الحقيبة التدريبية` : 'طلب صرف مالي — الملف المالي التفصيلي'}</p>
     <h1>${esc(h.title || 'برنامج بلا اسم')}</h1>
     ${chips.length ? `<ul>${chips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
     <span class="stamp">${esc(statusText)}${author?.name ? ` · مقدم الطلب: ${esc(author.name)}` : ''}</span>
@@ -336,7 +336,7 @@ const renderFinanceDocument = ({ req, version, data, author, files = {} }) => {
         </div>
       </div>
     </section>
-    <div class="foot"><span>فاب لاب الأحساء — مؤسسة عبدالمنعم الراشد الإنسانية</span><span>${fmtReqNo(req?.requestNumber)} · طلب صرف مالي</span></div>
+    <div class="foot"><span>فاب لاب الأحساء — مؤسسة عبدالمنعم الراشد الإنسانية</span><span>${asKit ? `${asKit.no} · ${esc(asKit.label)}` : `${fmtReqNo(req?.requestNumber)} · طلب صرف مالي`}</span></div>
   </div>
 </div></body></html>`;
 };

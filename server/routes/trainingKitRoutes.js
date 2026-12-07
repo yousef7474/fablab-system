@@ -21,6 +21,12 @@ router.post('/mine/:id/submit',            employeeAuth, ctrl.mySubmit);
 router.get('/mine/:id/document',           employeeAuth, ctrl.myDocument);
 router.get('/mine/:id/zip',                employeeAuth, ctrl.myZip);
 
+// ── AI help in the kit editor (Gemini) — see kitAiController.js ──
+const ai = require('../controllers/kitAiController');
+router.get('/ai/status',                   employeeAuth, ai.status);
+router.get('/ai/jobs/:jobId',              employeeAuth, ai.job);
+router.post('/mine/:id/ai',                employeeAuth, ai.start);
+
 // ── Project manager (مسؤول إدارة المشاريع) — an employee login ──
 router.get('/pm/status',                   employeeAuth, ctrl.pmStatus);
 router.get('/pm/kits',                     employeeAuth, ctrl.requirePM, ctrl.pmList);

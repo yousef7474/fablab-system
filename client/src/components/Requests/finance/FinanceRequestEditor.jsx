@@ -7,7 +7,7 @@ import {
 import { FR_KIND } from './frKind';
 import { normalize as normalizeKit, derive as deriveKit, fmtKitNo, fmtDay, humanSize, statusOf, ar, NOTES } from '../../TrainingKits/kitModel';
 import { AutoArea, Seg, Portal, useBodyLock, Modal, KitHistory } from '../../TrainingKits/KitParts';
-import { uploadFile, downloadFile, printDocument, errorText } from '../../TrainingKits/kitApi';
+import { uploadFile, downloadFile, printDocument, errorText, KIT_ROUTES } from '../../TrainingKits/kitApi';
 import '../../TrainingKits/TrainingKits.css';
 import './Finance.css';
 
@@ -28,9 +28,20 @@ const planNo = (p) => `EP-${String(p.number != null ? p.number : p.planNumber).p
  * type; «إرسال للمراجعة» freezes a version and sends it to the project
  * manager, then the manager, who prints and signs it.
  */
-const FinanceRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose, onSubmitted }) => {
+/*
+ * `embed` — the same form inside a training kit («نموذج المالية للحقيبة»):
+ * { data, update(fn), kit, kitData, locked, save: { state, text }, focus,
+ *   onClose, onPrint }. The data lives in kit.data.forms.finance, so it
+ * saves, versions and is approved with the kit; files are the kit's files.
+ */
+const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', onClose, onSubmitted, embed = null }) => {
   useBodyLock();
-  const [data, setData] = useState(() => normalize(doc.data));
+  const embedded = !!embed;
+  const embedRef = useRef(embed);
+  embedRef.current = embed;
+  const doc = docIn || {};
+  const [ownData, setData] = useState(() => normalize(embedded ? embed.data : doc.data));
+  const data = embedded ? embed.data : ownData;
   const [save, setSave] = useState({ state: 'idle', at: null });
   const [hints, setHints] = useState(() => { try { return localStorage.getItem(HINTS_KEY) !== '0'; } catch { return true; } });
   const [active, setActive] = useState('fr-s-header');
@@ -48,22 +59,25 @@ const FinanceRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose,
   const dirty = useRef(false);
   const latest = useRef(data);
   const quoteInput = useRef(null);
-  const id = doc.id || doc.requestId;
+  const id = embedded ? embed.kit.kitId : (doc.id || doc.requestId);
+  const kitId = embedded ? embed.kit.kitId : null;
 
   const A = useMemo(() => analyze(data), [data]);
   const C = A.C;
-  const locked = !['draft', 'returned'].includes(doc.status);
+  const locked = embedded ? !!embed.locked : !['draft', 'returned'].includes(doc.status);
   const h = data.header;
   const f = data.funding;
 
   // The employee's kits and plans, to link the request to.
   useEffect(() => {
+    if (embedded) return;
     api.get('/training-kits/mine').then(({ data: list }) => setKits(Array.isArray(list) ? list : [])).catch(() => {});
     api.get('/execution-plans/mine').then(({ data: list }) => setPlans(Array.isArray(list) ? list : [])).catch(() => {});
-  }, [api]);
+  }, [api, embedded]);
 
   // ── state updates ──
   const update = useCallback((fn) => {
+    if (embedRef.current) { embedRef.current.update(fn); return; }
     setData(prev => { const n = clone(prev); fn(n); return n; });
     dirty.current = true;
   }, []);
@@ -95,6 +109,7 @@ const FinanceRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose,
   }, [data, persist]);
 
   const close = async () => {
+    if (embedded) { embed.onClose?.(); return; }
     if (dirty.current && !(await persist())) {
       if (!window.confirm('لم تُحفظ آخر التعديلات. هل تريد الخروج على أي حال؟')) return;
     }
@@ -125,6 +140,16 @@ const FinanceRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose,
     }, 380);
   };
 
+  // A field from an issue in the kit (embedded): open on it.
+  const focusId = embed?.focus?.id;
+  const focusN = embed?.focus?.n;
+  useEffect(() => {
+    if (!focusId) return undefined;
+    const t = setTimeout(() => goto(focusId), 160);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusId, focusN]);
+
   // ── lists ──
   const addItem = (i) => update(n => {
     const p = n.projects[i];
@@ -146,11 +171,10 @@ const FinanceRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose,
 
   // The linked kit's needs (with its computed totals) as item rows.
   const importKitNeeds = async (i) => {
-    if (!h.kitId) return;
+    if (!h.kitId && !embedded) return;
     setImporting(i);
     try {
-      const { data: kit } = await api.get(`/training-kits/mine/${h.kitId}`);
-      const k = normalizeKit(kit.data);
+      const k = embedded ? embed.kitData : normalizeKit((await api.get(`/training-kits/mine/${h.kitId}`)).data.data);
       const D = deriveKit(k);
       const needs = k.needs.filter(x => has(x.item));
       if (!needs.length) { toast.info('لا توجد احتياجات مسجّلة في الحقيبة'); return; }
@@ -211,7 +235,7 @@ const FinanceRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose,
     for (const file of Array.from(files || [])) {
       setBusy(b => [...b, file.name]);
       try {
-        const up = await uploadFile(api, id, file, 'attachment', R.upload(id));
+        const up = embedded ? await uploadFile(api, kitId, file, 'attachment') : await uploadFile(api, id, file, 'attachment', R.upload(id));
         update(n => { n.quotes.push({ fileId: up.fileId, name: up.name, size: up.size, mime: up.mime }); });
       } catch (err) {
         toast.error(errorText(err, `تعذّر رفع الملف ${file.name}`));
@@ -222,12 +246,13 @@ const FinanceRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose,
   };
   const dropQuote = (j) => {
     const q = data.quotes[j];
-    if (q) api.delete(R.dropFile(id, q.fileId)).catch(() => {});
+    if (q) api.delete(embedded ? KIT_ROUTES.mine.dropFile(kitId, q.fileId) : R.dropFile(id, q.fileId)).catch(() => {});
     removeAt('quotes', j);
   };
-  const download = (q) => downloadFile(api, R.file(q.fileId), q.name).catch(err => toast.error(errorText(err, 'تعذّر التنزيل')));
+  const download = (q) => downloadFile(api, embedded ? KIT_ROUTES.mine.file(q.fileId) : R.file(q.fileId), q.name).catch(err => toast.error(errorText(err, 'تعذّر التنزيل')));
 
   const preview = async () => {
+    if (embedded) { embed.onPrint?.(); return; }
     await persist();
     printDocument(api, R.doc(id), { draft: 1 }).catch(err => toast.error(errorText(err, 'تعذّر تجهيز المعاينة')));
   };
@@ -323,7 +348,7 @@ const FinanceRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose,
           ) })}
         </div>
       </div>
-      <div className="tk-panel">
+      {!embedded && <div className="tk-panel">
         {panelHead('الارتباط بالخطة والحقيبة', 'اختياري — يربط الطلب بمستهدف في خطتك التنفيذية، وبالحقيبة التدريبية لاستيراد احتياجاتها.')}
         <div className="tk-grid">
           {field({ key: 'pl', label: 'المستهدف في الخطة التنفيذية', labelId: 'frl-plan', control: has(h.targetId) ? (
@@ -351,7 +376,7 @@ const FinanceRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose,
             </select>
           ) })}
         </div>
-      </div>
+      </div>}
     </section>
   );
 
@@ -401,7 +426,7 @@ const FinanceRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose,
             </div>
             <div className="tk-list-foot fr-proj-foot">
               {!locked && <button type="button" className="tk-add" onClick={() => addItem(i)}>＋ إضافة بند</button>}
-              {!locked && has(h.kitId) && <button type="button" className="tk-add" onClick={() => importKitNeeds(i)} disabled={importing === i}>📥 {importing === i ? 'جارٍ الاستيراد…' : 'استيراد الاحتياجات من الحقيبة'}</button>}
+              {!locked && (embedded || has(h.kitId)) && <button type="button" className="tk-add" onClick={() => importKitNeeds(i)} disabled={importing === i}>📥 {importing === i ? 'جارٍ الاستيراد…' : 'استيراد الاحتياجات من الحقيبة'}</button>}
               {sections.length > 0 && (
                 <div className="fr-secsum" aria-label="التكلفة الكلية لكل قسم">
                   {sections.map(([k, v]) => <span key={k}>{k}: <b>{money(v)}</b></span>)}
@@ -603,40 +628,50 @@ const FinanceRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose,
   const returnedFrom = doc.status === 'returned' && lastV ? (doc.returnedBy === 'manager'
     ? { who: lastV.managerName || 'المدير', at: lastV.managerAt, text: lastV.managerComment }
     : { who: lastV.pmName || 'مسؤول إدارة المشاريع', at: lastV.pmAt, text: lastV.pmComment }) : null;
-  const saveText = save.state === 'pending' ? 'جارٍ الحفظ…' : save.state === 'error' ? (save.msg || 'تعذّر الحفظ') : save.state === 'ok' ? `محفوظ · ${save.at?.toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' })}` : 'التعديلات تُحفظ تلقائيًا';
+  const saveText = embedded ? embed.save?.text : save.state === 'pending' ? 'جارٍ الحفظ…' : save.state === 'error' ? (save.msg || 'تعذّر الحفظ') : save.state === 'ok' ? `محفوظ · ${save.at?.toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' })}` : 'التعديلات تُحفظ تلقائيًا';
+  const saveState = embedded ? embed.save?.state : save.state;
   const chips = [h.kind, h.section, C.days ? ar(C.days, ['يوم واحد', 'يومان', 'أيام', 'يومًا']) : '', C.ben ? `${C.ben} مستفيد` : '', has(h.targetId) ? `🗓 ${h.planNo}` : '', has(h.kitId) ? `🎒 ${h.kitNo}` : ''].filter(Boolean);
+  const kitNoText = embedded ? fmtKitNo(embed.kit.kitNumber) : '';
 
-  return (
-    <Portal target={portalTarget}>
-      <div ref={scrollRef} className={`tk tk-overlay fr ${hints ? '' : 'no-hints'}`} data-theme={theme} dir="rtl" lang="ar">
+  const shell = (
+      <div ref={scrollRef} className={`tk tk-overlay fr ${hints ? '' : 'no-hints'}`} data-theme={theme} dir="rtl" lang="ar" {...(embedded ? { role: 'dialog', 'aria-label': 'نموذج المالية للحقيبة' } : {})}>
         <header className="tk-top">
-          <button type="button" className="tk-btn ghost" onClick={close}>→ <span className="hide-sm">الطلبات</span></button>
-          <div className="tk-top-title"><b>{h.title || 'طلب صرف مالي جديد'}</b><span className="mono">{docNo(doc)}</span></div>
+          <button type="button" className="tk-btn ghost" onClick={close}>→ <span className="hide-sm">{embedded ? 'مرفقات الحقيبة' : 'الطلبات'}</span></button>
+          {embedded
+            ? <div className="tk-top-title"><b>💰 نموذج المالية للحقيبة</b><span>{embed.kitData?.card?.name || 'حقيبة تدريبية'} · <span className="mono">{kitNoText}</span></span></div>
+            : <div className="tk-top-title"><b>{h.title || 'طلب صرف مالي جديد'}</b><span className="mono">{docNo(doc)}</span></div>}
           <span className="tk-sp" />
-          <span className={`tk-save ${save.state === 'pending' ? 'pending' : save.state === 'error' ? 'err' : ''}`} role="status"><i aria-hidden="true" /><span className="hide-sm">{saveText}</span></span>
-          {(doc.versions || []).length > 0 && <button type="button" className="tk-btn" onClick={() => setHistoryOpen(true)}>🕘 <span className="hide-sm">السجل</span></button>}
-          <button type="button" className="tk-btn" onClick={preview} title="معاينة الطلب كما يُطبع">🖨 <span className="hide-sm">معاينة</span></button>
-          {!locked && <button type="button" className="tk-btn primary" onClick={openSubmit}>📨 <span className="hide-sm">{resubmission ? 'إعادة الإرسال' : 'إرسال للمراجعة'}</span></button>}
+          <span className={`tk-save ${saveState === 'pending' ? 'pending' : saveState === 'error' ? 'err' : ''}`} role="status"><i aria-hidden="true" /><span className="hide-sm">{saveText}</span></span>
+          {!embedded && (doc.versions || []).length > 0 && <button type="button" className="tk-btn" onClick={() => setHistoryOpen(true)}>🕘 <span className="hide-sm">السجل</span></button>}
+          <button type="button" className="tk-btn" onClick={preview} title="معاينة النموذج كما يُطبع">🖨 <span className="hide-sm">معاينة</span></button>
+          {embedded
+            ? <button type="button" className="tk-btn primary" onClick={close}>✓ <span className="hide-sm">تم</span></button>
+            : !locked && <button type="button" className="tk-btn primary" onClick={openSubmit}>📨 <span className="hide-sm">{resubmission ? 'إعادة الإرسال' : 'إرسال للمراجعة'}</span></button>}
         </header>
 
         <section className="tk-band" aria-label="ملخص الطلب">
           <div className="tk-band-in">
             <div>
-              <p className="tk-eyebrow"><span>طلب صرف مالي · {docNo(doc)}</span></p>
+              <p className="tk-eyebrow"><span>{embedded ? `نموذج المالية للحقيبة · ${kitNoText}` : `طلب صرف مالي · ${docNo(doc)}`}</span></p>
               <h1 className={h.title ? '' : 'empty'}>{h.title || 'برنامج بلا اسم'}</h1>
-              <p className="tk-band-desc">الملف المالي التفصيلي: احتياجات كل مشروع، والموارد البشرية، والضيافة، والتسعير، والتمويل.</p>
+              <p className="tk-band-desc">{embedded ? 'الملف المالي للحقيبة: الاحتياجات، والموارد البشرية، والضيافة، والتسعير، والتمويل — يُحفظ مع الحقيبة ويُعتمد معها.' : 'الملف المالي التفصيلي: احتياجات كل مشروع، والموارد البشرية، والضيافة، والتسعير، والتمويل.'}</p>
               {chips.length > 0 && <ul className="tk-chips">{chips.map(c => <li key={c}>{c}</li>)}</ul>}
             </div>
             <dl className="tk-tblock">
               <div className="span"><dt>المبلغ المطلوب صرفه</dt><dd className="mono fr-amount">{money(C.amount)} <small>ر.س</small></dd></div>
-              <div><dt>الحالة</dt><dd>{statusOf(doc, true).label}</dd></div>
-              <div><dt>الإصدارات</dt><dd>{doc.currentVersion ? `${doc.currentVersion} — ${fmtDay(doc.submittedAt)}` : 'لم يُرسل'}</dd></div>
-              <div className="span"><dt>اكتمال الطلب</dt><dd className="tk-pct"><span className="mono">{A.pct}%</span><span className="tk-meter"><i style={{ width: `${A.pct}%` }} /></span></dd></div>
+              {embedded
+                ? <div className="span"><dt>الحالة</dt><dd>{statusOf(embed.kit).label} — مع الحقيبة</dd></div>
+                : <>
+                  <div><dt>الحالة</dt><dd>{statusOf(doc, true).label}</dd></div>
+                  <div><dt>الإصدارات</dt><dd>{doc.currentVersion ? `${doc.currentVersion} — ${fmtDay(doc.submittedAt)}` : 'لم يُرسل'}</dd></div>
+                </>}
+              <div className="span"><dt>اكتمال النموذج</dt><dd className="tk-pct"><span className="mono">{A.pct}%</span><span className="tk-meter"><i style={{ width: `${A.pct}%` }} /></span></dd></div>
             </dl>
           </div>
         </section>
 
-        {(returnedFrom || locked) && (
+        {embedded && locked && <div className="tk-wrap"><div className="tk-note cyan"><span className="tk-note-ico">🔒</span><div><b>الحقيبة قيد المراجعة</b>النموذج للاطلاع فقط.</div></div></div>}
+        {!embedded && (returnedFrom || locked) && (
           <div className="tk-wrap" style={{ display: 'grid', gap: 10 }}>
             {returnedFrom && (
               <div className="tk-note red">
@@ -719,8 +754,8 @@ const FinanceRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose,
           </Modal>
         )}
       </div>
-    </Portal>
   );
+  return embedded ? shell : <Portal target={portalTarget}>{shell}</Portal>;
 };
 
 export default FinanceRequestEditor;

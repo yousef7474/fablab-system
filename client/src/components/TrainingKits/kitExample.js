@@ -111,7 +111,41 @@ export const exampleKitData = () => {
   s.cert = { type: 'شهادة حضور', criteria: 'شهادة حضور وإتمام برنامج — تُمنح لمن حضر ثلاثة أيام من أربعة وأنجز المخرجين م1 وم4 بمعايير القبول المعتمدة.' };
   s.manual = { filesTested: false, trainerReady: true };
   fillExampleForms(s, O, M);
+  fillExampleExt(s);
   return s;
+};
+
+// «نموذج المالية للحقيبة» and «نموذج التصميم الإعلامي للحقيبة» of the
+// example (the ad images are the reference drawings, added on upload).
+const fillExampleExt = (s) => {
+  const fin = s.forms.finance;
+  Object.assign(fin.header, {
+    title: EXAMPLE_TITLE, kind: 'برنامج تدريبي', section: 'الطباعة ثلاثية الأبعاد', requester: 'سعد السلمان',
+    startDate: sundayPlus(0), endDate: sundayPlus(3), days: 4, beneficiaries: 20
+  });
+  fin.projects[0].name = 'نموذج قنديل البحر الميكانيكي';
+  fin.projects[0].items = [
+    ['الطباعة ثلاثية الأبعاد', 'فلامنت PLA 1.75 مم', 'أربعة ألوان — نحو 1.2 كجم للمجموعات الست', 2, 85, true],
+    ['الطباعة ثلاثية الأبعاد', 'مبرد إبري ناعم', 'لتنظيف فتحات التروس', 5, 12, true],
+    ['عام / أخرى', 'أكياس فرز وبطاقات أسماء', 'مجموعة لكل فريق', 1, 25, false],
+    ['عام / أخرى', 'المطبوعات', 'دليل المتدرب وأوراق العمل والاختبارات', 20, 4, false]
+  ].map(([section, item, specs, qty, unit, vat]) => ({ ...fin.projects[0].items[0], id: uid(), section, item, specs, qty, unit, vat, notes: '' }));
+  const staff = { 'مدرب': 1, 'مساعد المدرب': 1, 'المتطوعون': 2 };
+  fin.staff.forEach(x => { if (staff[x.role] != null) x.count = staff[x.role]; });
+  fin.hospitality.forEach(x => { x.unit = x.basis === 'person' ? 40 : 5; });
+  fin.pricing = { incomeRate: 30, fee: 0 };
+  Object.assign(fin.funding, {
+    source: 'ميزانية فاب لاب', method: 'شراء مباشر', neededBy: sundayPlus(-10),
+    justification: 'شراء خامات الطباعة وأدوات التجميع والمطبوعات قبل التنفيذ بأسبوع، لأن طباعة المجموعات الست تحتاج نحو 75 ساعة.'
+  });
+
+  Object.assign(s.forms.media, {
+    activity: EXAMPLE_TITLE.replace(' (مثال)', ''), implementer: 'سعد السلمان', ageMin: 13, ageMax: 22,
+    timeFrom: '16:00', timeTo: '18:30', dayPart: 'مساءً', dateFrom: sundayPlus(0), dateTo: sundayPlus(3),
+    beneficiaries: 20, seatsNote: '', days: '4 أيام', gender: 'مختلط',
+    axes: s.plan.map(d => ({ id: uid(), title: d.learn, desc: '' })),
+    dueDate: sundayPlus(-12), urgency: 'غير مستعجل', cost: 'مجاني', notes: 'صورة القنديل الميكانيكي في الواجهة.'
+  });
 };
 
 // ─────────────── The attachment forms of the example (model answers) ───────────────

@@ -4,19 +4,12 @@
 // the reviewers' history view and the change comparison between versions.
 // The attachment forms (data.forms) are defined in kitForms.js.
 import { FORM_OF, blankForms, normalizeForms, analyzeForm, flattenForms } from './kitForms';
+import { uid, has, num, getPath, setPath } from './kitUtil';
 
-export const uid = () => Math.random().toString(36).slice(2, 10);
-export const has = (v) => (Array.isArray(v) ? v.length > 0 : String(v == null ? '' : v).trim() !== '');
-export const num = (v) => (v === '' || v == null || !isFinite(+v) ? null : +v);
+export { uid, has, num, getPath, setPath };
 const NF = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 export const fmt = (n) => NF.format(n);
 export const idOf = (p) => `tkf-${p.replace(/\./g, '-')}`;
-export const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
-export const setPath = (o, p, v) => {
-  const ks = p.split('.');
-  const last = ks.pop();
-  ks.reduce((a, k) => a[k], o)[last] = v;
-};
 
 // Arabic number agreement: [one, two, 3–10, 11+]
 export const DAYS = ['يوم واحد', 'يومان', 'أيام', 'يومًا'];
@@ -58,7 +51,9 @@ export const ATTACH = [
   ['دليل الطالب', 'التعريف بالبرنامج ورحلة المشارك والمخرجات والجدول والتقييم والتعليمات والسلامة.'],
   ['الدليل العلمي المرجعي للطالب', 'ملخص أهم المفاهيم والأوامر والقطع وخطوات إعادة التطبيق.'],
   ['نموذج تقييم التطبيقات والمخرجات', 'معايير تقييم التطبيقات وعمل المخرج وجودته وسلامته ومطابقته.'],
-  ['استبانة رضا المستفيد', 'النموذج المستخدم لقياس رضا المشاركين عن المحتوى والمدرب والتنظيم والتجربة.']
+  ['استبانة رضا المستفيد', 'النموذج المستخدم لقياس رضا المشاركين عن المحتوى والمدرب والتنظيم والتجربة.'],
+  ['نموذج المالية للحقيبة', 'احتياجات البرنامج وتكلفتها والموارد البشرية والضيافة والتسعير والتمويل — يُعتمد مع الحقيبة.'],
+  ['نموذج التصميم الإعلامي للحقيبة', 'بيانات إعلان البرنامج ومحاوره وصوره — يُعتمد مع الحقيبة ثم يصل إلى فريق التصميم تلقائيًا.']
 ];
 export const ATTACH_DESC = Object.fromEntries(ATTACH);
 export const CHECKS = [

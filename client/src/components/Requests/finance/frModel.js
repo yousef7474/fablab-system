@@ -5,7 +5,7 @@
 // Shared by the employee's editor, the reviewers' history view and the
 // change comparison between versions. computeFinance() mirrors the server
 // (server/utils/financialRequestDoc.js).
-import { uid, has, num, getPath, setPath } from '../../TrainingKits/kitModel';
+import { uid, has, num, getPath, setPath } from '../../TrainingKits/kitUtil';
 
 export { uid, has, num, getPath, setPath };
 export const idOf = (p) => `frf-${p.replace(/\./g, '-')}`;

@@ -144,13 +144,14 @@ const MediaReview = ({ api, role, requestId, portalTarget, theme = 'dark', onClo
   const actionPanel = () => {
     if (!doc) return null;
     if (role === 'employee' && doc.status === 'employee_check') {
+      const withKit = !!doc.data?.source?.kitApproved;
       return (
         <section className="mr-act" aria-labelledby="mr-act-t">
           <h3 id="mr-act-t">راجع التصميم — الإصدار {doc.designVersion}</h3>
-          <p className="tk-muted-s" style={{ margin: 0 }}>تحقق من كل التفاصيل (الاسم، التاريخ، الوقت، الأعمار، الرسوم، الصور). اعتمادك يرسل الطلب إلى مسؤول إدارة المشاريع ثم المدير، والرفض يعيده للمصمم مع ملاحظاتك.</p>
+          <p className="tk-muted-s" style={{ margin: 0 }}>تحقق من كل التفاصيل (الاسم، التاريخ، الوقت، الأعمار، الرسوم، الصور). {withKit ? 'الطلب معتمد مع الحقيبة التدريبية، فاعتمادك للتصميم هو الخطوة الأخيرة' : 'اعتمادك يرسل الطلب إلى مسؤول إدارة المشاريع ثم المدير'}، والرفض يعيده للمصمم مع ملاحظاتك.</p>
           <AutoArea rows={3} value={comment} onChange={setComment} placeholder="ملاحظاتك — مطلوبة عند الرفض، واختيارية عند الاعتماد" aria-label="ملاحظاتك على التصميم" />
           <div className="row">
-            <button type="button" className="tk-btn ok" disabled={busy} onClick={() => check('approve')}>✓ اعتماد التصميم وإرساله لمسؤول إدارة المشاريع</button>
+            <button type="button" className="tk-btn ok" disabled={busy} onClick={() => check('approve')}>{withKit ? '✓ اعتماد التصميم نهائيًا' : '✓ اعتماد التصميم وإرساله لمسؤول إدارة المشاريع'}</button>
             <button type="button" className="tk-btn warn" disabled={busy} onClick={() => check('reject')}>↩ رفض وإعادته للمصمم مع الملاحظات</button>
           </div>
         </section>

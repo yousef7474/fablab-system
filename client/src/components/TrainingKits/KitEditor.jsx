@@ -7,8 +7,12 @@ import {
 } from './kitModel';
 import { AutoArea, TagsInput, Seg, AuthedImage, Portal, useBodyLock, Modal, KitHistory } from './KitParts';
 import { KIT_ROUTES, uploadFile, compressImage, downloadFile, printDocument, errorText } from './kitApi';
-import { FORM_OF, FORM_META, analyzeForm } from './kitForms';
+import { FORM_OF, FORM_META, EXT_FORMS, analyzeForm, formStarted, prefillExtForm } from './kitForms';
 import KitFormScreen from './KitFormScreen';
+import KitMediaScreen from './KitMediaScreen';
+import FinanceRequestEditor from '../Requests/finance/FinanceRequestEditor';
+import { AiDialog, AiChat } from './KitAiPanels';
+import { aiStatus, AI_KIT_SECTIONS } from './kitAi';
 import './TrainingKits.css';
 
 const clone = (x) => (typeof structuredClone === 'function' ? structuredClone(x) : JSON.parse(JSON.stringify(x)));
@@ -37,6 +41,11 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
   const [sending, setSending] = useState(false);
   const [formOpen, setFormOpen] = useState(null); // attachment form key
   const [formFocus, setFormFocus] = useState(null); // { id } inside the form
+  const [aiOn, setAiOn] = useState(false); // Gemini configured on the server
+  const [aiTask, setAiTask] = useState(null); // { mode: 'complete', key } | { mode: 'import', file }
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chat, setChat] = useState([]);
+  const excelInput = useRef(null);
   const scrollRef = useRef(null);
   const dirty = useRef(false);
   const latest = useRef(data);
@@ -52,6 +61,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
     dirty.current = true;
   }, []);
   const set = useCallback((path, value) => update(n => setPath(n, path, value)), [update]);
+  const updateFinance = useCallback((fn) => update(n => fn(n.forms.finance)), [update]);
   const val = (path) => { const v = getPath(data, path); return v == null ? '' : v; };
 
   // ── autosave ──
@@ -87,6 +97,15 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
 
   useEffect(() => { try { localStorage.setItem(HINTS_KEY, hints ? '1' : '0'); } catch { /* ignore */ } }, [hints]);
 
+  useEffect(() => { aiStatus(api).then(setAiOn); }, [api]);
+  // AI suggestions the employee accepted: the whole merged kit.
+  const applyAi = (after) => update(n => { Object.keys(after).forEach(k => { n[k] = after[k]; }); });
+  const pickExcel = (file) => {
+    if (!file) return;
+    if (!/\.(xlsx|xlsm|xls|csv|ods)$/i.test(file.name)) { toast.error('اختر ملف Excel (‎.xlsx أو ‎.xls أو ‎.csv)'); return; }
+    setAiTask({ mode: 'import', file });
+  };
+
   // ── section spy ──
   useEffect(() => {
     const root = scrollRef.current;
@@ -96,12 +115,21 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
     return () => io.disconnect();
   }, []);
 
+  // Opens an attachment form. The finance and media forms start filled
+  // from the kit (name, days, participants, staff, needs, plan days).
+  const openForm = (key) => {
+    if (!locked && EXT_FORMS.includes(key) && !formStarted(key, data.forms[key])) {
+      update(n => prefillExtForm(key, n, derive(n).needTotal));
+    }
+    setFormOpen(key);
+  };
+
   const goto = (id) => {
     // form:<key>:<field id> — an issue inside an attachment form
     if (String(id).startsWith('form:')) {
       const [, key, ...rest] = String(id).split(':');
       const target = rest.join(':');
-      if (target.startsWith('tkf-')) { setFormOpen(key); setFormFocus({ id: target, n: Date.now() }); return; }
+      if (target.startsWith('tkf-') || EXT_FORMS.includes(key)) { openForm(key); setFormFocus({ id: target, n: Date.now() }); return; }
       setFormOpen(null);
       id = target;
     }
@@ -195,7 +223,10 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
 
   // ── submit ──
   const resubmission = kit.currentVersion > 0;
+  // The finance and media forms are required before sending.
+  const extMissing = EXT_FORMS.filter(k => analyzeForm(k, data).issues.length > 0);
   const submit = async () => {
+    if (extMissing.length) { toast.error(`أكمل ${extMissing.map(k => `«${FORM_META[k].label}»`).join(' و')} قبل الإرسال`); return; }
     if (resubmission && !note.trim()) { toast.error('اكتب ما الذي عدّلته في هذا الإصدار'); return; }
     setSending(true);
     try {
@@ -266,6 +297,9 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
         <span className="tk-sec-num">{n}</span>
         <div><h2>{title}</h2>{desc && <p className="tk-sec-desc">{desc}</p>}</div>
         <span className={`tk-pill ${count ? 'amber' : 'mint'}`}>{count ? ar(count, NOTES) : 'مكتمل'}</span>
+        {aiOn && !locked && AI_KIT_SECTIONS.includes(key) && (
+          <button type="button" className="tk-btn sm ai tk-sec-ai" onClick={() => setAiTask({ mode: 'complete', key })} title="يقترح محتوى للحقول الفارغة في هذا القسم">✨ <span className="hide-sm">إكمال بالذكاء الاصطناعي</span></button>
+        )}
       </header>
     );
   };
@@ -560,7 +594,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
   // presentation and the technical files are uploads.
   const renderAttachments = () => (
     <section className="tk-sec" id="tk-s5">
-      {secHead('5', 'مرفقات الحقيبة', 'عبّئ نموذج كل مرفق هنا مباشرة — يُحفظ مع الحقيبة ويصل إلى المراجعين، ويُطبع مستندًا مستقلًا. العرض التقديمي وملفات المخرجات التقنية تُرفع كملفات.', 'attachments')}
+      {secHead('5', 'مرفقات الحقيبة', 'عبّئ نموذج كل مرفق هنا مباشرة — يُحفظ مع الحقيبة ويصل إلى المراجعين، ويُطبع مستندًا مستقلًا. العرض التقديمي وملفات المخرجات التقنية تُرفع كملفات. نموذج المالية ونموذج التصميم الإعلامي مطلوبان قبل الإرسال ويُعتمدان مع الحقيبة.', 'attachments')}
       <div className="tk-panel">
         {data.attachments.map((a, i) => {
           const key = FORM_OF[a.label];
@@ -568,13 +602,13 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
           const done = r ? !r.issues.length : a.files.length > 0;
           return (
           <div className={`tk-att${key ? ' tkf-att' : ''}`} id={`tk-att-${i}`} key={a.label}>
-            <div className="tk-att-name"><span className={`tk-dot ${done ? 'ok' : ''}`}>✓</span><span>{a.label}{key && <small className="tkf-att-kind">نموذج في النظام</small>}</span></div>
+            <div className="tk-att-name"><span className={`tk-dot ${done ? 'ok' : ''}`}>✓</span><span>{a.label}{key && <small className="tkf-att-kind">{FORM_META[key].ext ? 'نموذج مطلوب · يُعتمد مع الحقيبة' : 'نموذج في النظام'}</small>}</span></div>
             <p className="tk-att-inc">{ATTACH_DESC[a.label]}</p>
             <div className="tk-files">
               {key && (
                 <div className="tkf-att-status">
                   <span className={`tk-pill ${done ? 'mint' : r.started ? 'amber' : 'muted'}`}>{done ? 'مكتمل' : r.started ? `${r.pct}% · ${ar(r.issues.length, NOTES)}` : 'لم يُعبأ بعد'}</span>
-                  <button type="button" className={`tk-btn sm ${!locked && !done ? 'primary' : ''}`} onClick={() => { setFormFocus(null); setFormOpen(key); }}>
+                  <button type="button" className={`tk-btn sm ${!locked && !done ? 'primary' : ''}`} onClick={() => { setFormFocus(null); openForm(key); }}>
                     {locked ? '👁 عرض النموذج' : r.started ? '✎ متابعة التعبئة' : '✎ تعبئة النموذج'}
                   </button>
                   {r.started && <button type="button" className="tk-btn sm ghost" onClick={() => printPart(key, FORM_META[key].test ? 'participant' : null)} title="معاينة النموذج للطباعة" aria-label={`طباعة ${a.label}`}>🖨</button>}
@@ -709,6 +743,8 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
           <span className="tk-sp" />
           <span className={`tk-save ${save.state === 'pending' ? 'pending' : save.state === 'error' ? 'err' : ''}`} role="status"><i aria-hidden="true" /><span className="hide-sm">{saveText}</span></span>
           {(kit.versions || []).length > 0 && <button type="button" className="tk-btn" onClick={() => setHistoryOpen(true)}>🕘 <span className="hide-sm">السجل</span></button>}
+          {aiOn && !locked && <button type="button" className="tk-btn ai" onClick={() => excelInput.current?.click()} title="استيراد بيانات الحقيبة من ملف Excel بالذكاء الاصطناعي">📥 <span className="hide-sm">استيراد من Excel</span></button>}
+          {aiOn && <button type="button" className={`tk-btn ai${chatOpen ? ' on' : ''}`} onClick={() => setChatOpen(v => !v)} aria-pressed={chatOpen}>🤖 <span className="hide-sm">المساعد</span></button>}
           <button type="button" className="tk-btn" onClick={preview} title="معاينة الحقيبة كمستند وطباعتها">🖨 <span className="hide-sm">معاينة</span></button>
           {!locked && <button type="button" className="tk-btn primary" onClick={() => setSubmitOpen(true)}>📨 <span className="hide-sm">{resubmission ? 'إعادة الإرسال' : 'إرسال للمراجعة'}</span></button>}
         </header>
@@ -730,8 +766,18 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
           </div>
         </section>
 
-        {(returnedFrom || locked || data.example) && (
+        {(returnedFrom || locked || data.example || (aiOn && A.pct < 25)) && (
           <div className="tk-wrap" style={{ display: 'grid', gap: 10 }}>
+            {aiOn && !locked && !data.example && A.pct < 25 && (
+              <div className="tk-note cyan">
+                <span className="tk-note-ico">📥</span>
+                <div style={{ flex: 1 }}>
+                  <b>حقيبتك مكتوبة في ملف Excel؟</b>
+                  استوردها وسيقرأ الذكاء الاصطناعي الملف ويوزّع محتواه على حقول الحقيبة (البطاقة والأهداف والمخرجات والخطة والاحتياجات والنماذج). تراجع ما سيُضاف قبل تطبيقه، ولا يُغيَّر ما كتبته.
+                </div>
+                <button type="button" className="tk-btn sm ai" onClick={() => excelInput.current?.click()}>📥 اختيار ملف Excel</button>
+              </div>
+            )}
             {data.example && !locked && (
               <div className="tk-note cyan">
                 <span className="tk-note-ico">📖</span>
@@ -805,21 +851,58 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
                 <div className="tk-muted-s">{A.issues.length ? `${ar(A.issues.length, NOTES)} لم تُستكمل بعد — يراها المراجعون أيضًا.` : 'جميع البنود مكتملة.'}</div>
               </div>
             </div>
+            {extMissing.length > 0 && (
+              <div className="tk-note red">
+                <span className="tk-note-ico">!</span>
+                <div>
+                  <b>نماذج مطلوبة قبل الإرسال</b>
+                  تُعتمد هذه النماذج مع الحقيبة، فلا تُرسل الحقيبة حتى تكتمل:
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                    {extMissing.map(k => (
+                      <button type="button" key={k} className="tk-btn sm" onClick={() => { setSubmitOpen(false); setFormFocus(null); openForm(k); }}>
+                        {FORM_META[k].icon} {FORM_META[k].label} · {analyzeForm(k, data).pct}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
             <div className="tk-field">
               <label className="tk-lbl" htmlFor="tk-submit-note">{resubmission ? <>ما الذي عدّلته في هذا الإصدار؟ <span className="tk-req">*</span></> : 'ملاحظة للمراجِعة (اختياري)'}</label>
               <AutoArea id="tk-submit-note" rows={3} value={note} onChange={setNote} placeholder={resubmission ? 'مثال: أضفت معايير القياس للمخرج م2، وعدّلت خطة اليوم الثالث حسب الملاحظات.' : ''} />
             </div>
             <div className="tk-modal-actions">
               <button type="button" className="tk-btn ghost" onClick={() => setSubmitOpen(false)} disabled={sending}>إلغاء</button>
-              <button type="button" className="tk-btn primary" onClick={submit} disabled={sending || (resubmission && !note.trim())}>{sending ? 'جارٍ الإرسال…' : '📨 إرسال'}</button>
+              <button type="button" className="tk-btn primary" onClick={submit} disabled={sending || extMissing.length > 0 || (resubmission && !note.trim())}>{sending ? 'جارٍ الإرسال…' : '📨 إرسال'}</button>
             </div>
           </Modal>
         )}
 
-        {formOpen && (
+        <input ref={excelInput} type="file" hidden accept=".xlsx,.xlsm,.xls,.csv,.ods,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+          onChange={(e) => { pickExcel(e.target.files?.[0]); e.target.value = ''; }} />
+        {aiTask && <AiDialog api={api} kit={kit} data={data} task={aiTask} onApply={applyAi} onClose={() => setAiTask(null)} />}
+        {chatOpen && <AiChat api={api} kit={kit} data={data} messages={chat} setMessages={setChat} onClose={() => setChatOpen(false)} />}
+
+        {formOpen === 'finance' && (
+          <FinanceRequestEditor api={api} theme={theme}
+            embed={{
+              data: data.forms.finance, update: updateFinance, kit, kitData: data, locked,
+              save: { state: save.state, text: saveText }, focus: formFocus,
+              onPrint: () => printPart('finance', null),
+              onClose: () => { setFormOpen(null); setFormFocus(null); }
+            }} />
+        )}
+        {formOpen === 'media' && (
+          <KitMediaScreen data={data} update={update} locked={locked} api={api} kit={kit} theme={theme}
+            focus={formFocus} save={{ state: save.state, text: saveText }}
+            onPrint={() => printPart('media', null)}
+            onClose={() => { setFormOpen(null); setFormFocus(null); }} />
+        )}
+        {formOpen && !EXT_FORMS.includes(formOpen) && (
           <KitFormScreen fkey={formOpen} data={data} update={update} locked={locked} api={api} kit={kit} theme={theme}
             focus={formFocus} save={{ state: save.state, text: saveText }}
             onPrint={printPart}
+            onAi={aiOn && !locked ? (key) => setAiTask({ mode: 'complete', key }) : null}
             onClose={() => { setFormOpen(null); setFormFocus(null); }} />
         )}
 

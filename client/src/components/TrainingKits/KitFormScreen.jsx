@@ -30,7 +30,7 @@ const setDeep = (root, path, v, fill = {}) => {
  * into the kit's data (same autosave, versions and review as the kit).
  * `focus` = { id } scrolls to and highlights a field (from an issue).
  */
-const KitFormScreen = ({ fkey, data, update, locked, api, kit, theme, focus, onClose, onPrint, save }) => {
+const KitFormScreen = ({ fkey, data, update, locked, api, kit, theme, focus, onClose, onPrint, save, onAi }) => {
   const meta = FORM_META[fkey];
   const form = data.forms[fkey];
   const rootRef = useRef(null);
@@ -107,6 +107,7 @@ const KitFormScreen = ({ fkey, data, update, locked, api, kit, theme, focus, onC
         <div className="tk-top-title"><b>{meta.icon} {meta.label}</b><span>{data.card.name || 'حقيبة تدريبية'} · <span className="mono">{fmtKitNo(kit.kitNumber)}</span></span></div>
         <span className="tk-sp" />
         <span className={`tk-save ${save.state === 'pending' ? 'pending' : save.state === 'error' ? 'err' : ''}`} role="status"><i aria-hidden="true" /><span className="hide-sm">{save.text}</span></span>
+        {onAi && <button type="button" className="tk-btn ai" onClick={() => onAi(fkey)} title="يقترح محتوى للحقول الفارغة في هذا النموذج من بيانات الحقيبة">✨ <span className="hide-sm">إكمال بالذكاء الاصطناعي</span></button>}
         {meta.test
           ? <>
             <button type="button" className="tk-btn" onClick={() => onPrint(fkey, 'participant')} title="ورقة الاختبار بلا إجابات">🖨 <span className="hide-sm">نسخة المشارك</span></button>

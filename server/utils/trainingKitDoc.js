@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { FORM_META, FORM_OF, FORM_CSS, filledForms, summaryOf, renderFormBody, partsOf } = require('./trainingKitForms');
+const { renderFinanceDocument } = require('./financialRequestDoc');
 
 const esc = (v) => String(v == null ? '' : v)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -284,11 +285,21 @@ const renderKitDocument = ({ kit, version, data, author, images = {}, files = {}
  * or the trainer's key; the student guide, reference guide and survey as
  * handouts. null = no such form.
  */
-const renderKitPart = ({ kit, version, data, images = {}, part, audience }) => {
+const renderKitPart = ({ kit, version, data, images = {}, files = {}, author, part, audience }) => {
   const meta = FORM_META[part];
   if (!meta) return null;
   const d = data || {};
   const c = d.card || {};
+  // «نموذج المالية للحقيبة» prints as the full financial request form,
+  // numbered and signed as part of the kit.
+  if (part === 'finance') {
+    const fin = (d.forms && d.forms.finance) || {};
+    return renderFinanceDocument({
+      req: { requestNumber: null, status: kit?.status }, version, author, files,
+      data: { ...fin, header: { ...(fin.header || {}), kitNo: fmtKitNo(kit?.kitNumber), kitTitle: c.name || '' } },
+      asKit: { label: meta.label, no: fmtKitNo(kit?.kitNumber) }
+    });
+  }
   const participant = audience === 'participant';
   const forParticipant = participant || ['guide', 'reference', 'survey'].includes(part);
   const body = renderFormBody(part, d, { images, version, audience: meta.test ? (participant ? 'participant' : 'trainer') : null, internal: !forParticipant });

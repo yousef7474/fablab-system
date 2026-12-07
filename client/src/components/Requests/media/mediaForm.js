@@ -3,7 +3,7 @@
 // design request (Requests/media) and the form embedded in older plan
 // targets (ExecutionPlans/planFiles.js re-exports it), so a filled plan
 // form converts 1:1 into a request. Mirrors server/utils/mediaFormDoc.js.
-import { uid, has, num } from '../../TrainingKits/kitModel';
+import { uid, has, num } from '../../TrainingKits/kitUtil';
 
 export const WEEKDAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 export const DAY_PARTS = ['صباحًا', 'مساءً'];

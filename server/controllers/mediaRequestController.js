@@ -332,18 +332,22 @@ exports.myCheck = async (req, res) => {
     if (!approve && req.body?.decision !== 'reject') return bad(res, 400, 'Choose approve or reject', 'اختر اعتماد التصميم أو رفضه');
     const comment = String(req.body?.comment || '').trim();
     if (!approve && !comment) return bad(res, 400, 'Write what needs changing', 'اكتب الملاحظات المطلوب تعديلها في التصميم');
-    const pm = approve ? await pmEmployee() : null;
-    if (approve && !pm) return bad(res, 409, 'No project manager is set', 'لم يُحدَّد مسؤول إدارة المشاريع بعد — تواصل مع المدير', { code: 'NO_PM' });
-    const to = approve ? 'pm_review' : 'design';
+    // A request sent from an approved training kit was approved with the
+    // kit: the employee's acceptance of the design is the last step.
+    const withKit = !!d.data?.source?.kitApproved;
+    const pm = approve && !withKit ? await pmEmployee() : null;
+    if (approve && !withKit && !pm) return bad(res, 409, 'No project manager is set', 'لم يُحدَّد مسؤول إدارة المشاريع بعد — تواصل مع المدير', { code: 'NO_PM' });
+    const to = approve ? (withKit ? 'approved' : 'pm_review') : 'design';
+    const type = approve ? (withKit ? 'employee_approved_final' : 'employee_approved') : 'employee_rejected';
     await sequelize.transaction(async (transaction) => {
       await lockRequest(d.requestId, transaction);
       await addEvent(d, {
-        type: approve ? 'employee_approved' : 'employee_rejected', actorRole: 'employee', actorName: req.employee.name, actorId: req.employee.employeeId,
+        type, actorRole: 'employee', actorName: req.employee.name, actorId: req.employee.employeeId,
         note: comment || null, designVersion: d.designVersion, statusAfter: to
       }, transaction);
-      await d.update({ status: to, lastNote: comment || null, lastEventType: approve ? 'employee_approved' : 'employee_rejected' }, { transaction });
+      await d.update({ status: to, lastNote: comment || null, lastEventType: type, ...(to === 'approved' ? { approvedAt: new Date() } : {}) }, { transaction });
     });
-    if (approve) {
+    if (approve && !withKit) {
       const name = d.title || 'طلب تصميم';
       sendMail(pm.email, `طلب تصميم للمراجعة — ${name}`,
         `<p>مرحباً ${esc(pm.name)}،</p><p>اعتمد <b>${esc(req.employee.name)}</b> تصميم الطلب <b>«${esc(name)}»</b> (${fmtMediaNo(d.requestNumber)} — التصميم الإصدار ${d.designVersion}) وأرسله لمراجعتك.</p>

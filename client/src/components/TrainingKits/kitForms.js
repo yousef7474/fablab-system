@@ -9,10 +9,18 @@
 // the kit already holds (program card, objectives ه#, plan days, outputs
 // م#, images, certificate) is never typed again — the forms refer to it
 // by id and show it read-only, or offer a one-click prefill.
-import { uid, has, num, isTech } from './kitModel';
+import { uid, has, num } from './kitUtil';
+import { isTech } from './kitModel';
+import { normalize as normalizeFinance, analyze as analyzeFinance, flatten as flattenFinance, MAKE as FR_MAKE } from '../Requests/finance/frModel';
+import { makeMedia, normalizeMedia, mediaMissing, mediaStarted, MEDIA_FIELDS } from '../Requests/media/mediaForm';
 
 // ─────────────── Which attachment is which form ───────────────
 
+// `ext`: the form is the financial request / media design request form
+// (Requests/finance, Requests/media) filled inside the kit — «نموذج
+// المالية للحقيبة» and «نموذج التصميم الإعلامي للحقيبة». Both are required,
+// are approved with the kit, and on approval the media form goes to the
+// design team as a design request.
 export const FORMS = [
   { key: 'preTest', label: 'الاختبار القبلي', icon: '📝', test: true },
   { key: 'postTest', label: 'الاختبار البعدي', icon: '🏁', test: true },
@@ -20,8 +28,13 @@ export const FORMS = [
   { key: 'guide', label: 'دليل الطالب', icon: '🧭' },
   { key: 'reference', label: 'الدليل العلمي المرجعي للطالب', icon: '📘' },
   { key: 'rubric', label: 'نموذج تقييم التطبيقات والمخرجات', icon: '🎯' },
-  { key: 'survey', label: 'استبانة رضا المستفيد', icon: '💬' }
+  { key: 'survey', label: 'استبانة رضا المستفيد', icon: '💬' },
+  { key: 'finance', label: 'نموذج المالية للحقيبة', icon: '💰', ext: true },
+  { key: 'media', label: 'نموذج التصميم الإعلامي للحقيبة', icon: '📣', ext: true }
 ];
+export const EXT_FORMS = FORMS.filter(f => f.ext).map(f => f.key);
+// Field ids of the embedded media form (same scheme as the media request).
+export const mediaFid = (path) => `mrf-${String(path).replace(/\./g, '-')}`;
 export const FORM_OF = Object.fromEntries(FORMS.map(f => [f.label, f.key]));
 export const FORM_META = Object.fromEntries(FORMS.map(f => [f.key, f]));
 
@@ -113,7 +126,9 @@ export const blankForms = () => ({
     axes: SURVEY_AXES.map(t => ({ title: t, items: DEFAULT_SURVEY[t].map(MAKE_F.statement) })),
     open: DEFAULT_OPEN.map(MAKE_F.openQ),
     method: '', timing: '', target: ''
-  }
+  },
+  finance: normalizeFinance(null),
+  media: makeMedia()
 });
 
 // ─────────────── Normalize (old kits, partial data, deleted links) ───────────────
@@ -204,6 +219,8 @@ export const normalizeForms = (raw, s) => {
   });
   sv.open = list(f.survey?.open, MAKE_F.openQ) || b.survey.open;
   out.survey = sv;
+  out.finance = normalizeFinance(f.finance);
+  out.media = normalizeMedia(f.media);
   return out;
 };
 
@@ -338,13 +355,30 @@ export const formStarted = (key, f) => {
     case 'reference': return f.concepts.some(x => has(x.term)) || f.parts.some(x => has(x.name)) || f.steps.some(x => has(x.title)) || has(f.intro);
     case 'rubric': return f.items.length > 0 || has(f.passMark);
     case 'survey': return has(f.method) || has(f.timing) || has(f.target);
+    case 'finance': return has(f.header.title) || f.projects.some(p => p.items.some(x => has(x.item) || has(x.unit)))
+      || f.staff.some(x => has(x.count)) || ['source', 'method', 'neededBy', 'justification'].some(k => has(f.funding[k])) || has(f.pricing.fee);
+    case 'media': return mediaStarted(f);
     default: return false;
   }
 };
 
+// The media request's 14 checks (its completion scale).
+const MEDIA_CHECKS = 14;
+
 /** { issues: [{ text, target }], done, total, pct, started } for one form. */
 export const analyzeForm = (key, s) => {
   const f = s.forms[key];
+  if (key === 'finance') {
+    const r = analyzeFinance(f);
+    return { issues: r.issues.map(x => ({ text: x.text, target: x.target })), done: 0, total: 0, pct: r.pct, started: formStarted(key, f) };
+  }
+  if (key === 'media') {
+    const miss = mediaMissing(f, 'forms.media');
+    return {
+      issues: miss.map(m => ({ text: `أكمل «${m.label}»`, target: mediaFid(m.path) })),
+      done: 0, total: 0, pct: Math.floor(((MEDIA_CHECKS - Math.min(MEDIA_CHECKS, miss.length)) / MEDIA_CHECKS) * 100), started: formStarted(key, f)
+    };
+  }
   const issues = []; let done = 0; let total = 0;
   CHECK[key](f, s, (ok, text, target) => { total++; if (ok) done++; else issues.push({ text, target }); });
   return { issues, done, total, pct: total ? Math.floor((done / total) * 100) : 100, started: formStarted(key, f) };
@@ -423,6 +457,70 @@ export const flattenForms = (s, put) => {
   put('f.survey.method', `${V} › طريقة التطبيق`, v.method);
   put('f.survey.timing', `${V} › موعد التطبيق`, v.timing);
   put('f.survey.target', `${V} › نسبة الرضا المستهدفة`, v.target);
+
+  const FN = ttl('finance');
+  flattenFinance(f.finance).forEach(([k, l, val]) => put(`f.fin.${k}`, `${FN} › ${l}`, val));
+  const MD = ttl('media'); const m = f.media;
+  MEDIA_FIELDS.forEach(([k, l]) => put(`f.media.${k}`, `${MD} › ${l}`, m[k]));
+  m.axes.forEach((a, i) => put(`f.media.axis.${a.id}`, `${MD} › المحور ${i + 1}`, `${a.title || ''}${has(a.desc) ? ` — ${a.desc}` : ''}`.trim()));
+  put('f.media.images', `${MD} › صور الإعلان`, m.images.map(im => im.caption || im.name).join('، '));
+};
+
+// ─────────────── Prefill of the finance / media forms from the kit ───────────────
+
+const meName = () => { try { return JSON.parse(localStorage.getItem('employeeData') || 'null')?.name || ''; } catch { return ''; } };
+const FIN_STAFF = { 'المدرب': 'مدرب', 'المدرب المساعد': 'مساعد المدرب', 'المتطوعون': 'المتطوعون' };
+
+/**
+ * Fills the empty fields of «نموذج المالية للحقيبة» / «نموذج التصميم
+ * الإعلامي للحقيبة» from what the kit already holds (name, days,
+ * participants, staff, needs with their computed totals, plan days as
+ * the ad's axes). Never overwrites. `s` is a mutable normalized kit;
+ * `needTotal` comes from kitModel.derive(s).
+ */
+export const prefillExtForm = (key, s, needTotal) => {
+  const c = s.card;
+  if (key === 'finance') {
+    const fin = s.forms.finance; const h = fin.header;
+    const put = (k, v) => { if (!has(h[k]) && has(v)) h[k] = v; };
+    put('title', c.name);
+    put('kind', 'برنامج تدريبي');
+    put('requester', meName());
+    put('days', num(c.days) != null ? num(c.days) : '');
+    put('beneficiaries', num(c.partMax) != null ? num(c.partMax) : '');
+    put('startDate', s.forms.guide.dateFrom);
+    put('endDate', s.forms.guide.dateTo);
+    if (fin.projects[0] && !has(fin.projects[0].name)) fin.projects[0].name = c.name || '';
+    s.staff.forEach(x => {
+      const role = FIN_STAFF[x.role];
+      const row = role && fin.staff.find(y => y.role === role);
+      if (row && !has(row.count) && num(x.count) != null) row.count = num(x.count);
+    });
+    const p = fin.projects[0];
+    const needs = s.needs.filter(x => has(x.item));
+    if (p && needs.length && !fin.projects.some(q => q.items.some(x => has(x.item)))) {
+      p.items = needs.map(x => {
+        const t = needTotal ? needTotal(x) : null;
+        return { ...FR_MAKE.item(''), item: x.item, specs: x.specs || '', qty: t != null ? t : (num(x.qty) != null ? num(x.qty) : ''), notes: [x.unit, x.notes].filter(Boolean).join(' — ') };
+      });
+    }
+    return;
+  }
+  if (key === 'media') {
+    const m = s.forms.media;
+    const put = (k, v) => { if (!has(m[k]) && has(v)) m[k] = v; };
+    put('activity', c.name);
+    put('implementer', meName());
+    put('ageMin', c.ageMin); put('ageMax', c.ageMax);
+    put('beneficiaries', c.partMax);
+    put('days', num(c.days) ? `${c.days}` : '');
+    put('dateFrom', s.forms.guide.dateFrom); put('dateTo', s.forms.guide.dateTo);
+    const fee = num(s.forms.finance.pricing.fee);
+    put('cost', fee == null ? '' : fee === 0 ? 'مجاني' : `${fee} ر.س`);
+    if (!m.axes.some(a => has(a.title) || has(a.desc)) && s.plan.some(d => has(d.learn))) {
+      m.axes = s.plan.filter(d => has(d.learn)).map(d => ({ id: uid(), title: d.learn, desc: d.topics || '' }));
+    }
+  }
 };
 
 // ─────────────── Printable parts ───────────────

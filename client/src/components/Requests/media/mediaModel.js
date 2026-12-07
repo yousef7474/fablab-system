@@ -75,6 +75,7 @@ export const eventInfo = (e) => {
     case 'submitted': return { label: 'أرسل الطلب لفريق التصميم', icon: '📨', tone: 'cyan' };
     case 'resubmitted': return { label: 'عدّل الطلب وأعاد إرساله لفريق التصميم', icon: '✎', tone: 'cyan' };
     case 'design_delivered': return { label: `سلّم التصميم — الإصدار ${e.designVersion}`, icon: '🎨', tone: 'violet' };
+    case 'employee_approved_final': return { label: `اعتمد التصميم (الإصدار ${e.designVersion}) — الطلب معتمد مع الحقيبة التدريبية`, icon: '★', tone: 'mint' };
     case 'employee_approved': return { label: `اعتمد التصميم (الإصدار ${e.designVersion}) وأرسله لمسؤول إدارة المشاريع`, icon: '✓', tone: 'mint' };
     case 'employee_rejected': return { label: `رفض التصميم (الإصدار ${e.designVersion}) وأعاده للمصمم`, icon: '↩', tone: 'red' };
     case 'pm_approved': return { label: 'اعتماد مسؤول إدارة المشاريع — أُرسل للمدير', icon: '✓', tone: 'mint' };

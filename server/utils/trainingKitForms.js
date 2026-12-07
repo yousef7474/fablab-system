@@ -5,6 +5,10 @@
 // Used by trainingKitDoc.js for the appendix of the kit document, for the
 // standalone pages (?part=) and for the ZIP.
 
+const { computeFinance } = require('./financialRequestDoc');
+const { normalizeMediaForm, mediaBody } = require('./mediaFormDoc');
+
+const NF2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const esc = (v) => String(v == null ? '' : v)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -48,7 +52,11 @@ const FORMS = [
   { key: 'guide', label: 'دليل الطالب' },
   { key: 'reference', label: 'الدليل العلمي المرجعي للطالب' },
   { key: 'rubric', label: 'نموذج تقييم التطبيقات والمخرجات' },
-  { key: 'survey', label: 'استبانة رضا المستفيد' }
+  { key: 'survey', label: 'استبانة رضا المستفيد' },
+  // The financial request / media design request forms filled inside the
+  // kit — required before sending, approved with the kit.
+  { key: 'finance', label: 'نموذج المالية للحقيبة', ext: true },
+  { key: 'media', label: 'نموذج التصميم الإعلامي للحقيبة', ext: true }
 ];
 const FORM_META = Object.fromEntries(FORMS.map(f => [f.key, f]));
 const FORM_OF = Object.fromEntries(FORMS.map(f => [f.label, f.key]));
@@ -70,8 +78,31 @@ const started = (key, f) => {
     case 'reference': return arr(f.concepts).some(x => has(x.term)) || arr(f.parts).some(x => has(x.name)) || arr(f.steps).some(x => has(x.title)) || has(f.intro);
     case 'rubric': return arr(f.items).length > 0 || has(f.passMark);
     case 'survey': return has(f.method) || has(f.timing) || has(f.target);
+    case 'finance': return has(obj(f.header).title) || arr(f.projects).some(p => arr(p.items).some(x => has(x.item) || has(x.unit)))
+      || ['source', 'method', 'neededBy', 'justification'].some(k => has(obj(f.funding)[k]));
+    case 'media': return ['activity', 'implementer', 'dateFrom', 'beneficiaries', 'dueDate', 'cost'].some(k => has(f[k])) || arr(f.images).length > 0 || arr(f.axes).some(a => has(a.title));
     default: return false;
   }
+};
+
+// What the required finance form still misses — a subset of the client's
+// checks (Requests/finance/frModel.js analyze), so a form the editor calls
+// complete always passes here. [] = complete.
+const financeMissing = (raw) => {
+  const f = obj(raw); const h = obj(f.header); const fu = obj(f.funding); const pr = obj(f.pricing);
+  const miss = [];
+  const need = (ok, label) => { if (!ok) miss.push(label); };
+  need(has(h.title), 'اسم البرنامج');
+  need(has(h.startDate) && has(h.endDate), 'تاريخ التنفيذ');
+  need((num(h.days) || 0) > 0, 'عدد الأيام');
+  need((num(h.beneficiaries) || 0) > 0, 'عدد المستفيدين');
+  need(arr(f.projects).some(p => arr(p.items).some(x => has(x.item) && (num(x.qty) || 0) > 0 && has(x.unit))), 'بنود الاحتياجات');
+  need(has(pr.fee), 'قيمة التسجيل');
+  need(has(fu.source), 'مصدر التمويل');
+  need(has(fu.method), 'طريقة الصرف');
+  need(has(fu.neededBy), 'تاريخ الحاجة للصرف');
+  need(has(fu.justification), 'مبررات الطلب');
+  return miss;
 };
 
 const filledForms = (data) => FORMS.filter(f => started(f.key, formOf(data, f.key)));
@@ -98,6 +129,14 @@ const summaryOf = (data, key) => {
     case 'reference': return `${arN(arr(f.concepts).filter(x => has(x.term)).length, CONCEPTS)} · ${arN(arr(f.parts).filter(x => has(x.name)).length, PARTS)} · ${arN(arr(f.steps).filter(x => has(x.title)).length, APPS)}`;
     case 'rubric': return `${arN(arr(f.items).length, CRITERIA)} · ${arN(rubricTotal(f), MARKS)}${has(f.passMark) ? ` · النجاح ${esc(f.passMark)}` : ''}`;
     case 'survey': return `${arN(arr(f.axes).reduce((a, x) => a + arr(x.items).filter(i => has(i.text)).length, 0), STATEMENTS)} · ${arN(arr(f.open).filter(x => has(x.text)).length, OPEN_QS)}`;
+    case 'finance': {
+      const C = computeFinance(f);
+      return `تكلفة البرنامج ${NF2.format(C.cost)} ر.س · المبلغ المطلوب ${NF2.format(C.amount)} ر.س${C.fee != null ? ` · التسجيل ${NF2.format(C.fee)} ر.س` : ''}`;
+    }
+    case 'media': {
+      const m = normalizeMediaForm(f);
+      return [esc(m.activity || ''), `${arr(m.axes).filter(a => has(a.title)).length} محاور`, `${m.images.length} صور`, has(m.dueDate) ? `التصميم قبل ${esc(fmtDate(m.dueDate))}` : ''].filter(Boolean).join(' · ');
+    }
     default: return null;
   }
 };
@@ -324,8 +363,45 @@ const renderFormBody = (key, data, { images = {}, version = null, audience = nul
     case 'reference': return renderReference(data);
     case 'rubric': return renderRubric(data);
     case 'survey': return renderSurvey(data, { internal });
+    case 'finance': return renderFinanceSummary(formOf(data, 'finance'));
+    case 'media': return mediaBody(normalizeMediaForm(formOf(data, 'media')), images);
     default: return null;
   }
+};
+
+// The finance form inside the kit document: the totals and funding. The
+// full form (every item, signatures) is its own page (?part=finance).
+const renderFinanceSummary = (raw) => {
+  const f = obj(raw); const h = obj(f.header); const fu = obj(f.funding);
+  const C = computeFinance(f);
+  const sar = (n) => (n == null ? '—' : `${NF2.format(n)} <small>ر.س</small>`);
+  const items = C.projects.flatMap(p => p.sections.flatMap(s => s.items.map(x => `<tr><td>${esc(p.name || '')}</td><td>${esc(s.section)}</td><td>${dash(x.item)}</td><td>${esc(x.qty ?? '')}</td><td>${sar(num(x.unit))}</td><td>${sar(x.total)}</td></tr>`)));
+  return `${kv([
+    row('اسم البرنامج / النشاط', dash(h.title)),
+    row('تاريخ التنفيذ', has(h.startDate) ? `${esc(fmtDate(h.startDate))}${has(h.endDate) && h.endDate !== h.startDate ? ` — ${esc(fmtDate(h.endDate))}` : ''}` : dash('')),
+    row('الأيام والمستفيدون', `${C.days || '—'} أيام · ${C.ben || '—'} مستفيد`)
+  ])}
+  ${h3('الاحتياجات')}
+  ${table(['المشروع', 'القسم', 'البند', 'العدد', 'تكلفة المفرد', 'الإجمالي'], items)}
+  ${h3('التكلفة والتسعير')}
+  ${kv([
+    row('المواد والاحتياجات', sar(C.projectsTotal)),
+    row('الموارد البشرية', sar(C.staffTotal)),
+    row('الضيافة والبنود الأخرى', sar(C.hospTotal)),
+    row('<b>تكلفة البرنامج</b>', `<b>${sar(C.cost)}</b>`),
+    row(`الدخل (${esc(C.incomeRate)}٪) — المجموع الكلي`, sar(C.grand)),
+    row('قيمة التسجيل للمستفيد', C.fee != null ? `${sar(C.fee)}${C.perBen != null ? ` <small>(قبل الخصم ${NF2.format(C.perBen)})</small>` : ''}` : dash('')),
+    row('<b>المبلغ المطلوب صرفه</b>', `<b>${sar(C.amount)}</b>`)
+  ])}
+  ${h3('التمويل والصرف')}
+  ${kv([
+    row('مصدر التمويل', dash(fu.source === 'أخرى' ? fu.sourceOther || fu.source : fu.source)),
+    row('طريقة الصرف', dash(fu.method === 'أخرى' ? fu.methodOther || fu.method : fu.method)),
+    row('المستفيد من الصرف', dash(fu.payee)),
+    row('تاريخ الحاجة للصرف', has(fu.neededBy) ? esc(fmtDate(fu.neededBy)) : dash('')),
+    row('مبررات الطلب', dash(fu.justification))
+  ])}
+  <p class="muted">النموذج المالي كاملًا بكل بنوده وخانات التوقيع يُطبع من «${esc(FORM_META.finance.label)}».</p>`;
 };
 
 // Extra print CSS for the form pages / appendix.
@@ -368,6 +444,8 @@ const FORM_CSS = `
   table.likert tr.axis td{background:#fdf2f2!important;color:#7f1d1d;font-weight:700}
   .open{margin-top:12px}.open .lines{margin-right:0}
   .imgs.one{grid-template-columns:minmax(0,280px)}
+  ol.axes{margin:0;padding-inline-start:20px}ol.axes li{margin:4px 0}
+  .noimg{padding:30px 10px;text-align:center;color:#94a3b8}
   @media print{li.q,.open{break-inside:avoid}.appx-title .n,table.likert tr.axis td,.qn{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 `;
 
@@ -376,4 +454,4 @@ const partsOf = (data) => filledForms(data).flatMap(f => (f.test
   ? [{ key: f.key, audience: 'participant', file: `${f.label} - نسخة المشارك` }, { key: f.key, audience: 'trainer', file: `${f.label} - نسخة المدرب (مفتاح الإجابة)` }]
   : [{ key: f.key, audience: null, file: f.label }]));
 
-module.exports = { FORMS, FORM_META, FORM_OF, FORM_CSS, filledForms, summaryOf, renderFormBody, partsOf, started };
+module.exports = { FORMS, FORM_META, FORM_OF, FORM_CSS, filledForms, summaryOf, renderFormBody, partsOf, started, financeMissing };
