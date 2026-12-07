@@ -5,7 +5,8 @@ import './Tasks.css';
 
 const ICON = {
   task_assigned: '📌', task_self: '📝', task_accepted: '✅', task_rejected: '⛔',
-  task_status: '🔄', task_day: '☑️', task_overdue: '⏰'
+  task_status: '🔄', task_day: '☑️', task_overdue: '⏰',
+  plan_submitted: '🗓', plan_pm_approved: '🗓', plan_approved: '✅', plan_returned: '↩️', plan_disruption: '⚠️', report_submitted: '📊'
 };
 const FILTERS = [
   { key: '', label: 'الكل' },
@@ -13,7 +14,8 @@ const FILTERS = [
   { key: 'task_rejected', label: 'الرفض' },
   { key: 'task_overdue', label: 'المتأخرة' },
   { key: 'task_status', label: 'تحديثات الحالة' },
-  { key: 'task_self', label: 'مهام أضافها الموظفون' }
+  { key: 'task_self', label: 'مهام أضافها الموظفون' },
+  { key: 'plan_submitted,plan_pm_approved,plan_approved,plan_returned,plan_disruption,report_submitted', label: 'الخطط والتقارير' }
 ];
 const dayLabel = (v) => {
   const d = new Date(v); const t = new Date();

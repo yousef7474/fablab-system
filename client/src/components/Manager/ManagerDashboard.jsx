@@ -659,7 +659,7 @@ const ManagerDashboard = () => {
           const selectedEmployee = employees.find(e => e.employeeId === scheduleFilter);
           if (!selectedEmployee) return isOnDay;
 
-          if (event.type === 'task') {
+          if (event.type === 'task' || event.type === 'plan') {
             return event.employeeId === scheduleFilter || event.assigneeId === scheduleFilter;
           }
           return event.section === selectedEmployee.section;
@@ -2983,7 +2983,7 @@ const ManagerDashboard = () => {
             if (scheduleFilter === 'all' || !scheduleFilter) return schedule;
             const selectedEmployee = employees.find(e => e.employeeId === scheduleFilter);
             return schedule.filter(e => {
-              if (e.type === 'task') {
+              if (e.type === 'task' || e.type === 'plan') {
                 return selectedEmployee && (e.assignee === selectedEmployee.name || e.employeeId === scheduleFilter);
               }
               // Appointments filter by section (matches employee's sections)
@@ -3370,7 +3370,12 @@ const ManagerDashboard = () => {
                           <div className="sv2-feed-accent" style={{ background: accent }} />
                           <div className="sv2-feed-body">
                             <div className="sv2-feed-title">
-                              {event.title}
+                              {event.type === 'plan' && event.displaced ? <s>{event.title}</s> : event.title}
+                              {event.type === 'plan' && (
+                                <span className={`sv2-feed-tasktag ${event.displaced ? 'high' : event.planKind === 'extra' ? 'medium' : 'low'}`}>
+                                  {event.displaced ? (isRTL ? 'مؤجلة — مهمة مُضافة' : 'Postponed') : event.planKind === 'extra' ? (isRTL ? 'عمل مُضاف فوق الخطة' : 'Added work') : (isRTL ? `الخطة التنفيذية ${event.planNumber || ''}` : `Execution plan ${event.planNumber || ''}`)}
+                                </span>
+                              )}
                               {event.type === 'task' && (
                                 <span className={`sv2-feed-tasktag ${event.priority || 'medium'}`}>
                                   {event.status === 'pending'      ? (isRTL ? 'قيد الانتظار' : 'Pending') :
@@ -3392,8 +3397,11 @@ const ManagerDashboard = () => {
                               <span className="sv2-chip">
                                 📍 {sectionLabels[event.section] || event.section}
                               </span>
-                              {event.type === 'task' && event.assignee && (
+                              {(event.type === 'task' || event.type === 'plan') && event.assignee && (
                                 <span className="sv2-chip">👤 {event.assignee}</span>
+                              )}
+                              {event.type === 'plan' && event.displacedBy && (
+                                <span className="sv2-chip">⚠ {event.displacedBy.title} — {event.displacedBy.assignedBy}</span>
                               )}
                             </div>
                             {event.type === 'task' && (

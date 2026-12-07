@@ -1196,6 +1196,15 @@ exports.getSchedule = async (req, res) => {
       // ?mergeGroups=1 (the year calendar): a task shared by several
       // employees is one entry listing all of them with their own status.
       // The daily schedule keeps one entry per employee for its status menus.
+      // Approved execution plans: sessions on the daily schedule, phases
+      // (ranges) on the year calendar.
+      let planItems = [];
+      try {
+        planItems = await require('../utils/planSchedule').planScheduleItems({
+          mode: req.query.mergeGroups === '1' ? 'calendar' : 'daily', section: section || undefined
+        });
+      } catch (e) { console.error('plan schedule items failed:', e.message); }
+
       if (req.query.mergeGroups === '1') {
         const merged = [];
         const byGroup = {};
@@ -1211,10 +1220,10 @@ exports.getSchedule = async (req, res) => {
           if (t.groupId) byGroup[t.groupId] = item;
           merged.push(item);
         }
-        return res.json([...scheduleItems, ...merged]);
+        return res.json([...scheduleItems, ...merged, ...planItems]);
       }
 
-      return res.json([...scheduleItems, ...taskItems]);
+      return res.json([...scheduleItems, ...taskItems, ...planItems]);
     }
 
     res.json(scheduleItems);

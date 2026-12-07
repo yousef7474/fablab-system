@@ -21,7 +21,8 @@ const CATEGORIES = [
   { key: 'other',          labelAr: 'أخرى',        labelEn: 'Other',          color: '#64748b' },
   // Virtual read-only categories mirrored from the Schedule tab.
   { key: 'appointment',    labelAr: 'موعد تسجيل',  labelEn: 'Appointment',    color: '#8b5cf6' },
-  { key: 'employee-task',  labelAr: 'مهمة موظف',   labelEn: 'Employee Task',  color: '#ec4899' }
+  { key: 'employee-task',  labelAr: 'مهمة موظف',   labelEn: 'Employee Task',  color: '#ec4899' },
+  { key: 'execution-plan', labelAr: 'خطة تنفيذية', labelEn: 'Execution Plan', color: '#0d9488', virtualOnly: true }
 ];
 
 // Preset palette shown when the user picks the "other" category and
@@ -194,6 +195,28 @@ const YearCalendar = ({ apiClient, readOnly = false, showSchedule = false } = {}
           assignedTo: it.assignee || null,
           isReadOnly: true,
           isImportant: it.priority === 'high' || it.priority === 'urgent'
+        });
+      } else if (it.type === 'plan') {
+        // An approved execution-plan phase over its dates, or work added on
+        // top of the plan (تعثر / ترحيل).
+        const extra = it.planKind === 'extra';
+        const timeSuffix = it.startTime ? ` — ${String(it.startTime).slice(0, 5)}` : '';
+        list.push({
+          eventId: `sched-plan-${it.id}`,
+          title: extra ? `${it.title || ''}${timeSuffix}` : `${isRTL ? 'خطة' : 'Plan'}: ${it.title || ''}`,
+          startDate: start,
+          endDate: end,
+          category: 'execution-plan',
+          color: extra ? '#f59e0b' : '#0d9488',
+          description: [
+            it.assignee && `${isRTL ? 'الموظف' : 'Employee'}: ${it.assignee}`,
+            it.planNumber,
+            it.section && `${isRTL ? 'القسم' : 'Section'}: ${it.section}`,
+            it.description
+          ].filter(Boolean).join(' · ') || null,
+          assignedTo: it.assignee || null,
+          isReadOnly: true,
+          isImportant: false
         });
       }
     }
@@ -662,7 +685,7 @@ const YearCalendar = ({ apiClient, readOnly = false, showSchedule = false } = {}
                   <div className="yc-field yc-field--full">
                     <span>{isRTL ? 'الفئة' : 'Category'}</span>
                     <div className="yc-cat-grid">
-                      {CATEGORIES.map(c => (
+                      {CATEGORIES.filter(c => !c.virtualOnly).map(c => (
                         <button
                           type="button"
                           key={c.key}

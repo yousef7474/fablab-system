@@ -360,7 +360,7 @@ const _employees = async (c, todayAppointments, workshopsToday) => {
   if (!employees.length) return [];
   const ids = employees.map(e => e.employeeId);
 
-  const [tasks, activity, staff, staffAtt] = await Promise.all([
+  const [tasks, activity, staff, staffAtt, planToday] = await Promise.all([
     safe('tasks', () => Task.findAll({
       where: {
         employeeId: { [Op.in]: ids },
@@ -376,7 +376,8 @@ const _employees = async (c, todayAppointments, workshopsToday) => {
     }), []),
     safe('activity', () => EmployeeActivity.findAll({ where: { date: c.today, employeeId: { [Op.in]: ids } } }), []),
     safe('staff', () => FablabStaff.findAll({ attributes: ['staffId', 'name', 'email'] }), []),
-    safe('staff attendance', () => FablabStaffAttendance.findAll({ where: { date: c.today }, order: [['checkInAt', 'ASC']] }), [])
+    safe('staff attendance', () => FablabStaffAttendance.findAll({ where: { date: c.today }, order: [['checkInAt', 'ASC']] }), []),
+    safe('plan sessions', () => require('../utils/planSchedule').planScheduleItems({ mode: 'daily', from: c.today, to: c.today }), [])
   ]);
 
   const staffByEmail = {}, staffByName = {};
@@ -406,6 +407,15 @@ const _employees = async (c, todayAppointments, workshopsToday) => {
         awaiting: t.acceptance === 'awaiting', doneToday: !!(t.dayChecks && t.dayChecks[c.today]?.done)
       });
     }
+    // The approved execution plan's work for today.
+    for (const p of planToday) {
+      if (p.employeeId !== e.employeeId || p.date > c.today || (p.endDate || p.date) < c.today) continue;
+      items.push({
+        kind: 'plan', planKind: p.planKind, title: p.title, start: hm(p.startTime), end: hm(p.endTime),
+        where: p.place || (p.section ? (SECTION_AR[p.section] || p.section) : null), displaced: p.displaced,
+        displacedBy: p.displacedBy?.title || null
+      });
+    }
     for (const w of workshopsToday) {
       if (w.assignedEmployeeId !== e.employeeId) continue;
       items.push({ kind: 'workshop', title: w.title, start: hm(w.startTime), end: hm(w.endTime), where: w.room || null });
@@ -416,8 +426,8 @@ const _employees = async (c, todayAppointments, workshopsToday) => {
     }
     items.sort((a, b) => (a.start || '99').localeCompare(b.start || '99'));
 
-    const now = items.filter(i => _covers(i, c.now));
-    const next = items.find(i => i.start && i.start > c.now) || null;
+    const now = items.filter(i => !i.displaced && _covers(i, c.now));
+    const next = items.find(i => !i.displaced && i.start && i.start > c.now) || null;
 
     const st = staffByEmail[_norm(e.email)] || staffByName[_norm(e.name)];
     const att = st ? (attByStaff[st.staffId] || []) : [];
@@ -736,8 +746,13 @@ exports.calendarSchedule = async (req, res) => {
       if (t.groupId) byGroup[t.groupId] = x;
       merged.push(x);
     }
+    let plan = [];
+    try {
+      plan = await require('../utils/planSchedule').planScheduleItems({ mode: 'calendar', from, to });
+    } catch (e) { console.error('overview plan items:', e.message); }
     res.set('Cache-Control', 'no-store');
     res.json([
+      ...plan.map(p => ({ ...p, section: SECTION_AR[p.section] || p.section })),
       ...regs.map(r => ({
         id: r.registrationId, type: 'appointment', title: fullName(r.user),
         date: r.appointmentDate || r.visitDate || r.startDate,

@@ -7,6 +7,35 @@ const { renderPlanDocument, renderPlanPart, planParts, fmtPlanNo, periodLabel } 
 const { ExecutionPlan, ExecutionPlanVersion, ExecutionPlanFile, TrainingKit } = models;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const { createReviewFlow } = require('./reviewFlow');
+const { syncPlan, removePlan } = require('../utils/planSchedule');
+
+// The approved plan goes on the schedule (its phases and sessions).
+const onApproved = async ({ doc, version, transaction }) => {
+  await syncPlan({ plan: doc, data: version.data, transaction });
+};
+const onDeleted = async (doc) => {
+  try { await removePlan(doc.planId); } catch (e) { console.error('plan schedule cleanup failed:', e.message); }
+};
+
+// Notifications for the PM's and the manager's «الإشعارات».
+const EVENT = {
+  submitted: { feeds: ['pm'], type: 'plan_submitted', tone: 'info', title: (n, d) => `${n} أرسل خطة تنفيذية للمراجعة — ${d}` },
+  pm_approved: { feeds: ['manager'], type: 'plan_pm_approved', tone: 'info', title: (n, d) => `خطة بانتظار اعتمادك: ${d} (${n})` },
+  pm_returned: { feeds: ['manager'], type: 'plan_returned', tone: 'warn', title: (n, d) => `أُعيدت خطة ${n} للتعديل من إدارة المشاريع — ${d}` },
+  approved: { feeds: ['pm'], type: 'plan_approved', tone: 'good', title: (n, d) => `اعتمد المدير خطة ${n} — ${d}` },
+  returned: { feeds: ['pm'], type: 'plan_returned', tone: 'warn', title: (n, d) => `أعاد المدير خطة ${n} للتعديل — ${d}` }
+};
+const onEvent = async (type, { doc, comment, actor }) => {
+  const e = EVENT[type];
+  if (!e || !models.Notification) return;
+  try {
+    const author = doc.author || await models.Employee.findByPk(doc.employeeId, { attributes: ['name'] });
+    await models.Notification.bulkCreate(e.feeds.map(audience => ({
+      audience, type: e.type, title: e.title(author?.name || 'موظف', doc.title || fmtPlanNo(doc.planNumber)).slice(0, 300),
+      body: comment || null, employeeId: doc.employeeId, actorName: actor || null, tone: e.tone
+    })));
+  } catch (err) { console.error('plan notification failed:', err.message); }
+};
 
 const hasPeriod = (data) => !!periodLabel(data?.header) && /\d{4}/.test(String(data?.header?.year || ''));
 
@@ -74,6 +103,9 @@ const flow = createReviewFlow({
   titleOf,
   fileIdsOf,
   validData: (data) => !!data.header && Array.isArray(data.targets),
+  onApproved,
+  onDeleted,
+  onEvent,
   readyToSend: hasPeriod,
   prepare,
   // ?part=media-<targetId> / volunteer-<targetId> prints one form alone.

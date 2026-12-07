@@ -92,6 +92,10 @@ const TrainingKitFile = require('./TrainingKitFile');
 const ExecutionPlan = require('./ExecutionPlan');
 const ExecutionPlanVersion = require('./ExecutionPlanVersion');
 const ExecutionPlanFile = require('./ExecutionPlanFile');
+const PlanSession = require('./PlanSession');
+const PlanDisruption = require('./PlanDisruption');
+const MonthlyReport = require('./MonthlyReport');
+const MonthlyReportFile = require('./MonthlyReportFile');
 const WorkshopRequest = require('./WorkshopRequest');
 const WorkshopRequestVersion = require('./WorkshopRequestVersion');
 const WorkshopRequestFile = require('./WorkshopRequestFile');
@@ -1577,6 +1581,10 @@ module.exports = {
   ExecutionPlan,
   ExecutionPlanVersion,
   ExecutionPlanFile,
+  PlanSession,
+  PlanDisruption,
+  MonthlyReport,
+  MonthlyReportFile,
   WorkshopRequest,
   WorkshopRequestVersion,
   WorkshopRequestFile,

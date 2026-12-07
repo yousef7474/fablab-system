@@ -83,10 +83,12 @@ const blocksOf = (t) => {
 };
 
 export const MAKE = {
-  phase: () => ({ id: uid(), task: '', start: '', end: '', criterion: '' }),
+  // sessions: dated work slots on the employee's schedule [{ id, date, from, to }]
+  phase: () => ({ id: uid(), task: '', start: '', end: '', criterion: '', sessions: [] }),
+  session: (date = '', from = '', to = '') => ({ id: uid(), date, from, to }),
   target: () => ({
     id: uid(), name: '', kpi: '', desc: '', output: '', audience: '', month: '', place: '', time: '',
-    phases: [{ id: uid(), task: '', start: '', end: '', criterion: '' }, { id: uid(), task: '', start: '', end: '', criterion: '' }],
+    phases: [{ id: uid(), task: '', start: '', end: '', criterion: '', sessions: [] }, { id: uid(), task: '', start: '', end: '', criterion: '', sessions: [] }],
     sectionRole: '', headRole: '',
     ...blocksOf({}),
     notes: ''
@@ -116,7 +118,10 @@ export const normalize = (d) => {
   const blank = MAKE.target();
   s.targets = (Array.isArray(d.targets) ? d.targets : []).map(t => {
     const x = { ...blank, ...t, id: t?.id || uid() };
-    x.phases = (Array.isArray(t?.phases) ? t.phases : []).map(p => ({ ...MAKE.phase(), ...p }));
+    x.phases = (Array.isArray(t?.phases) ? t.phases : []).map(p => ({
+      ...MAKE.phase(), ...p,
+      sessions: (Array.isArray(p?.sessions) ? p.sessions : []).map(x => ({ ...MAKE.session(), ...x }))
+    }));
     Object.assign(x, blocksOf(t));
     return x;
   });
@@ -190,6 +195,11 @@ export const analyze = (s, live) => {
       const miss = [['task', 'المهمة'], ['start', 'تاريخ البداية'], ['end', 'تاريخ النهاية'], ['criterion', 'معيار الاكتمال']].filter(([f]) => !has(p[f]));
       if (any && miss.length) chk(k, false, `${n} › المرحلة ${j + 1}: أكمل ${miss.map(m => m[1]).join('، ')}`, idOf(`${q}phases.${j}.${miss[0][0]}`));
       if (has(p.start) && has(p.end) && p.end < p.start) chk(k, false, `${n} › المرحلة ${j + 1}: تاريخ النهاية قبل تاريخ البداية`, idOf(`${q}phases.${j}.end`));
+      (p.sessions || []).forEach(x => {
+        if (!has(x.date) || !has(x.from) || !has(x.to)) chk(k, false, `${n} › المرحلة ${j + 1}: أكمل تاريخ ووقت جلسة العمل أو احذفها`, `ep-sess-${p.id}`);
+        else if (x.from >= x.to) chk(k, false, `${n} › المرحلة ${j + 1}: وقت نهاية الجلسة قبل بدايتها (${x.date})`, `ep-sess-${p.id}`);
+        else if ((has(p.start) && x.date < p.start) || (has(p.end) && x.date > p.end)) chk(k, false, `${n} › المرحلة ${j + 1}: جلسة ${x.date} خارج تاريخي المرحلة`, `ep-sess-${p.id}`);
+      });
     });
     FILE_BLOCKS.forEach(b => {
       const st = blockStateOf(t, b.key, live);
@@ -247,6 +257,8 @@ export const flatten = (raw) => {
     put(`t.${t.id}.month`, `${n} › شهر التنفيذ`, monthName(t.month));
     t.phases.forEach((p, j) => put(`t.${t.id}.p.${p.id}`, `${n} › المرحلة ${j + 1}`,
       [p.task, p.start && `من ${p.start}`, p.end && `إلى ${p.end}`, p.criterion && `— ${p.criterion}`].filter(Boolean).join(' ')));
+    t.phases.forEach((p, j) => (p.sessions || []).length && put(`t.${t.id}.p.${p.id}.sessions`, `${n} › المرحلة ${j + 1} › جلسات العمل`,
+      p.sessions.map(x => `${x.date} ${x.from}–${x.to}`)));
     FILE_BLOCKS.forEach(b => {
       const x = t[b.key];
       put(`t.${t.id}.${b.key}.status`, `${n} › ${b.label} › الحالة`, x.status);

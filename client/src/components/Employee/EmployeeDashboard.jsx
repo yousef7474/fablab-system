@@ -2267,7 +2267,7 @@ const EmployeeDashboard = () => {
                     ) : getEventsForDay(selectedDay).map((event, i) => (
                       <motion.div
                         key={event.id}
-                        className={`emp-event-card ${event.type === 'task' ? `priority-${event.priority}` : 'appointment is-clickable'}`}
+                        className={`emp-event-card ${event.type === 'task' ? `priority-${event.priority}` : event.type === 'plan' ? `plan-item${event.displaced ? ' displaced' : ''}${event.planKind === 'extra' ? ' extra' : ''}` : 'appointment is-clickable'}`}
                         initial={{ opacity: 0, x: isRTL ? -12 : 12 }}
                         animate={{ opacity: 1, x: 0 }}
                         transition={{ delay: i * 0.04 }}
@@ -2282,7 +2282,8 @@ const EmployeeDashboard = () => {
                         <div className="emp-event-header">
                           <span className="emp-event-title">
                             {event.type === 'appointment' && <span style={{ color: '#4ade80', marginInlineEnd: 6 }}>●</span>}
-                            {event.title}
+                            {event.type === 'plan' && <span style={{ marginInlineEnd: 6 }} aria-hidden="true">🗓</span>}
+                            {event.type === 'plan' && event.displaced ? <s>{event.title}</s> : event.title}
                           </span>
                           {event.type === 'task' ? (
                             event.acceptance === 'awaiting' ? (
@@ -2304,6 +2305,10 @@ const EmployeeDashboard = () => {
                                 <option value="completed">{statusLabels.completed}</option>
                               </select>
                             )
+                          ) : event.type === 'plan' ? (
+                            <span className={`emp-status-badge ${event.displaced ? 'overdue' : event.planKind === 'extra' ? 'pending' : 'in_progress'}`}>
+                              {event.displaced ? (isRTL ? 'مؤجلة' : 'Postponed') : event.planKind === 'extra' ? (isRTL ? 'عمل مُضاف' : 'Added work') : event.planKind === 'phase' ? (isRTL ? 'مرحلة من الخطة' : 'Plan phase') : (isRTL ? 'جلسة من الخطة' : 'Plan session')}
+                            </span>
                           ) : (
                             <span className="emp-status-badge completed">
                               {isRTL ? 'موعد' : 'Appointment'}
@@ -2323,7 +2328,13 @@ const EmployeeDashboard = () => {
                             <span className="emp-event-more">{isRTL ? 'التفاصيل ›' : 'Details ›'}</span>
                           )}
                         </div>
-                        {event.description && <p className="emp-event-desc">{event.description}</p>}
+                        {event.type === 'plan' && (event.planNumber || event.place) && (
+                          <p className="emp-event-desc" style={{ opacity: 0.8 }}>{[event.planNumber, event.place].filter(Boolean).join(' · ')}</p>
+                        )}
+                        {event.type === 'plan' && event.displacedBy && (
+                          <p className="emp-event-desc">{isRTL ? `أُجّلت بسبب: ${event.displacedBy.title} (كلّفه: ${event.displacedBy.assignedBy})` : `Postponed by: ${event.displacedBy.title}`}</p>
+                        )}
+                        {event.description && !(event.type === 'plan' && event.displacedBy) && <p className="emp-event-desc">{event.description}</p>}
                         {event.type === 'task' && event.acceptance !== 'awaiting' && (event.days || []).length > 1 && (() => {
                           // A multi-day task stays one task: tick off each day here.
                           const iso = format(selectedDay, 'yyyy-MM-dd');

@@ -1,4 +1,4 @@
-const { Registration, Task, User, Settings } = require('../models');
+const { Registration, Task, User, Settings, PlanSession } = require('../models');
 const { Op } = require('sequelize');
 const moment = require('moment');
 const { findActiveOverrideForDate } = require('../controllers/workingHoursOverrideController');
@@ -74,6 +74,24 @@ const doTimesOverlap = (start1, end1, start2, end2) => {
 
   // Two ranges overlap if one starts before the other ends
   return s1 < e2 && s2 < e1;
+};
+
+// Timed plan sessions / extra work blocking a section on a date.
+const planBlocksFor = async (section, date) => {
+  if (!PlanSession || !section) return [];
+  try {
+    return await PlanSession.findAll({
+      where: {
+        section, date, kind: { [Op.in]: ['session', 'extra'] }, displacedBy: null,
+        timeFrom: { [Op.ne]: null }, timeTo: { [Op.ne]: null }
+      },
+      attributes: ['sessionId', 'timeFrom', 'timeTo'],
+      raw: true
+    });
+  } catch (e) {
+    console.error('plan blocks lookup failed:', e.message);
+    return [];
+  }
 };
 
 // Check if time slot is available for a given section
@@ -176,6 +194,17 @@ const checkTimeSlotAvailability = async (section, date, startTime, endTime, excl
           console.log(`Conflict found with task ${task.taskId}: ${taskStartTime}-${taskEndTime}`);
           return false;
         }
+      }
+    }
+
+    // Approved execution-plan sessions (and recorded extra work) of the
+    // section's employees — a session pushed aside by a disruption no
+    // longer blocks.
+    const planBlocks = await planBlocksFor(section, date);
+    for (const b of planBlocks) {
+      if (doTimesOverlap(startTime, endTime, b.timeFrom, b.timeTo)) {
+        console.log(`Conflict found with plan session ${b.sessionId}: ${b.timeFrom}-${b.timeTo}`);
+        return false;
       }
     }
 
@@ -319,6 +348,14 @@ const getAvailableTimeSlots = async (section, date) => {
       }
     });
 
+    (await planBlocksFor(section, date)).forEach(b => {
+      const startMinutes = timeToMinutes(b.timeFrom);
+      const endMinutes = timeToMinutes(b.timeTo);
+      slots.forEach(slot => {
+        if (slot.timeInMinutes >= startMinutes && slot.timeInMinutes < endMinutes) slot.available = false;
+      });
+    });
+
     const availableSlots = slots.filter(slot => slot.available).map(slot => ({
       time: slot.time,
       available: true
@@ -335,5 +372,9 @@ const getAvailableTimeSlots = async (section, date) => {
 
 module.exports = {
   checkTimeSlotAvailability,
-  getAvailableTimeSlots
+  getAvailableTimeSlots,
+  getWorkingHoursSettings,
+  normalizeTime,
+  timeToMinutes,
+  doTimesOverlap
 };

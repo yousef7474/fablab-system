@@ -6,6 +6,7 @@ import KitReview from '../TrainingKits/KitReview';
 import { useHostTheme } from '../TrainingKits/KitParts';
 import { errorText } from '../TrainingKits/kitApi';
 import { PLAN_KIND } from './planKind';
+import PlanProgress from './PlanProgress';
 import '../TrainingKits/TrainingKits.css';
 import './Plans.css';
 
@@ -52,6 +53,25 @@ const MATCH = {
 
 export const ManagerPlansTab = () => {
   const theme = useHostTheme();
+  const [tab, setTab] = useState('archive'); // archive | progress
+  const tabs = (
+    <div className="tk-tabs" role="tablist" aria-label="الخطط التنفيذية" style={{ marginBottom: 14 }}>
+      <button type="button" role="tab" aria-selected={tab === 'archive'} onClick={() => setTab('archive')}>📋 الخطط</button>
+      <button type="button" role="tab" aria-selected={tab === 'progress'} onClick={() => setTab('progress')}>📈 سير الخطط والتقارير الشهرية</button>
+    </div>
+  );
+  if (tab === 'progress') {
+    return (
+      <div className="tk" data-theme={theme} dir="rtl">
+        {tabs}
+        <PlanProgress api={api} scope="admin" theme={theme} />
+      </div>
+    );
+  }
+  return <PlansArchive theme={theme} tabs={tabs} />;
+};
+
+const PlansArchive = ({ theme, tabs }) => {
   const [plans, setPlans] = useState([]);
   const [filter, setFilter] = useState('approved');
   const [search, setSearch] = useState('');
@@ -72,6 +92,7 @@ export const ManagerPlansTab = () => {
 
   return (
     <div className="tk" data-theme={theme} dir="rtl">
+      {tabs}
       <div className="tk-tab-head">
         <div>
           <p>أرشيف الخطط التنفيذية التي رفعها الموظفون لكل شهر أو ربع سنة: المعتمدة محفوظة هنا للرجوع إليها، مع كل إصداراتها وملاحظات المراجعة وملفاتها. يراجع كل خطة مسؤول إدارة المشاريع (المحدد في «الحقائب التدريبية») قبل وصولها إليك.</p>

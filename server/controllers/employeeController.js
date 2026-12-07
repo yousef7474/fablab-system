@@ -314,7 +314,13 @@ exports.getMySchedule = async (req, res) => {
       };
     });
 
-    res.json([...taskEvents, ...appointmentEvents]);
+    // 3. The employee's approved execution plan (sessions, all-day phases, extra work).
+    let planEvents = [];
+    try {
+      planEvents = await require('../utils/planSchedule').planScheduleItems({ mode: 'daily', employeeId: employee.employeeId });
+    } catch (e) { console.error('plan schedule items failed:', e.message); }
+
+    res.json([...taskEvents, ...appointmentEvents, ...planEvents]);
   } catch (error) {
     console.error('Get my schedule error:', error);
     res.status(500).json({ message: 'Server error' });

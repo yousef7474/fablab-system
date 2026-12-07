@@ -37,7 +37,8 @@ const TASK_STATUS = {
 const KIND = {
   task: ['مهمة', 'Task'],
   workshop: ['ورشة', 'Workshop'],
-  appointment: ['موعد', 'Appointment']
+  appointment: ['موعد', 'Appointment'],
+  plan: ['الخطة التنفيذية', 'Execution plan']
 };
 const VISIT_STATUS = {
   pending: ['بانتظار الموافقة', 'Awaiting approval'],
@@ -419,7 +420,7 @@ const ManagerOverview = () => {
                     {e.now.length === 0 ? <span className="mo-muted">{t('لا يوجد شيء في جدوله الآن', 'Nothing scheduled right now')}</span> : (
                       e.now.map((it, i) => (
                         <div key={i} className="mo-emp-item is-now">
-                          <Pill tone={it.kind === 'task' ? 'red' : it.kind === 'workshop' ? 'violet' : 'navy'}>{t(...KIND[it.kind])}</Pill>
+                          <Pill tone={it.kind === 'task' ? 'red' : it.kind === 'workshop' ? 'violet' : it.kind === 'plan' ? 'green' : 'navy'}>{t(...(KIND[it.kind] || [it.kind, it.kind]))}</Pill>
                           <b>{it.title}</b>
                           <small>{timeRange(it.start, it.end)}{it.where ? ` · ${it.where}` : ''}</small>
                         </div>
@@ -428,7 +429,7 @@ const ManagerOverview = () => {
                     {e.next && (
                       <div className="mo-emp-next">
                         <span className="mo-emp-label">{t('التالي', 'Next')}</span>
-                        <span>{e.next.start} · {t(...KIND[e.next.kind])}: {e.next.title}</span>
+                        <span>{e.next.start} · {t(...(KIND[e.next.kind] || [e.next.kind, e.next.kind]))}: {e.next.title}</span>
                       </div>
                     )}
                   </div>
@@ -440,7 +441,9 @@ const ManagerOverview = () => {
                         {e.today.map((it, i) => (
                           <li key={i} className={it.end && it.end <= clock.now ? 'is-past' : ''}>
                             <span className="mo-emp-time">{timeRange(it.start, it.end) || t('اليوم', 'Today')}</span>
-                            <span>{t(...KIND[it.kind])}: {it.title}{it.where ? ` · ${it.where}` : ''}</span>
+                            <span>{t(...(KIND[it.kind] || [it.kind, it.kind]))}: {it.displaced ? <s>{it.title}</s> : it.title}{it.where ? ` · ${it.where}` : ''}</span>
+                            {it.kind === 'plan' && it.displaced && <small>{t(`مؤجلة بسبب: ${it.displacedBy || 'مهمة مُضافة'}`, 'Postponed by added work')}</small>}
+                            {it.kind === 'plan' && it.planKind === 'extra' && <small>{t('عمل مُضاف فوق الخطة', 'Added on top of the plan')}</small>}
                             {it.kind === 'task' && it.status && <small>{it.awaiting ? t('بانتظار قبول الموظف', 'Awaiting acceptance') : it.doneToday ? t('أُنجز اليوم ✓', 'Done today ✓') : t(...(TASK_STATUS[it.status] || [it.status, it.status]))}</small>}
                           </li>
                         ))}

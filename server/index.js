@@ -112,6 +112,7 @@ app.use('/api/public/workspace', workspacePublicRoutes);
 app.use('/api/workspace-requests', workspaceRequestRoutes);
 app.use('/api/training-kits', require('./routes/trainingKitRoutes'));
 app.use('/api/execution-plans', require('./routes/executionPlanRoutes'));
+app.use('/api/plan-progress', require('./routes/planProgressRoutes'));
 app.use('/api/financial-requests', require('./routes/financialRequestRoutes'));
 app.use('/api/workshop-requests', require('./routes/workshopRequestRoutes'));
 app.use('/api/media-requests', require('./routes/mediaRequestRoutes'));
@@ -208,6 +209,7 @@ const startServer = async () => {
 
     // The first FabLab form (the لقاء registration), created once.
     await seedFabForms();
+    await require('./controllers/planProgressController').backfillPlanSessions();
 
     // Backfill the approval archive from historical rows (idempotent —
     // skips anything already archived). Existing pending / approved /

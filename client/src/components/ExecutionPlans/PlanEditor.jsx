@@ -7,6 +7,7 @@ import {
 } from './planModel';
 import { FILE_BLOCKS, NA, fmtFinanceNo, MAKE_F, mediaStarted } from './planFiles';
 import { MediaForm, VolunteerForm } from './PlanTargetForms';
+import PhaseSessions from './PhaseSessions';
 import { PLAN_KIND } from './planKind';
 import { fmtKitNo, fmtDay, humanSize, statusOf, ar, NOTES, blankState as kitBlankState, analyze as kitAnalyze } from '../TrainingKits/kitModel';
 import { AutoArea, Seg, Portal, useBodyLock, Modal, KitHistory } from '../TrainingKits/KitParts';
@@ -826,6 +827,11 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
                     <div className="tk-cell half"><span className="tk-cell-lbl">تاريخ النهاية</span>{dateIn(`${pq}end`, `تاريخ نهاية المرحلة ${j + 1}`)}</div>
                     <div className="tk-cell"><span className="tk-cell-lbl">مخرج المرحلة / معيار اكتمالها</span>{area(`${pq}criterion`, { label: `معيار اكتمال المرحلة ${j + 1}`, ph: 'مثال: 20 مسجلًا مؤكدًا' })}</div>
                     <div className="tk-cell act">{!locked && <button type="button" className="tk-ibtn danger" onClick={() => update(n => { n.targets[i].phases.splice(j, 1); })} aria-label={`حذف المرحلة ${j + 1}`} title="حذف المرحلة">🗑</button>}</div>
+                    <div className="tk-cell ep-sess-cell">
+                      <PhaseSessions api={api} planId={id} phase={p} locked={locked}
+                        others={data.targets.flatMap(x => x.phases).filter(x => x.id !== p.id).flatMap(x => x.sessions || [])}
+                        onChange={(list) => update(n => { n.targets[i].phases[j].sessions = list; })} />
+                    </div>
                   </div>
                 );
               })}

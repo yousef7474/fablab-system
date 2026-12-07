@@ -6,6 +6,7 @@ import KitReview from '../TrainingKits/KitReview';
 import { errorText, uploadFile } from '../TrainingKits/kitApi';
 import { fmtKitNo } from '../TrainingKits/kitModel';
 import PlanEditor from './PlanEditor';
+import PlanProgress from './PlanProgress';
 import { PLAN_KIND } from './planKind';
 import { blankState, analyze } from './planModel';
 import { examplePlanData, exampleMediaImages, exampleMediaToRequests } from './planExample';
@@ -26,6 +27,7 @@ const EmployeePlansTab = ({ portalTarget, theme }) => {
   const [editing, setEditing] = useState(null); // full plan object
   const [viewing, setViewing] = useState(null); // planId
   const [creating, setCreating] = useState(false);
+  const [tab, setTab] = useState('plans'); // plans | progress
 
   const load = useCallback(async () => {
     try {
@@ -149,10 +151,17 @@ const EmployeePlansTab = ({ portalTarget, theme }) => {
       <div className="tk-tab-head">
         <div>
           <h3>🗓 الخطة التنفيذية</h3>
-          <p>عبّئ نموذج الخطة التنفيذية لقسمك لكل شهر أو ربع سنة: المستهدفات ومراحل تنفيذها وملفاتها، ثم أرسلها لمسؤول إدارة المشاريع ثم للمدير للاعتماد. يُحفظ كل إصدار مع ملاحظات المراجعين.</p>
+          <p>عبّئ الخطة التنفيذية لكل شهر: المستهدفات ومراحل تنفيذها وجلسات العمل على جدولك، ثم أرسلها لمسؤول إدارة المشاريع ثم للمدير للاعتماد. بعد الاعتماد تثبت الجلسات في جدولك، وتسجّل فوقها المهام المُضافة، وفي نهاية الشهر يُبنى تقريرك الشهري منها.</p>
         </div>
-        {actions}
+        {tab === 'plans' && actions}
       </div>
+
+      <div className="tk-tabs" role="tablist" aria-label="الخطة التنفيذية" style={{ marginBottom: 14 }}>
+        <button type="button" role="tab" aria-selected={tab === 'plans'} onClick={() => setTab('plans')}>📋 خططي</button>
+        <button type="button" role="tab" aria-selected={tab === 'progress'} onClick={() => setTab('progress')}>📈 سير الخطة والتقرير الشهري</button>
+      </div>
+
+      {tab === 'progress' ? <PlanProgress api={employeeApi} scope="mine" theme={theme} /> : <>
 
       <KitFilters value={filter} onChange={setFilter} options={[
         { key: 'all', label: 'الكل', count: counts.all },
@@ -175,6 +184,7 @@ const EmployeePlansTab = ({ portalTarget, theme }) => {
           {drafts.map((p, i) => <React.Fragment key={p.id}>{i > 0 && ' · '}<button type="button" className="tk-more" onClick={() => remove(p)}>حذف «{p.title || 'خطة بلا فترة'}»</button></React.Fragment>)}
         </p>
       )}
+      </>}
 
       {editing && (
         <PlanEditor api={employeeApi} plan={editing} portalTarget={portalTarget} theme={theme}

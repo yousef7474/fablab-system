@@ -19,6 +19,10 @@
 //   onApproved(o)        — optional; runs inside the manager's approval
 //                          transaction (e.g. create the workshop). Throw
 //                          { status, message, messageAr } to refuse.
+//   onDeleted(doc)       — optional; after the manager's (soft) delete
+//   onEvent(type, o)     — optional; after submit ('submitted') and each
+//                          review decision ('pm_approved' | 'pm_returned' |
+//                          'approved' | 'returned') — e.g. notifications
 //   checkSubmit(doc, req) — optional async check before sending; return
 //                          { status, message, messageAr } to refuse
 //   meta(doc)            — optional extra summary fields (e.g. workshopId)
@@ -345,6 +349,7 @@ const createReviewFlow = (cfg) => {
         await d.update({ status: 'pm_review', returnedBy: null, currentVersion: versionNumber, submittedAt: new Date() }, { transaction });
       });
       const name = d.title || w.a;
+      if (cfg.onEvent) cfg.onEvent('submitted', { doc: d, version: versionNumber, actor: req.employee.name });
       sendMail(w.mailTag, pm.email, `${w.a} للمراجعة — ${name}`,
         `<p>مرحباً ${esc(pm.name)}،</p><p>أرسل <b>${esc(req.employee.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])} — الإصدار ${versionNumber}) لمراجعتك.</p>
          ${commentBox('ما الذي تغيّر في هذا الإصدار:', note)}<p>افتحي «لوحة إدارة المشاريع» من لوحة الموظف ${g('لمراجعتها', 'لمراجعته')}.</p>`);
@@ -427,6 +432,7 @@ const createReviewFlow = (cfg) => {
       if (d.status !== 'pm_review') return bad(res, 409, 'Not waiting for your review', `${w.the} ${g('ليست', 'ليس')} بانتظار مراجعتك`);
       await decideOn({ d, stage: 'pm', ...dec, reviewer: { name: req.employee.name, id: req.employee.employeeId } });
       const name = d.title || w.a;
+      if (cfg.onEvent) cfg.onEvent(dec.decision === 'approved' ? 'pm_approved' : 'pm_returned', { doc: d, comment: dec.comment, actor: req.employee.name });
       if (dec.decision === 'approved') {
         sendMail(w.mailTag, d.author?.email, `اعتُمدت مراجعة ${w.the} — ${name}`,
           `<p>مرحباً ${esc(d.author?.name)}،</p><p>راجعت <b>${esc(req.employee.name)}</b> ${w.your} <b>«${esc(name)}»</b> (الإصدار ${d.currentVersion}) ${g('وأرسلتها', 'وأرسلته')} إلى المدير للاعتماد النهائي.</p>${commentBox('ملاحظة:', dec.comment)}`);
@@ -484,6 +490,7 @@ const createReviewFlow = (cfg) => {
       const reviewer = { name: req.admin.fullName || req.admin.username || 'المدير', id: req.admin.adminId };
       const version = await decideOn({ d, stage: 'manager', ...dec, reviewer });
       const name = d.title || w.a;
+      if (cfg.onEvent) cfg.onEvent(dec.decision, { doc: d, comment: dec.comment, actor: reviewer.name });
       const pm = version.pmEmployeeId ? await Employee.findByPk(version.pmEmployeeId) : null;
       const to = [d.author?.email, pm?.email].filter(Boolean);
       if (dec.decision === 'approved') {
@@ -508,6 +515,7 @@ const createReviewFlow = (cfg) => {
       const d = await Doc.findByPk(req.params.id);
       if (!d) return notFound(res);
       await d.destroy();
+      if (cfg.onDeleted) await cfg.onDeleted(d);
       console.log(`${w.logTag} deleted ${fmtNo(d[NO])} (${d[ID]}) by admin ${req.admin.adminId}`);
       res.json({ ok: true });
     } catch (err) { fail(res, 'adminDelete')(err); }

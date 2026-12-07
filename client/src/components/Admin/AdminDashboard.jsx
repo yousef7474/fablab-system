@@ -5768,7 +5768,7 @@ const AdminDashboard = () => {
                               {isRTL ? '— لا توجد أحداث لهذا اليوم —' : '— No events for this day —'}
                             </div>
                           ) : getEventsForDay(selectedCalendarDay).map((apt, i) => {
-                            const accentColor = apt.type === 'task'
+                            const accentColor = (apt.type === 'task' || apt.type === 'plan')
                               ? (apt.employeeId ? getEmployeeColor(employees, apt.employeeId) : PRIORITY_COLORS[apt.priority] || '#f59e0b')
                               : SECTION_COLORS[apt.section] || '#EE2329';
                             return (
@@ -5789,7 +5789,12 @@ const AdminDashboard = () => {
                                           {isRTL ? 'مهمة' : 'TASK'}
                                         </span>
                                       )}
-                                      {apt.title}
+                                      {apt.type === 'plan' && (
+                                        <span className={`sv2-feed-tasktag ${apt.displaced ? 'high' : apt.planKind === 'extra' ? 'medium' : 'low'}`}>
+                                          {apt.displaced ? (isRTL ? 'مؤجلة' : 'POSTPONED') : apt.planKind === 'extra' ? (isRTL ? 'عمل مُضاف' : 'ADDED') : (isRTL ? 'خطة تنفيذية' : 'PLAN')}
+                                        </span>
+                                      )}
+                                      {apt.type === 'plan' && apt.displaced ? <s>{apt.title}</s> : apt.title}
                                     </span>
                                     <span className="sv2-feed-time">
                                       {formatTimeAMPM(apt.startTime)}{apt.endTime && ` — ${formatTimeAMPM(apt.endTime)}`}
@@ -5802,7 +5807,7 @@ const AdminDashboard = () => {
                                         {sectionLabels[apt.section] || apt.section}
                                       </span>
                                     )}
-                                    {apt.type === 'task' && apt.assignee && (
+                                    {(apt.type === 'task' || apt.type === 'plan') && apt.assignee && (
                                       <span className="sv2-feed-detail-row">
                                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                           <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
@@ -5842,7 +5847,7 @@ const AdminDashboard = () => {
                                       </select>
                                     )}
                                   </div>
-                                  {apt.type === 'task' && apt.description && (
+                                  {(apt.type === 'task' || apt.type === 'plan') && apt.description && (
                                     <div className="sv2-feed-detail-row">
                                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                         <line x1="17" y1="10" x2="3" y2="10"/>
