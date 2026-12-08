@@ -11,6 +11,7 @@ import { EVALUATION_CATEGORIES } from '../../config/evaluationStructure';
 import YearCalendar from '../YearCalendar/YearCalendar';
 import EmployeeTasks from '../Tasks/EmployeeTasks';
 import EmployeeKitsTab from '../TrainingKits/EmployeeKitsTab';
+import EmployeeChat from '../Chat/EmployeeChat';
 import EmployeePlansTab from '../ExecutionPlans/EmployeePlansTab';
 import EmployeeRequestsTab from '../Requests/EmployeeRequestsTab';
 import EmployeeProductRequests from '../Products/EmployeeProductRequests';
@@ -68,6 +69,7 @@ const PILL_TONES = STATUS_TONES.light;
 // Sidebar icon tiles (stroke icons, 24-unit grid) for each tab.
 const TAB_ICON_PATHS = {
   overview: ['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M14 14h7v7h-7z', 'M3 14h7v7H3z'],
+  chat: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', 'M8 9h8', 'M8 13h5'],
   tasks: ['M9 11l3 3L22 4', 'M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'],
   registrations: ['M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2', 'M9 2h6v4H9z', 'M9 12h6', 'M9 16h4'],
   overtime: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 6v6l4 2'],
@@ -208,6 +210,19 @@ const EmployeeDashboard = () => {
   // The 3D printing staff (admin 3D Printing tab → موظفو الخدمة) run the
   // service from here with the same access as the admins.
   const [isPrint3dStaff, setIsPrint3dStaff] = useState(false);
+  // Unread chat messages — the sidebar badge (polled; the chat tab
+  // updates it right away while open).
+  const [chatUnread, setChatUnread] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const tick = () => {
+      if (document.visibilityState === 'hidden') return;
+      employeeApi.get('/chat/unread').then(({ data }) => { if (live) setChatUnread(data.total || 0); }).catch(() => {});
+    };
+    tick();
+    const t = setInterval(tick, 20000);
+    return () => { live = false; clearInterval(t); };
+  }, []);
   useEffect(() => {
     employeeApi.get('/print3d/access').then(({ data }) => {
       setIsPrint3dStaff(!!data?.allowed);
@@ -984,6 +999,7 @@ const EmployeeDashboard = () => {
   const tabs = [
     { key: 'overview',      label: isRTL ? 'نظرة عامة' : 'Overview',       icon: '◈' },
     { key: 'tasks',         label: isRTL ? 'المهام' : 'Tasks',              icon: '⬢' },
+    { key: 'chat',          label: isRTL ? 'المحادثات' : 'Chat',            icon: '💬', badge: chatUnread },
     { key: 'registrations', label: isRTL ? 'طلبات التسجيل' : 'Registrations', icon: '✎' },
     { key: 'overtime',      label: isRTL ? 'ساعات إضافية' : 'Overtime',      icon: '🕓' },
     { key: 'attendance',    label: isRTL ? 'الحضور' : 'Attendance',          icon: '✅' },
@@ -1044,6 +1060,7 @@ const EmployeeDashboard = () => {
             >
               <span className="emp-tab-icon"><TabIcon name={tab.key} /></span>
               <span className="emp-tab-label">{tab.label}</span>
+              {tab.badge > 0 && <span className="emp-tab-badge" aria-label={`${tab.badge} غير مقروءة`}>{tab.badge > 99 ? '99+' : tab.badge}</span>}
             </button>
           ))}
         </nav>
@@ -2816,6 +2833,18 @@ const EmployeeDashboard = () => {
               style={{ padding: '4px 2px' }}
             >
               <YearCalendar apiClient={yearCalendarClient} readOnly showSchedule />
+            </motion.div>
+          )}
+
+          {activeTab === 'chat' && (
+            <motion.div
+              key="chat"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+            >
+              <EmployeeChat portalTarget={dashRoot} theme={theme} sectionLabels={sectionLabels} onUnreadChange={setChatUnread} />
             </motion.div>
           )}
 

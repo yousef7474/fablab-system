@@ -108,6 +108,7 @@ const ProductRequestFile = require('./ProductRequestFile');
 const CustodyRecord = require('./CustodyRecord');
 const CustodyFile = require('./CustodyFile');
 const StaffMessage = require('./StaffMessage');
+const { ChatConversation, ChatMember, ChatMessage, ChatFile } = require('./Chat');
 const MediaRequest = require('./MediaRequest');
 const MediaRequestEvent = require('./MediaRequestEvent');
 const MediaRequestFile = require('./MediaRequestFile');
@@ -452,6 +453,14 @@ ProductRequest.hasMany(ProductRequestVersion, { foreignKey: 'requestId', as: 've
 ProductRequestVersion.belongsTo(ProductRequest, { foreignKey: 'requestId', as: 'request' });
 ProductRequest.hasMany(ProductRequestFile, { foreignKey: 'requestId', as: 'files', onDelete: 'CASCADE' });
 CustodyRecord.hasMany(CustodyFile, { foreignKey: 'recordId', as: 'files', onDelete: 'CASCADE' });
+
+// Employee chat
+ChatConversation.hasMany(ChatMember, { foreignKey: 'conversationId', as: 'members', onDelete: 'CASCADE' });
+ChatMember.belongsTo(ChatConversation, { foreignKey: 'conversationId', as: 'conversation' });
+ChatMember.belongsTo(Employee, { foreignKey: 'employeeId', as: 'employee' });
+ChatConversation.hasMany(ChatMessage, { foreignKey: 'conversationId', as: 'messages', onDelete: 'CASCADE' });
+ChatMessage.belongsTo(Employee, { foreignKey: 'senderId', as: 'sender', constraints: false });
+ChatConversation.hasMany(ChatFile, { foreignKey: 'conversationId', as: 'files', onDelete: 'CASCADE' });
 
 // Media design requests (طلب تصميم إعلان) — their own line with an event log
 MediaRequest.belongsTo(Employee, { foreignKey: 'employeeId', as: 'author' });
@@ -1608,6 +1617,10 @@ module.exports = {
   CustodyRecord,
   CustodyFile,
   StaffMessage,
+  ChatConversation,
+  ChatMember,
+  ChatMessage,
+  ChatFile,
   MediaRequest,
   MediaRequestEvent,
   MediaRequestFile,

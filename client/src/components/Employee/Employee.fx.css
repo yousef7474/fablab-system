@@ -800,3 +800,9 @@
 :root:root .employee-dashboard.fx:not([data-theme="dark"]) .yc { --yc-muted: #556274; --yc-muted-2: #5b6779; }
 /* the year stats are tinted inline with bright hues — deepen them more on white */
 :root:root .employee-dashboard.fx:not([data-theme="dark"]) .yc .yc-stat-value { filter: brightness(.72); }
+
+/* Unread badge on a sidebar tab (المحادثات) */
+:root:root .employee-dashboard.fx .emp-nav .emp-tab-badge {
+  margin-inline-start: auto; min-width: 22px; height: 22px; padding: 0 7px; display: grid; place-items: center;
+  border-radius: 999px; background: #EE2329; color: #fff; font: 800 11.5px/1 var(--fx-font); box-shadow: 0 0 0 2px rgba(0, 0, 0, .15);
+}
