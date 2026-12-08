@@ -119,3 +119,22 @@
   .mh-grid .tall { grid-row: auto; }
   .mh-grid .tall .mh-panel-body { max-height: 430px; }
 }
+
+/* «مراسلة الموظفين» — attachments */
+.mh-att-limit { font-weight: 500; color: var(--tk-muted); font-size: 11.5px; margin-inline-start: 6px; }
+.mh-att-drop { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 12px; row-gap: 2px; width: 100%; padding: 12px 14px; border-radius: 12px; border: 1.5px dashed var(--tk-field-line, var(--tk-line)); background: var(--tk-field, var(--tk-panel-2)); color: var(--tk-ink); text-align: start; cursor: pointer; font: inherit; transition: border-color .15s, background .15s; }
+.mh-att-drop > span { grid-row: span 2; font-size: 22px; }
+.mh-att-drop b { font-size: 14px; }
+.mh-att-drop small { color: var(--tk-muted); font-size: 12px; }
+.mh-att-drop:hover, .mh-att-drop:focus-visible { border-color: var(--tk-red); outline: none; }
+.mh-compose.drag { outline: 2px dashed var(--tk-red); outline-offset: -6px; }
+.mh-compose.drag .mh-att-drop { border-color: var(--tk-red); background: var(--tk-red-soft); }
+.mh-att-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin-top: 10px; }
+.mh-att-list .tk-hint { grid-column: 1 / -1; }
+.mh-att-list.sent { margin: 0; }
+.mh-att { display: grid; gap: 4px; min-width: 0; }
+.mh-att .ch-file { max-width: none; min-width: 0; }
+.mh-att.bad .ch-file { border-color: var(--tk-red); }
+.mh-att-bar { height: 4px; border-radius: 4px; background: var(--tk-line); overflow: hidden; }
+.mh-att-bar i { display: block; height: 100%; background: var(--tk-grad, var(--tk-red)); transition: width .2s; }
+.mh-att-err { color: var(--tk-red-ink, var(--tk-red)); font-size: 12px; }

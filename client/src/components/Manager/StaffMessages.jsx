@@ -1,8 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import api from '../../config/api';
 import { useHostTheme } from '../TrainingKits/KitParts';
+import { FileCard } from '../Chat/ChatThread';
+import { MAX_FILE, errText, fmtSize, saveBlob } from '../Chat/chatApi';
 import '../TrainingKits/TrainingKits.css';
+import '../Chat/Chat.css';
 import './ManagerHub.css';
 
 const PRIORITY = [
@@ -11,6 +14,12 @@ const PRIORITY = [
   { key: 'urgent', label: 'عاجل', tone: 'red' }
 ];
 const R_STATUS = { sent: { label: 'أُرسل', tone: 'mint' }, failed: { label: 'فشل', tone: 'red' }, no_email: { label: 'بلا بريد', tone: 'muted' } };
+const MAX_FILES = 10;
+const EMAIL_ATTACH = 15 * 1024 * 1024; // up to this total the files also travel inside the e-mail
+const downloadFile = async (f) => {
+  const { data } = await api.get(`/staff-messages/files/${f.fileId || f.id}`, { responseType: 'blob', timeout: 0 });
+  saveBlob(data, f.name);
+};
 const when = (at) => new Date(at).toLocaleString('ar-SA-u-ca-gregory-nu-latn', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 /**
@@ -28,6 +37,43 @@ const StaffMessages = ({ sectionLabels = {} }) => {
   const [busy, setBusy] = useState(false);
   const [f, setF] = useState({ subject: '', body: '', priority: 'normal', toAll: false, ids: [] });
   const set = (patch) => setF(x => ({ ...x, ...patch }));
+  // Attachments: uploaded as soon as they are picked.
+  const [files, setFiles] = useState([]);
+  const [drag, setDrag] = useState(false);
+  const fileRef = useRef(null);
+  const patchFile = (key, patch) => setFiles(list => list.map(x => (x.key === key ? { ...x, ...patch } : x)));
+  const uploading = files.some(x => !x.fileId && !x.error);
+  const ready = files.filter(x => x.fileId);
+  const total = ready.reduce((a, x) => a + x.size, 0);
+
+  const addFiles = async (list) => {
+    const picked = Array.from(list || []);
+    if (!picked.length) return;
+    const room = MAX_FILES - files.length;
+    if (room <= 0) { toast.error(`الحد الأقصى ${MAX_FILES} مرفقات`); return; }
+    if (picked.length > room) toast.warn(`أُضيف أول ${room} فقط — الحد الأقصى ${MAX_FILES} مرفقات`);
+    const items = picked.slice(0, room).map(file => ({ key: `${Date.now()}-${Math.random()}`, file, name: file.name, size: file.size, progress: 0 }));
+    setFiles(x => [...x, ...items]);
+    for (const it of items) {
+      if (it.size > MAX_FILE) { patchFile(it.key, { error: 'أكبر من 50 MB' }); continue; }
+      if (!it.size) { patchFile(it.key, { error: 'ملف فارغ' }); continue; }
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        const { data } = await api.post('/staff-messages/files', it.file, {
+          headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(it.name), 'X-File-Type': it.file.type || 'application/octet-stream' },
+          timeout: 0,
+          onUploadProgress: (e) => { if (e.total) patchFile(it.key, { progress: Math.round((e.loaded / e.total) * 100) }); }
+        });
+        patchFile(it.key, { fileId: data.file.fileId, file: null, progress: 100 });
+      } catch (err) {
+        patchFile(it.key, { error: errText(err, 'تعذّر الرفع') });
+      }
+    }
+  };
+  const removeFile = (x) => {
+    setFiles(list => list.filter(y => y.key !== x.key));
+    if (x.fileId) api.delete(`/staff-messages/files/${x.fileId}`).catch(() => {});
+  };
 
   const load = useCallback(async () => {
     try {
@@ -53,16 +99,20 @@ const StaffMessages = ({ sectionLabels = {} }) => {
     if (!f.subject.trim()) { toast.error('اكتب عنوان الرسالة'); return; }
     if (!f.body.trim()) { toast.error('اكتب نص الرسالة'); return; }
     if (!ids.length) { toast.error('اختر موظفًا واحدًا على الأقل أو «إرسال للكل»'); return; }
-    if (!window.confirm(`إرسال «${f.subject.trim()}» بالبريد الآن إلى ${f.toAll ? `كل الموظفين (${ids.length})` : `${ids.length} موظف`}؟`)) return;
+    if (uploading) { toast.error('انتظر حتى يكتمل رفع المرفقات'); return; }
+    const att = ready.length ? ` مع ${ready.length} ${ready.length === 1 ? 'مرفق' : 'مرفقات'}` : '';
+    if (!window.confirm(`إرسال «${f.subject.trim()}»${att} بالبريد الآن إلى ${f.toAll ? `كل الموظفين (${ids.length})` : `${ids.length} موظف`}؟`)) return;
     setBusy(true);
     try {
       const { data } = await api.post('/staff-messages', {
-        subject: f.subject, body: f.body, priority: f.priority, toAll: f.toAll, employeeIds: f.toAll ? undefined : ids
-      }, { timeout: 120000 });
+        subject: f.subject, body: f.body, priority: f.priority, toAll: f.toAll, employeeIds: f.toAll ? undefined : ids,
+        fileIds: ready.map(x => x.fileId)
+      }, { timeout: 300000 });
       const m = data.message;
       if (m.failedCount) toast.warn(`أُرسلت إلى ${m.sentCount} — تعذّر الإرسال إلى ${m.failedCount}`);
       else toast.success(`أُرسلت الرسالة إلى ${m.sentCount} ${m.sentCount === 1 ? 'موظف' : 'موظفين'}`);
       setF({ subject: '', body: '', priority: 'normal', toAll: false, ids: [] });
+      setFiles([]);
       setOpen(m.messageId);
       load();
     } catch (err) {
@@ -86,7 +136,10 @@ const StaffMessages = ({ sectionLabels = {} }) => {
       )}
 
       <div className="mh-msg">
-        <section className="mh-panel mh-compose">
+        <section className={`mh-panel mh-compose ${drag ? 'drag' : ''}`}
+          onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); setDrag(true); } }}
+          onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false); }}
+          onDrop={(e) => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer.files); }}>
           <header><h4><span aria-hidden="true">✉</span>رسالة جديدة</h4></header>
           <div className="mh-panel-body pad">
             <div className="tk-field">
@@ -105,6 +158,34 @@ const StaffMessages = ({ sectionLabels = {} }) => {
               <label className="tk-lbl" htmlFor="sm-body">نص الرسالة</label>
               <textarea id="sm-body" className="tk-in" rows={8} value={f.body} maxLength={10000} placeholder="اكتب ملاحظتك هنا…" onChange={(e) => set({ body: e.target.value })} />
               <span className="tk-hint">{f.body.length.toLocaleString('en-US')} / 10,000 · يصل بتحية باسم كل موظف وتوقيعك.</span>
+            </div>
+            <div className="tk-field">
+              <span className="tk-lbl">المرفقات <small className="mh-att-limit">أي نوع · حتى 50 MB للملف · {MAX_FILES} ملفات</small></span>
+              <input ref={fileRef} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
+              <button type="button" className="mh-att-drop" onClick={() => fileRef.current?.click()}>
+                <span aria-hidden="true">📎</span>
+                <b>إرفاق ملفات</b>
+                <small>اضغط للاختيار أو اسحب الملفات وأفلتها هنا — PDF، صور، DXF، STL، PowerPoint، Excel…</small>
+              </button>
+              {files.length > 0 && (
+                <div className="mh-att-list">
+                  {files.map(x => (
+                    <div key={x.key} className={`mh-att ${x.error ? 'bad' : ''}`}>
+                      <FileCard compact file={{ name: x.name, size: x.size }}
+                        action={<button type="button" className="ch-dl" onClick={() => removeFile(x)} aria-label={`إزالة ${x.name}`} title="إزالة">✕</button>} />
+                      {!x.fileId && !x.error && <span className="mh-att-bar"><i style={{ width: `${x.progress}%` }} /></span>}
+                      {x.error && <small className="mh-att-err">{x.error}</small>}
+                    </div>
+                  ))}
+                  {ready.length > 0 && (
+                    <span className="tk-hint">
+                      {ready.length} {ready.length === 1 ? 'مرفق' : 'مرفقات'} · {fmtSize(total)} — {total <= EMAIL_ATTACH
+                        ? 'تصل داخل البريد مع رابط تحميل لكل ملف.'
+                        : 'حجمها أكبر من 15 MB، فتصل روابط تحميل في البريد بدل إرفاقها.'}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -139,8 +220,8 @@ const StaffMessages = ({ sectionLabels = {} }) => {
           </div>
           <footer className="mh-send">
             <span>{ids.length ? (f.toAll ? `ستصل إلى كل الموظفين (${ids.length})` : `ستصل إلى ${ids.length} ${ids.length === 1 ? 'موظف' : 'موظفين'}`) : 'لم تختر مستلمين بعد'}</span>
-            <button type="button" className="tk-btn primary" onClick={send} disabled={busy || !mailEnabled || !ids.length || !f.subject.trim() || !f.body.trim()}>
-              {busy ? 'جارٍ الإرسال…' : '✉ إرسال الآن'}
+            <button type="button" className="tk-btn primary" onClick={send} disabled={busy || uploading || !mailEnabled || !ids.length || !f.subject.trim() || !f.body.trim()}>
+              {busy ? 'جارٍ الإرسال…' : uploading ? 'جارٍ رفع المرفقات…' : '✉ إرسال الآن'}
             </button>
           </footer>
         </section>
@@ -157,7 +238,7 @@ const StaffMessages = ({ sectionLabels = {} }) => {
                 <button type="button" className="mh-row" onClick={() => setOpen(isOpen ? null : m.messageId)} aria-expanded={isOpen}>
                   <span className="mh-row-main">
                     <b>{m.subject}</b>
-                    <small><span>{m.toAll ? 'كل الموظفين' : `${m.recipients.length} مستلم`}</span><span>{m.sentBy}</span><time dateTime={m.createdAt}>{when(m.createdAt)}</time></small>
+                    <small><span>{m.toAll ? 'كل الموظفين' : `${m.recipients.length} مستلم`}</span>{m.files?.length > 0 && <span>📎 {m.files.length}</span>}<span>{m.sentBy}</span><time dateTime={m.createdAt}>{when(m.createdAt)}</time></small>
                   </span>
                   <span className="mh-row-side">
                     <span className={`tk-pill ${p.tone}`}>{p.label}</span>
@@ -167,6 +248,11 @@ const StaffMessages = ({ sectionLabels = {} }) => {
                 {isOpen && (
                   <div className="mh-sent-body">
                     <div className="mh-sent-text">{m.body}</div>
+                    {m.files?.length > 0 && (
+                      <div className="mh-att-list sent">
+                        {m.files.map(x => <FileCard key={x.fileId} compact file={x} onDownload={downloadFile} />)}
+                      </div>
+                    )}
                     <div className="mh-sent-to">
                       {m.recipients.map(r => {
                         const st = R_STATUS[r.status] || R_STATUS.sent;

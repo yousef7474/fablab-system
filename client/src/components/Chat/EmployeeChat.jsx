@@ -3,7 +3,7 @@ import { toast } from 'react-toastify';
 import employeeApi from '../../config/employeeApi';
 import ChatThread, { Avatar } from './ChatThread';
 import { NewChatDialog, MembersDialog, ExportDialog, FilesDialog } from './ChatDialogs';
-import { R, errText, listTime } from './chatApi';
+import { R, errText, listTime, SECTION_AR } from './chatApi';
 import '../TrainingKits/TrainingKits.css';
 import './Chat.css';
 
@@ -13,8 +13,9 @@ const LIST_POLL_MS = 8000;
  * Employee dashboard tab «المحادثات»: private chats and groups between
  * employees, with files of any type, saved history and export.
  */
-const EmployeeChat = ({ portalTarget, theme = 'dark', sectionLabels, onUnreadChange }) => {
-  const api = employeeApi;
+// `api` is the axios client of whoever is signed in: employeeApi (employees,
+// the project manager) or the manager dashboard's api.
+const EmployeeChat = ({ api = employeeApi, portalTarget, theme = 'dark', sectionLabels = SECTION_AR, onUnreadChange }) => {
   const [me, setMe] = useState(null);
   const [convs, setConvs] = useState(null);
   const [activeId, setActiveId] = useState(() => sessionStorage.getItem('chatActive') || null);
@@ -106,7 +107,7 @@ const EmployeeChat = ({ portalTarget, theme = 'dark', sectionLabels, onUnreadCha
 
         <main className="ch-main">
           {active && me ? (
-            <ChatThread key={active.id} api={api} conv={active} me={me.employeeId}
+            <ChatThread key={active.id} api={api} conv={active} me={me.employeeId} labels={sectionLabels}
               onBack={() => setActiveId(null)}
               onChanged={load}
               onRead={onRead}

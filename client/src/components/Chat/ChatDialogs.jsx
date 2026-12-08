@@ -25,7 +25,8 @@ export const Layer = ({ target, theme, title, onClose, children, wide, foot }) =
   );
 };
 
-const sectionText = (p, labels) => (p.sections?.length ? p.sections : p.section ? [p.section] : []).map(s => labels?.[s] || s).join(' · ');
+// «المدير» / «مسؤول إدارة المشاريع», then the person's sections.
+const sectionText = (p, labels) => [p.title, ...(p.sections?.length ? p.sections : p.section ? [p.section] : []).map(s => labels?.[s] || s)].filter(Boolean).join(' · ');
 
 const PeoplePicker = ({ people, picked, onToggle, single, onPick, labels }) => {
   const [q, setQ] = useState('');
@@ -153,7 +154,7 @@ export const MembersDialog = ({ api, target, theme, conv, me, labels, onClose, o
             {active.map(m => (
               <div key={m.employeeId} className="ch-member">
                 <Avatar id={m.employeeId} name={m.name} size={36} />
-                <span><b>{m.employeeId === me ? `${m.name} (أنت)` : m.name}</b><small>{labels?.[m.section] || m.section || '—'}</small></span>
+                <span><b>{m.employeeId === me ? `${m.name} (أنت)` : m.name}</b><small>{sectionText(m, labels) || '—'}</small></span>
                 {m.role === 'admin' && <span className="tk-pill red">مشرف</span>}
                 {isAdmin && m.employeeId !== me && (
                   <span className="ch-member-act">

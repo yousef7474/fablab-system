@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import {
-  R, MAX_FILE, errText, uploadChatFile, downloadChatFile, blobUrl, fmtSize, kindOf, extOf,
+  R, MAX_FILE, errText, blobErrText, uploadChatFile, downloadChatFile, blobUrl, fmtSize, kindOf, extOf,
   dayKey, dayText, timeText, initials, colorOf, splitLinks
 } from './chatApi';
 
@@ -40,18 +40,20 @@ const Thumb = ({ api, file, onOpen, onLoad }) => {
   );
 };
 
-export const FileCard = ({ api, file, compact }) => {
+// A file with its type badge. `onDownload` replaces the chat download;
+// `action` replaces the download button (e.g. remove / progress).
+export const FileCard = ({ api, file, compact, onDownload, action }) => {
   const [busy, setBusy] = useState(false);
   const kd = kindOf(file.name);
   const get = async () => {
     setBusy(true);
-    try { await downloadChatFile(api, file); } catch (err) { toast.error(errText(err, 'تعذّر تنزيل الملف')); } finally { setBusy(false); }
+    try { await (onDownload ? onDownload(file) : downloadChatFile(api, file)); } catch (err) { toast.error(await blobErrText(err, 'تعذّر تنزيل الملف')); } finally { setBusy(false); }
   };
   return (
     <div className={`ch-file ${compact ? 'compact' : ''}`}>
       <span className={`ch-ext t-${kd.tone}`}><b>{(extOf(file.name) || 'file').slice(0, 4).toUpperCase()}</b><small>{kd.label}</small></span>
       <span className="ch-file-txt"><b title={file.name}>{file.name}</b><small>{fmtSize(file.size)}</small></span>
-      <button type="button" className="ch-dl" onClick={get} disabled={busy} aria-label={`تنزيل ${file.name}`} title="تنزيل">{busy ? '…' : '⬇'}</button>
+      {action !== undefined ? action : <button type="button" className="ch-dl" onClick={get} disabled={busy} aria-label={`تنزيل ${file.name}`} title="تنزيل">{busy ? '…' : '⬇'}</button>}
     </div>
   );
 };
@@ -88,7 +90,7 @@ const merge = (list, incoming) => {
  * One conversation: history (older pages on scroll up), new messages by
  * polling, text, files (button / drag & drop / paste), read ticks.
  */
-const ChatThread = ({ api, conv, me, onBack, onChanged, onOpenPanel, onRead }) => {
+const ChatThread = ({ api, conv, me, labels, onBack, onChanged, onOpenPanel, onRead }) => {
   const [msgs, setMsgs] = useState(null);
   const [hasMore, setHasMore] = useState(false);
   const [reads, setReads] = useState([]);
@@ -267,7 +269,10 @@ const ChatThread = ({ api, conv, me, onBack, onChanged, onOpenPanel, onRead }) =
   const active = conv.members.filter(x => x.active);
   const subtitle = conv.type === 'group'
     ? `${active.length} أعضاء · ${active.slice(0, 4).map(x => (x.employeeId === me ? 'أنت' : x.name.split(' ')[0])).join('، ')}${active.length > 4 ? '…' : ''}`
-    : (conv.members.find(x => x.employeeId !== me)?.section || 'محادثة خاصة');
+    : (() => {
+      const o = conv.members.find(x => x.employeeId !== me);
+      return [o?.title, o?.section ? (labels?.[o.section] || o.section) : null].filter(Boolean).join(' · ') || 'محادثة خاصة';
+    })();
 
   // Render: day separators, sender runs.
   const rows = [];

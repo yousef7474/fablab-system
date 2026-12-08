@@ -30,6 +30,7 @@ import AssignedTasksBoard from '../Tasks/AssignedTasksBoard';
 import ManagerTaskModal from '../Tasks/ManagerTaskModal';
 import ManagerReview from './ManagerReview';
 import StaffMessages from './StaffMessages';
+import EmployeeChat from '../Chat/EmployeeChat';
 import NotificationsPanel, { useUnreadNotifications } from '../Tasks/NotificationsPanel';
 import '../Admin/Admin.css';
 import './Manager.css';
@@ -106,7 +107,7 @@ const ManagerDashboard = () => {
 
   // Valid tabs for URL persistence
   const [unreadNotifications, , setUnreadNotifications] = useUnreadNotifications(api, 'manager');
-  const validTabs = ['review', 'schedule', 'tasks', 'notifications', 'staff-messages', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'year-calendar', 'settings'];
+  const validTabs = ['review', 'schedule', 'tasks', 'notifications', 'chat', 'staff-messages', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'year-calendar', 'settings'];
 
   // Get initial tab from URL, localStorage, or default to 'schedule'
   const getInitialTab = () => {
@@ -134,6 +135,16 @@ const ManagerDashboard = () => {
     return true;
   });
   const [theme, setTheme] = useState(() => localStorage.getItem('adminTheme') || 'dark');
+  // «المحادثات»: unread messages for the sidebar badge (the chat itself
+  // refreshes it while open).
+  const [chatUnread, setChatUnread] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const tick = () => api.get('/chat/unread').then(({ data }) => { if (live) setChatUnread(data.total || 0); }).catch(() => {});
+    tick();
+    const t = setInterval(tick, 20000);
+    return () => { live = false; clearInterval(t); };
+  }, []);
 
   // Task modal state
   const [showTaskModal, setShowTaskModal] = useState(false);
@@ -2729,6 +2740,23 @@ const ManagerDashboard = () => {
             )}
           </button>
           <button
+            className={`nav-item ${activeTab === 'chat' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('chat'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
+            aria-label={chatUnread ? `المحادثات — ${chatUnread} غير مقروءة` : 'المحادثات'}
+            title={isRTL ? 'محادثات مع الموظفين' : 'Chat with employees'}
+            style={{ position: 'relative' }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            </svg>
+            {sidebarOpen && <span>{isRTL ? 'المحادثات' : 'Chat'}</span>}
+            {chatUnread > 0 && (
+              <span className="tq-badge" style={sidebarOpen ? undefined : { position: 'absolute', top: 2, insetInlineEnd: 2, minWidth: 16, height: 16, fontSize: 10, padding: '0 4px' }}>
+                {chatUnread > 99 ? '99+' : chatUnread}
+              </span>
+            )}
+          </button>
+          <button
             className={`nav-item ${activeTab === 'staff-messages' ? 'active' : ''}`}
             onClick={() => { setActiveTab('staff-messages'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
             title={isRTL ? 'مراسلة الموظفين بالبريد' : 'Message employees'}
@@ -2934,6 +2962,8 @@ const ManagerDashboard = () => {
             <div className="header-title">
               <h1>{activeTab === 'review'
               ? (isRTL ? 'المراجعة الشاملة' : 'Review')
+              : activeTab === 'chat'
+              ? (isRTL ? 'المحادثات' : 'Chat')
               : activeTab === 'staff-messages'
               ? (isRTL ? 'مراسلة الموظفين' : 'Message Staff')
               : activeTab === 'schedule'
@@ -2970,6 +3000,8 @@ const ManagerDashboard = () => {
             }</h1>
             <p>{activeTab === 'review'
               ? (isRTL ? 'ما ينتظر قرارك وآخر المستجدات في المنصة' : 'What waits for you and the latest updates')
+              : activeTab === 'chat'
+              ? (isRTL ? 'محادثات خاصة ومجموعات مع الموظفين ومشاركة الملفات' : 'Private and group chats with employees')
               : activeTab === 'staff-messages'
               ? (isRTL ? 'إرسال ملاحظات فورية لبريد الموظفين' : 'E-mail notes to employees instantly')
               : activeTab === 'schedule'
@@ -3778,6 +3810,7 @@ const ManagerDashboard = () => {
         {/* Tasks Content with Filter Tabs */}
         {activeTab === 'review' && <ManagerReview onNavigate={setActiveTab} />}
         {activeTab === 'staff-messages' && <StaffMessages sectionLabels={sectionLabels} />}
+        {activeTab === 'chat' && <EmployeeChat api={api} theme={theme} sectionLabels={sectionLabels} onUnreadChange={setChatUnread} />}
         {activeTab === 'tasks' && (
           <div className="tasks-content">
             <AssignedTasksBoard

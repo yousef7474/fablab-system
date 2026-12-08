@@ -1,13 +1,13 @@
 const express = require('express');
 const ctrl = require('../controllers/chatController');
-const employeeAuth = require('../middleware/employeeAuth');
+const chatAuth = require('../middleware/chatAuth');
 
 // «المحادثات» — employee chat (private + groups, files, export).
 const router = express.Router();
 const rawFile = express.raw({ type: () => true, limit: '50mb' });
 const rawThumb = express.raw({ type: () => true, limit: '512kb' });
 
-router.use(employeeAuth);
+router.use(chatAuth); // employees and the manager
 router.get('/people', ctrl.people);
 router.get('/unread', ctrl.unread);
 router.get('/conversations', ctrl.list);

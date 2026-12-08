@@ -108,6 +108,7 @@ const ProductRequestFile = require('./ProductRequestFile');
 const CustodyRecord = require('./CustodyRecord');
 const CustodyFile = require('./CustodyFile');
 const StaffMessage = require('./StaffMessage');
+const StaffMessageFile = require('./StaffMessageFile');
 const { ChatConversation, ChatMember, ChatMessage, ChatFile } = require('./Chat');
 const MediaRequest = require('./MediaRequest');
 const MediaRequestEvent = require('./MediaRequestEvent');
@@ -457,7 +458,10 @@ CustodyRecord.hasMany(CustodyFile, { foreignKey: 'recordId', as: 'files', onDele
 // Employee chat
 ChatConversation.hasMany(ChatMember, { foreignKey: 'conversationId', as: 'members', onDelete: 'CASCADE' });
 ChatMember.belongsTo(ChatConversation, { foreignKey: 'conversationId', as: 'conversation' });
-ChatMember.belongsTo(Employee, { foreignKey: 'employeeId', as: 'employee' });
+StaffMessage.hasMany(StaffMessageFile, { foreignKey: 'messageId', as: 'files', constraints: false });
+
+// A chat member is an employee or a manager login (Admin), so no FK to employees.
+ChatMember.belongsTo(Employee, { foreignKey: 'employeeId', as: 'employee', constraints: false });
 ChatConversation.hasMany(ChatMessage, { foreignKey: 'conversationId', as: 'messages', onDelete: 'CASCADE' });
 ChatMessage.belongsTo(Employee, { foreignKey: 'senderId', as: 'sender', constraints: false });
 ChatConversation.hasMany(ChatFile, { foreignKey: 'conversationId', as: 'files', onDelete: 'CASCADE' });
@@ -965,6 +969,22 @@ const syncDatabase = async () => {
 
     await sequelize.sync({ alter: true });
     console.log('✅ Database synchronized successfully.');
+
+    // Chat members can be the manager (an Admin), not only employees:
+    // drop the foreign key chat_members.employeeId → employees made by
+    // the first version of the chat.
+    try {
+      await sequelize.query(`
+        DO $$ DECLARE r record; BEGIN
+          FOR r IN SELECT con.conname FROM pg_constraint con
+                     JOIN pg_class rel ON rel.oid = con.conrelid
+                     JOIN pg_attribute att ON att.attrelid = rel.oid AND att.attnum = ANY(con.conkey)
+                    WHERE rel.relname = 'chat_members' AND con.contype = 'f' AND att.attname = 'employeeId'
+          LOOP EXECUTE format('ALTER TABLE chat_members DROP CONSTRAINT %I', r.conname); END LOOP;
+        END $$;`);
+    } catch (migrationError) {
+      console.log('chat_members FK migration note:', migrationError.message);
+    }
 
     // Print3D requests: add the multi-file `files` JSON column and
     // backfill it from the legacy single-file columns for any existing
@@ -1617,6 +1637,7 @@ module.exports = {
   CustodyRecord,
   CustodyFile,
   StaffMessage,
+  StaffMessageFile,
   ChatConversation,
   ChatMember,
   ChatMessage,
