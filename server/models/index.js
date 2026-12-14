@@ -82,6 +82,7 @@ const PaymentSubmission = require('./PaymentSubmission');
 const PaymentCoupon = require('./PaymentCoupon');
 const FabForm = require('./FabForm');
 const FabFormResponse = require('./FabFormResponse');
+const FabFormCheckin = require('./FabFormCheckin');
 const WorkspaceRequest = require('./WorkspaceRequest');
 const WorkspaceDayLog = require('./WorkspaceDayLog');
 const WorkspaceAttendance = require('./WorkspaceAttendance');
@@ -967,6 +968,17 @@ const syncDatabase = async () => {
       }
     }
 
+    // Training kits: who holds a just-sent kit's review (PM or manager).
+    try {
+      await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "reviewLockBy" VARCHAR(10)`);
+      await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "reviewLockName" VARCHAR(200)`);
+      await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "reviewLockAt" TIMESTAMP WITH TIME ZONE`);
+    } catch (migrationError) {
+      if (!/does not exist/i.test(migrationError.message)) {
+        console.log('training_kits.reviewLock migration note:', migrationError.message);
+      }
+    }
+
     await sequelize.sync({ alter: true });
     console.log('✅ Database synchronized successfully.');
 
@@ -1611,6 +1623,7 @@ module.exports = {
   PaymentCoupon,
   FabForm,
   FabFormResponse,
+  FabFormCheckin,
   WorkspaceRequest,
   WorkspaceDayLog,
   WorkspaceAttendance,

@@ -2,7 +2,7 @@
 // know about a document type: its routes, number format, wording, how to
 // read its data, and which files / printable parts it carries. Training
 // kits are defined here; execution plans add their own kind the same way.
-import { fmtKitNo, normalize, diffData } from './kitModel';
+import { fmtKitNo, normalize, diffData, statusOf } from './kitModel';
 import { formParts } from './kitForms';
 
 // /<base>/mine/:id, /<base>/pm/<items>/:id, /<base>/admin/<items>/:id
@@ -23,7 +23,8 @@ export const routesFor = (base, items) => ({
     file: (fid) => `${base}/pm/files/${fid}`,
     doc: (id) => `${base}/pm/${items}/${id}/document`,
     zip: (id) => `${base}/pm/${items}/${id}/zip`,
-    decide: (id) => `${base}/pm/${items}/${id}/decide`
+    decide: (id) => `${base}/pm/${items}/${id}/decide`,
+    release: (id) => `${base}/pm/${items}/${id}/release`
   },
   admin: {
     list: `${base}/admin/${items}`,
@@ -32,6 +33,7 @@ export const routesFor = (base, items) => ({
     doc: (id) => `${base}/admin/${items}/${id}/document`,
     zip: (id) => `${base}/admin/${items}/${id}/zip`,
     decide: (id) => `${base}/admin/${items}/${id}/decide`,
+    release: (id) => `${base}/admin/${items}/${id}/release`,
     remove: (id) => `${base}/admin/${items}/${id}`
   }
 });
@@ -53,6 +55,15 @@ export const KIT_KIND = {
   untitled: 'برنامج تدريبي بلا اسم',
   docTab: '📄 الحقيبة',
   archive: '«الحقائب المعتمدة»',
+  // A sent kit reaches the PM and the manager together; whoever opens it
+  // first holds the review (kit.lock), and the manager's approval is final.
+  direct: true,
+  statusOf: (k) => {
+    if (k?.status !== 'pm_review') return statusOf(k);
+    if (k.lock?.by === 'manager') return { label: 'قيد مراجعة المدير', tone: 'cyan' };
+    if (k.lock?.by === 'pm') return { label: 'قيد مراجعة إدارة المشاريع', tone: 'amber' };
+    return { label: 'بانتظار المراجعة', tone: 'amber' };
+  },
   approvedMine: ' يمكنك طلب ورشة منها من زر «🛠 طلب ورشة من هذه الحقيبة».',
   normalize,
   diff: diffData,

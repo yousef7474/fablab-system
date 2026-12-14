@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const { Op, fn, col } = require('sequelize');
 const { sequelize } = require('../config/database');
-const { FabForm, FabFormResponse, PaymentPage, PaymentSubmission, Settings } = require('../models');
+const { FabForm, FabFormResponse, FabFormCheckin, PaymentPage, PaymentSubmission, Settings } = require('../models');
 const { rateLimited } = require('../utils/siteContent');
 const { FormError, validateFields, cleanAnswers, respondentOf, LIQAA_FORM, LIQAA_SURVEY } = require('../utils/fabForms');
 const { sendFormConfirmation } = require('../utils/fabFormEmail');
@@ -329,7 +329,7 @@ exports.duplicateForm = async (req, res) => {
     }
     const { formId, createdAt, updatedAt, ...rest } = src.toJSON();
     const form = await FabForm.create({
-      ...rest, slug, title: `${src.title} (نسخة)`.slice(0, 200), isActive: false,
+      ...rest, slug, title: `${src.title} (نسخة)`.slice(0, 200), isActive: false, attendanceDays: [],
       createdBy: _who(req), updatedBy: _who(req)
     });
     res.status(201).json({ form: await _oneFormJson(form) });
@@ -349,6 +349,7 @@ exports.deleteForm = async (req, res) => {
       });
     }
     await sequelize.transaction(async (t) => {
+      await FabFormCheckin.destroy({ where: { formId: form.formId }, transaction: t });
       await FabFormResponse.destroy({ where: { formId: form.formId }, transaction: t });
       await FabForm.update({ parentFormId: null }, { where: { parentFormId: form.formId }, transaction: t });
       await form.destroy({ transaction: t });
@@ -374,13 +375,15 @@ exports.listResponses = async (req, res) => {
       if (!cur || (cur.status === 'rejected' && p.status !== 'rejected')) payOf[p.formResponseId] = p;
     });
     const pages = await _payPages([form.paymentPageId]);
+    const daysOf = await _checkinDays(form.formId);
     res.json({
-      form: _formJson(form, responses.length, pages),
+      form: { ..._formJson(form, responses.length, pages), attendDays: _attendDays(form) },
       responses: responses.map(r => {
         const { payToken, attendToken, ...rest } = r.toJSON();
         const p = payOf[r.responseId];
         return {
           ...rest,
+          attended: daysOf[r.responseId] || [],
           payment: p ? { reference: p.reference, status: p.status, amount: Number(p.amount), method: p.method, createdAt: p.createdAt } : null
         };
       })
@@ -392,8 +395,142 @@ exports.deleteResponse = async (req, res) => {
   try {
     const r = await FabFormResponse.findByPk(req.params.responseId);
     if (!r) return res.status(404).json({ message: 'Response not found', messageAr: 'الرد غير موجود' });
+    await FabFormCheckin.destroy({ where: { responseId: r.responseId } });
     await r.destroy();
     res.json({ ok: true });
+  } catch (e) { _fail(res, e); }
+};
+
+// ---------- attendance taken at the event («التحضير») ----------
+// Staff tick who actually came, per event day. The days are the form's
+// `attendanceDays`, or else the day of eventStartsAt (Riyadh time).
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_DAYS = 60;
+const _isDay = (d) => DAY_RE.test(String(d || '')) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
+const _riyadhDay = (d) => new Date(new Date(d).getTime() + 3 * 3600e3).toISOString().slice(0, 10);
+const _attendDays = (form) => {
+  const list = (Array.isArray(form.attendanceDays) ? form.attendanceDays : []).filter(_isDay);
+  if (list.length) return [...new Set(list)].sort();
+  return form.eventStartsAt ? [_riyadhDay(form.eventStartsAt)] : [];
+};
+// responseId → ['YYYY-MM-DD', …]
+const _checkinDays = async (formId) => {
+  const rows = await FabFormCheckin.findAll({ where: { formId }, attributes: ['responseId', 'day'], order: [['day', 'ASC']], raw: true });
+  return rows.reduce((m, r) => { (m[r.responseId] = m[r.responseId] || []).push(String(r.day).slice(0, 10)); return m; }, {});
+};
+const _phoneOf = (r, fields) => {
+  const f = (r.fieldsSnapshot?.length ? r.fieldsSnapshot : fields || []).find(x => x.type === 'phone' && r.answers?.[x.id]);
+  return f ? String(r.answers[f.id]) : null;
+};
+const _sheetForm = async (req, res) => {
+  const form = UUID_RE.test(String(req.params.id)) ? await FabForm.findByPk(req.params.id) : null;
+  if (!form) { res.status(404).json({ message: 'Form not found', messageAr: 'النموذج غير موجود' }); return null; }
+  if (form.kind === 'survey') { res.status(400).json({ message: 'Surveys have no attendance', messageAr: 'التحضير لنماذج التسجيل فقط' }); return null; }
+  return form;
+};
+const _markJson = (c) => ({ at: c.createdAt, by: c.checkedBy || null });
+
+// GET /api/fablab-forms/:id/attendance — everyone registered, with the
+// days they were marked present.
+exports.attendanceSheet = async (req, res) => {
+  try {
+    const form = await _sheetForm(req, res);
+    if (!form) return;
+    const [responses, checks] = await Promise.all([
+      FabFormResponse.findAll({ where: { formId: form.formId }, order: [['createdAt', 'ASC']] }),
+      FabFormCheckin.findAll({ where: { formId: form.formId } })
+    ]);
+    const marks = {};
+    checks.forEach(c => { (marks[c.responseId] = marks[c.responseId] || {})[String(c.day).slice(0, 10)] = _markJson(c); });
+    const pays = form.paymentPageId && responses.length ? await PaymentSubmission.findAll({
+      attributes: ['formResponseId', 'status', 'createdAt'],
+      where: { formResponseId: { [Op.in]: responses.map(r => r.responseId) } },
+      order: [['createdAt', 'DESC']]
+    }) : [];
+    const payOf = {};
+    pays.forEach(p => {
+      const cur = payOf[p.formResponseId];
+      if (!cur || (cur.status === 'rejected' && p.status !== 'rejected')) payOf[p.formResponseId] = p;
+    });
+    res.json({
+      form: {
+        formId: form.formId, title: form.title, slug: form.slug, eventStartsAt: form.eventStartsAt,
+        attendanceDays: form.attendanceDays || [], days: _attendDays(form), hasPayment: !!form.paymentPageId
+      },
+      people: responses.map((r, i) => ({
+        responseId: r.responseId,
+        n: i + 1,
+        reference: r.reference,
+        name: r.respondentName,
+        email: r.respondentEmail,
+        phone: _phoneOf(r, form.fields),
+        rsvp: r.attendance || null,
+        payment: payOf[r.responseId]?.status || null,
+        createdAt: r.createdAt,
+        marks: marks[r.responseId] || {}
+      }))
+    });
+  } catch (e) { _fail(res, e); }
+};
+
+// PUT /api/fablab-forms/:id/attendance { day, responseIds: [...], present }
+// — any admin (the staff at the door).
+exports.markAttendance = async (req, res) => {
+  try {
+    const form = await _sheetForm(req, res);
+    if (!form) return;
+    const day = String(req.body?.day || '');
+    const days = _attendDays(form);
+    if (!days.includes(day)) return res.status(400).json({ message: 'Not one of the event days', messageAr: 'هذا اليوم ليس من أيام الفعالية' });
+    const ids = [...new Set((Array.isArray(req.body?.responseIds) ? req.body.responseIds : []).map(String).filter(x => UUID_RE.test(x)))].slice(0, 5000);
+    if (!ids.length) return res.status(400).json({ message: 'Nobody chosen', messageAr: 'لم يُحدَّد أي مسجّل' });
+    const found = (await FabFormResponse.findAll({ where: { formId: form.formId, responseId: { [Op.in]: ids } }, attributes: ['responseId'], raw: true })).map(r => r.responseId);
+    if (!found.length) return res.status(404).json({ message: 'Response not found', messageAr: 'المسجّل غير موجود' });
+    // The default day (from eventStartsAt) becomes a fixed day once used,
+    // so moving the event later doesn't hide the attendance taken.
+    if (!(form.attendanceDays || []).length) await form.update({ attendanceDays: days });
+    if (req.body?.present === false) {
+      await FabFormCheckin.destroy({ where: { formId: form.formId, day, responseId: { [Op.in]: found } } });
+    } else {
+      await FabFormCheckin.bulkCreate(
+        found.map(responseId => ({ formId: form.formId, responseId, day, checkedBy: _who(req) })),
+        { ignoreDuplicates: true }
+      );
+    }
+    const now = await FabFormCheckin.findAll({ where: { formId: form.formId, day, responseId: { [Op.in]: found } } });
+    const marks = Object.fromEntries(found.map(id => [id, null]));
+    now.forEach(c => { marks[c.responseId] = _markJson(c); });
+    res.json({ day, marks, present: await FabFormCheckin.count({ where: { formId: form.formId, day } }) });
+  } catch (e) { _fail(res, e); }
+};
+
+// PUT /api/fablab-forms/:id/attendance/days { days: ['YYYY-MM-DD', …], force }
+// — manager. Taking away a day that has attendance needs force=true and
+// deletes that day's ticks.
+exports.setAttendanceDays = async (req, res) => {
+  try {
+    const form = await _sheetForm(req, res);
+    if (!form) return;
+    const raw = Array.isArray(req.body?.days) ? req.body.days.map(String) : null;
+    if (!raw) return res.status(400).json({ message: 'Send the days', messageAr: 'أرسل أيام الفعالية' });
+    if (raw.some(d => !_isDay(d))) return res.status(400).json({ message: 'Invalid date', messageAr: 'تاريخ غير صحيح' });
+    const next = [...new Set(raw)].sort();
+    if (next.length > MAX_DAYS) return res.status(400).json({ message: `At most ${MAX_DAYS} days`, messageAr: `الحد الأقصى ${MAX_DAYS} يومًا` });
+    const after = _attendDays({ attendanceDays: next, eventStartsAt: form.eventStartsAt });
+    const gone = _attendDays(form).filter(d => !after.includes(d));
+    const used = gone.length ? await FabFormCheckin.count({ where: { formId: form.formId, day: { [Op.in]: gone } } }) : 0;
+    if (used && req.body?.force !== true) {
+      return res.status(409).json({
+        message: `${used} attendance marks on the removed days`, messageAr: `يوجد ${used} تحضيرًا مسجّلًا في الأيام المحذوفة`,
+        count: used, code: 'HAS_CHECKINS'
+      });
+    }
+    await sequelize.transaction(async (transaction) => {
+      if (used) await FabFormCheckin.destroy({ where: { formId: form.formId, day: { [Op.in]: gone } }, transaction });
+      await form.update({ attendanceDays: next, updatedBy: _who(req) }, { transaction });
+    });
+    res.json({ attendanceDays: next, days: _attendDays(form), removed: used });
   } catch (e) { _fail(res, e); }
 };
 
@@ -572,6 +709,7 @@ exports.seedFabForms = async () => {
     ['fab_forms', 'reminderMessage', 'TEXT'],
     ['fab_forms', 'kind', `VARCHAR(10) NOT NULL DEFAULT 'form'`],
     ['fab_forms', 'parentFormId', 'UUID'],
+    ['fab_forms', 'attendanceDays', `JSON NOT NULL DEFAULT '[]'::json`],
     ['fab_form_responses', 'payToken', 'UUID'],
     ['fab_form_responses', 'remindersSent', `JSON NOT NULL DEFAULT '[]'::json`],
     ['fab_form_responses', 'attendance', 'VARCHAR(10)'],

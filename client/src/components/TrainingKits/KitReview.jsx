@@ -29,6 +29,7 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
   const [delOpen, setDelOpen] = useState(false);
   const [delText, setDelText] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [releasing, setReleasing] = useState(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -63,7 +64,25 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
   }, [kit, version, kind]);
 
   const no = kit ? kind.fmtNo(numberOfDoc(kit)) : '';
-  const myTurn = kit && ((scope === 'pm' && kit.status === 'pm_review') || (scope === 'admin' && kit.status === 'manager_review'));
+  // Kits (kind.direct) reach the PM and the manager together: whoever
+  // opened it first holds the review; the other sees who has it.
+  const heldByOther = !!(kind.direct && kit?.lockMessage);
+  const isDirect = !!(kind.direct && scope === 'admin' && kit?.status === 'pm_review');
+  const myTurn = kit && !heldByOther && ((scope === 'pm' && kit.status === 'pm_review')
+    || (scope === 'admin' && (kit.status === 'manager_review' || isDirect)));
+  const release = async () => {
+    setReleasing(true);
+    try {
+      const { data } = await api.post(R.release(kitId));
+      setKit(data);
+      toast.success(`أُلغي الحجز — ${g(kind, 'أصبحت', 'أصبح')} ${kind.the} ${g(kind, 'متاحة', 'متاحًا')} للمراجعة من جديد`);
+      onChanged?.(data);
+    } catch (err) {
+      toast.error(errorText(err, 'تعذّر إلغاء الحجز'));
+    } finally {
+      setReleasing(false);
+    }
+  };
   const decide = async (decision) => {
     if (decision === 'return' && !comment.trim()) { toast.error(`اكتب الملاحظات المطلوب تعديلها قبل إعادة ${kind.the}`); return; }
     setDeciding(true);
@@ -78,6 +97,8 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
       onChanged?.(data);
     } catch (err) {
       toast.error(errorText(err, 'تعذّر حفظ القرار'));
+      // Someone else holds the review now: show who.
+      if (err?.response?.data?.code === 'HELD') load();
     } finally {
       setDeciding(false);
     }
@@ -138,7 +159,7 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
           <div className="tk-review">
             <div className="tk-rv-head">
               <div className="ttl">
-                <div className="sub"><span className="mono">{no}</span><StatusPill kit={kit} m={kind.m} />{kit.author?.name && <span>إعداد: <b>{kit.author.name}</b></span>}{kit.submittedAt && <span>آخر إرسال: {fmtDateTime(kit.submittedAt)}</span>}</div>
+                <div className="sub"><span className="mono">{no}</span><StatusPill kit={kit} m={kind.m} statusOf={kind.statusOf} />{kit.author?.name && <span>إعداد: <b>{kit.author.name}</b></span>}{kit.submittedAt && <span>آخر إرسال: {fmtDateTime(kit.submittedAt)}</span>}</div>
                 <h2>{kit.title || kind.untitled}</h2>
               </div>
               {(kit.versions || []).length > 0 && (
@@ -153,12 +174,39 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
               <button type="button" className="tk-btn" onClick={zip} disabled={zipping}>{zipping ? '⏳' : '⬇'} <span className="hide-sm">{zipping ? 'جارٍ التجهيز…' : 'تنزيل الكل (ZIP)'}</span></button>
             </div>
 
+            {heldByOther && (
+              <div className="tk-note amber" role="status">
+                <span className="tk-note-ico">🔒</span>
+                <div>
+                  <b>{kit.lockMessage}</b>
+                  {kit.lock?.at ? `منذ ${fmtDateTime(kit.lock.at)}. ` : ''}يمكنك الاطلاع على {kind.the}، {g(kind, 'وتعود', 'ويعود')} القرار {g(kind, 'إليها', 'إليه')} أولًا. {scope === 'admin'
+                    ? `إن ${g(kind, 'اعتمدتها', 'اعتمده')} إدارة المشاريع ${g(kind, 'تصلك', 'يصلك')} للاعتماد النهائي.`
+                    : `إن ${g(kind, 'اعتمدها', 'اعتمده')} المدير ${g(kind, 'تُعتمد', 'يُعتمد')} نهائيًا.`}
+                </div>
+              </div>
+            )}
+            {kind.direct && kit.lockMine && kit.status === 'pm_review' && (
+              <div className="tk-note cyan" role="status">
+                <span className="tk-note-ico">🔐</span>
+                <div>
+                  <b>{g(kind, 'هذه', 'هذا')} {kind.the} {g(kind, 'محجوزة', 'محجوز')} لمراجعتك</b>
+                  {scope === 'admin' ? 'لن تستطيع إدارة المشاريع مراجعتها' : 'لن يستطيع المدير مراجعتها'} حتى تتخذ قرارك أو تلغي الحجز.
+                </div>
+                <button type="button" className="tk-btn sm ghost" style={{ marginInlineStart: 'auto', alignSelf: 'center' }} onClick={release} disabled={releasing}>
+                  {releasing ? '…' : '🔓 إلغاء الحجز'}
+                </button>
+              </div>
+            )}
             {myTurn && (
               <section className="tk-decision" aria-labelledby="tk-dec-title">
                 <h3 id="tk-dec-title">قرارك على الإصدار {kit.currentVersion}</h3>
                 <p className="tk-muted-s" style={{ margin: 0 }}>
                   {scope === 'pm'
                     ? `اعتمادك يرسل ${kind.the} إلى المدير للاعتماد النهائي. الإعادة ${g(kind, 'ترجعها', 'ترجعه')} للموظف مع ملاحظاتك ${g(kind, 'ليعدّلها', 'ليعدّله')} ويرسل إصدارًا جديدًا.`
+                    : isDirect
+                    ? `${g(kind, 'وصلتك', 'وصلك')} ${kind.the} مباشرة: اعتمادك نهائي دون المرور بإدارة المشاريع، ${g(kind, 'وتُحفظ', 'ويُحفظ')} في ${kind.archive}. الإعادة ${g(kind, 'ترجعها', 'ترجعه')} للموظف مع ملاحظاتك.`
+                    : kind.direct
+                    ? `اعتمادك نهائي ويحفظ ${kind.the} في ${kind.archive}. الإعادة ${g(kind, 'ترجعها', 'ترجعه')} للموظف مع ملاحظاتك، ثم ${g(kind, 'تعود', 'يعود')} للمراجعة بعد التعديل.`
                     : `اعتمادك نهائي ويحفظ ${kind.the} في ${kind.archive}. الإعادة ${g(kind, 'ترجعها للموظف، ثم تمر', 'ترجعه للموظف، ثم يمر')} على مسؤول إدارة المشاريع قبل أن ${g(kind, 'تعود', 'يعود')} إليك.`}
                 </p>
                 <AutoArea rows={3} value={comment} onChange={setComment} placeholder="الملاحظات — مطلوبة عند الإعادة، واختيارية عند الاعتماد" aria-label="ملاحظات القرار" />

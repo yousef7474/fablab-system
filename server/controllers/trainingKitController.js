@@ -1,6 +1,7 @@
 // Training kits (الحقائب التدريبية): the employee fills the kit template
 // (with its attachment forms) and sends it through the shared review flow
-// — project manager, then manager. See reviewFlow.js.
+// — project manager, then manager; or the manager directly, whoever opens
+// it first. See reviewFlow.js.
 const { sequelize } = require('../config/database');
 const { TrainingKit, TrainingKitVersion, TrainingKitFile, MediaRequest, MediaRequestEvent, MediaRequestFile } = require('../models');
 const { renderKitDocument, renderKitPart, fmtKitNo } = require('../utils/trainingKitDoc');
@@ -83,6 +84,9 @@ const fileIdsOf = (data) => {
 const flow = createReviewFlow({
   Doc: TrainingKit,
   trash: true,
+  // Sent kits reach the PM and the manager together; the manager can
+  // approve directly (see reviewFlow.js).
+  directManager: true,
   Version: TrainingKitVersion,
   File: TrainingKitFile,
   ID: 'kitId',

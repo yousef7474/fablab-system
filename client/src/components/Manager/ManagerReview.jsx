@@ -37,7 +37,15 @@ const ago = (at) => {
   if (s < 7 * 86400) return `قبل ${Math.floor(s / 86400)} أيام`;
   return d.toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { day: 'numeric', month: 'short' });
 };
-const docStatus = (r) => (r.type === 'media' ? (MEDIA_STATUS[r.status] || DOC_STATUS.draft) : (DOC_STATUS[r.status] || DOC_STATUS.draft));
+// A just-sent training kit reaches the PM and the manager together.
+const KIT_SENT = {
+  none: { label: 'بانتظار مراجعتك أو إدارة المشاريع', tone: 'amber' },
+  manager: { label: 'قيد مراجعتك', tone: 'cyan' },
+  pm: { label: 'قيد مراجعة إدارة المشاريع', tone: 'amber' }
+};
+const docStatus = (r) => (r.type === 'media' ? (MEDIA_STATUS[r.status] || DOC_STATUS.draft)
+  : r.kitLock !== undefined && r.status === 'pm_review' ? KIT_SENT[r.kitLock || 'none']
+  : (DOC_STATUS[r.status] || DOC_STATUS.draft));
 const sar = (n) => (n == null ? '' : `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })} ر.س`);
 
 const Pill = ({ tone, children }) => <span className={`tk-pill ${tone || 'muted'}`}>{children}</span>;

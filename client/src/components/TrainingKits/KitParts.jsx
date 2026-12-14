@@ -130,7 +130,7 @@ export const Modal = ({ children, onClose, labelledBy }) => {
 
 // ── History of versions + reviewer comments + what changed ──────
 
-const Step = ({ who, role, decision, comment, at, the }) => {
+const Step = ({ who, role, decision, comment, at, the, direct = false }) => {
   if (!decision) {
     return (
       <div className="tk-step">
@@ -145,7 +145,7 @@ const Step = ({ who, role, decision, comment, at, the }) => {
       <span className={`ico ${ok ? 'ok' : 'back'}`}>{ok ? '✓' : '↩'}</span>
       <div>
         <span className="who">{who || role}</span>{' '}
-        <span>{ok ? (role === 'المدير' ? `اعتمد ${the}` : 'اعتمدت المراجعة وأرسلتها للمدير') : `أعاد ${the} للتعديل`}</span>{' '}
+        <span>{ok ? (role === 'المدير' ? `اعتمد ${the}${direct ? ' مباشرةً' : ''}` : 'اعتمدت المراجعة وأرسلتها للمدير') : `أعاد ${the} للتعديل`}</span>{' '}
         <span className="when">· {fmtDateTime(at)}</span>
         {comment && <div className="cmt">{comment}</div>}
       </div>
@@ -175,9 +175,10 @@ export const KitHistory = ({ versions = [], onView, currentVersion, diff = diffD
               {v.managerDecision === 'approved' && <span className="tk-pill mint">الإصدار المعتمد</span>}
             </div>
             {v.note && <div className="tk-ver-note"><b>ما الذي تغيّر (من مُعدّ الحقيبة):</b>{v.note}</div>}
-            <Step role="مسؤول إدارة المشاريع" who={v.pmName} decision={v.pmDecision} comment={v.pmComment} at={v.pmAt} the={the} />
+            {/* The manager may have decided directly, without the PM step. */}
+            {(v.pmDecision || !v.managerDecision) && <Step role="مسؤول إدارة المشاريع" who={v.pmName} decision={v.pmDecision} comment={v.pmComment} at={v.pmAt} the={the} />}
             {(v.pmDecision === 'approved' || v.managerDecision) && (
-              <Step role="المدير" who={v.managerName} decision={v.managerDecision} comment={v.managerComment} at={v.managerAt} the={the} />
+              <Step role="المدير" who={v.managerName} decision={v.managerDecision} comment={v.managerComment} at={v.managerAt} the={the} direct={!v.pmDecision} />
             )}
             <div className="tk-ver-actions">
               {onView && <button type="button" className="tk-btn sm" onClick={() => onView(v.versionNumber)}>📄 عرض هذا الإصدار</button>}

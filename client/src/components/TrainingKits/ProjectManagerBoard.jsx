@@ -76,9 +76,11 @@ const TABS = [
   { key: 'approved', label: 'المعتمدة', icon: '✓' },
   { key: 'all', label: 'الكل', icon: '🗂' }
 ];
+// A just-sent training kit the manager opened first is with the manager.
+const heldByManager = (k) => k.status === 'pm_review' && k.lock?.by === 'manager';
 const inTab = (k, key) => ({
-  queue: ['pm_review', 'brief_pm'].includes(k.status),
-  manager: ['manager_review', 'brief_manager'].includes(k.status),
+  queue: ['pm_review', 'brief_pm'].includes(k.status) && !heldByManager(k),
+  manager: ['manager_review', 'brief_manager'].includes(k.status) || heldByManager(k),
   returned: ['returned', 'intake', 'design', 'admin_check', 'employee_check', 'returned_employee'].includes(k.status),
   approved: k.status === 'approved',
   all: true

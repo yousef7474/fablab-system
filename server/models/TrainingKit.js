@@ -34,7 +34,8 @@ const TrainingKit = sequelize.define('TrainingKit', {
     type: DataTypes.INTEGER,
     defaultValue: 0
   },
-  // draft → pm_review → manager_review → approved; a reviewer can send
+  // draft → pm_review → manager_review → approved (or pm_review → approved
+  // when the manager reviews it directly); a reviewer can send
   // it back (returned, with returnedBy = 'pm' | 'manager').
   status: {
     type: DataTypes.STRING(20),
@@ -59,6 +60,22 @@ const TrainingKit = sequelize.define('TrainingKit', {
   },
   approvedVersion: {
     type: DataTypes.INTEGER,
+    allowNull: true
+  },
+  // Training kits reach the project manager and the manager together
+  // (status 'pm_review'): whoever opens it first holds the review —
+  // 'pm' | 'manager' — until they decide or let it go. The manager's
+  // approval is then final; the PM's goes on to the manager as before.
+  reviewLockBy: {
+    type: DataTypes.STRING(10),
+    allowNull: true
+  },
+  reviewLockName: {
+    type: DataTypes.STRING(200),
+    allowNull: true
+  },
+  reviewLockAt: {
+    type: DataTypes.DATE,
     allowNull: true
   },
   // Who soft-deleted it: 'employee' (in their «المحذوفة» archive, they can

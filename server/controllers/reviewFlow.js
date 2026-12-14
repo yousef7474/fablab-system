@@ -26,6 +26,12 @@
 //   checkSubmit(doc, req) — optional async check before sending; return
 //                          { status, message, messageAr } to refuse
 //   meta(doc)            — optional extra summary fields (e.g. workshopId)
+//   directManager        — optional (training kits): a sent document reaches
+//                          the PM and the manager together. Whoever opens it
+//                          first holds the review (reviewLockBy 'pm' |
+//                          'manager' on the Doc); the other sees who has it.
+//                          The PM's approval still goes on to the manager;
+//                          the manager's approval is final straight away.
 //   w                    — the wording; w.m = masculine noun (الطلب)
 const path = require('path');
 const sgMail = require('@sendgrid/mail');
@@ -104,6 +110,16 @@ const createReviewFlow = (cfg) => {
   const fail = (res, fn) => (err) => { log(fn, err); res.status(500).json({ message: 'Server error' }); };
   const notFound = (res) => bad(res, 404, 'Not found', `${w.the} غير ${g('موجودة', 'موجود')}`);
   const withAuthor = { model: Employee, as: 'author', attributes: ['employeeId', 'name', 'section', 'email'] };
+  const direct = !!cfg.directManager;
+  // Clears the review hold (training kits only have the columns).
+  const unlock = direct ? { reviewLockBy: null, reviewLockName: null, reviewLockAt: null } : {};
+  const lockOf = (d) => (direct && d.status === 'pm_review' && d.reviewLockBy
+    ? { by: d.reviewLockBy, name: d.reviewLockName, at: d.reviewLockAt } : null);
+  const LOCK_MSG = {
+    pm: (d) => `${w.the} قيد المراجعة عند إدارة المشاريع${d.reviewLockName ? ` (${d.reviewLockName})` : ''}`,
+    manager: (d) => `المدير يراجع ${w.the} حاليًا${d.reviewLockName ? ` (${d.reviewLockName})` : ''}`
+  };
+  const refuse = (status, message, messageAr, code) => Object.assign(new Error(message), { status, messageAr, code });
 
   const assignNumber = (transaction) => sequelize.query(
     `SELECT COALESCE(MAX("${NO}"), 0) + 1 AS next FROM ${table}`, { transaction }
@@ -123,6 +139,7 @@ const createReviewFlow = (cfg) => {
     submittedAt: d.submittedAt,
     approvedAt: d.approvedAt,
     approvedVersion: d.approvedVersion,
+    ...(direct ? { lock: lockOf(d) } : {}),
     createdAt: d.createdAt,
     updatedAt: d.updatedAt,
     author: d.author ? { employeeId: d.author.employeeId, name: d.author.name, section: d.author.section } : undefined,
@@ -381,13 +398,14 @@ const createReviewFlow = (cfg) => {
           [ID]: d[ID], versionNumber, data: d.data, completion: d.completion,
           note: note || null, submittedAt: new Date()
         }, { transaction });
-        await d.update({ status: 'pm_review', returnedBy: null, currentVersion: versionNumber, submittedAt: new Date() }, { transaction });
+        await d.update({ status: 'pm_review', returnedBy: null, currentVersion: versionNumber, submittedAt: new Date(), ...unlock }, { transaction });
       });
       const name = d.title || w.a;
       if (cfg.onEvent) cfg.onEvent('submitted', { doc: d, version: versionNumber, actor: req.employee.name });
       sendMail(w.mailTag, pm.email, `${w.a} للمراجعة — ${name}`,
         `<p>مرحباً ${esc(pm.name)}،</p><p>أرسل <b>${esc(req.employee.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])} — الإصدار ${versionNumber}) لمراجعتك.</p>
-         ${commentBox('ما الذي تغيّر في هذا الإصدار:', note)}<p>افتحي «لوحة إدارة المشاريع» من لوحة الموظف ${g('لمراجعتها', 'لمراجعته')}.</p>`);
+         ${commentBox('ما الذي تغيّر في هذا الإصدار:', note)}<p>افتحي «لوحة إدارة المشاريع» من لوحة الموظف ${g('لمراجعتها', 'لمراجعته')}.</p>${direct
+        ? `<p style="color:#64748b;font-size:13px">${w.the} ${g('متاحة', 'متاح')} للمدير أيضًا: من ${g('يفتحها', 'يفتحه')} أولًا ${g('يحجز مراجعتها', 'يحجز مراجعته')}.</p>` : ''}`);
       res.json(await full(d));
     } catch (err) { fail(res, 'mySubmit')(err); }
   };
@@ -422,28 +440,63 @@ const createReviewFlow = (cfg) => {
     } catch (err) { fail(res, 'pmList')(err); }
   };
 
-  const reviewGet = async (req, res) => {
-    try {
-      const d = await reviewDoc(req.params.id);
-      if (!d) return notFound(res);
-      res.json(await full(d, { withDraft: false }));
-    } catch (err) { fail(res, 'reviewGet')(err); }
+  // Opening a document that waits for review holds it for whoever opened
+  // it first (directManager). One UPDATE … WHERE reviewLockBy IS NULL, so
+  // two people opening it at the same moment can't both get it.
+  const claim = async (d, stage, name) => {
+    if (!direct || d.status !== 'pm_review' || d.reviewLockBy) return d;
+    const [n] = await Doc.update(
+      { reviewLockBy: stage, reviewLockName: String(name || '').slice(0, 200) || null, reviewLockAt: new Date() },
+      { where: { [ID]: d[ID], status: 'pm_review', reviewLockBy: null } }
+    );
+    if (n) console.log(`${w.logTag} ${fmtNo(d[NO])} held for review by ${stage} (${name})`);
+    return reviewDoc(d[ID]);
   };
 
-  const decideOn = async ({ d, stage, decision, comment, reviewer }) => {
+  const reviewGetFor = (stage) => async (req, res) => {
+    try {
+      let d = await reviewDoc(req.params.id);
+      if (!d) return notFound(res);
+      const name = stage === 'pm' ? req.employee?.name : (req.admin?.fullName || req.admin?.username || 'المدير');
+      d = await claim(d, stage, name);
+      const lock = lockOf(d);
+      res.json({
+        ...(await full(d, { withDraft: false })),
+        ...(direct ? { lockMine: !!lock && lock.by === stage, lockMessage: lock && lock.by !== stage ? LOCK_MSG[lock.by](d) : null } : {})
+      });
+    } catch (err) { fail(res, 'reviewGet')(err); }
+  };
+  const reviewGet = reviewGetFor(null);
+
+  // POST …/:id/release — the holder lets the review go (directManager).
+  const releaseFor = (stage) => async (req, res) => {
+    try {
+      if (!direct) return notFound(res);
+      const [n] = await Doc.update(unlock, { where: { [ID]: req.params.id, status: 'pm_review', reviewLockBy: stage } });
+      const d = await reviewDoc(req.params.id);
+      if (!d) return notFound(res);
+      if (n) console.log(`${w.logTag} ${fmtNo(d[NO])} review hold released by ${stage}`);
+      res.json({ ...(await full(d, { withDraft: false })), lockMine: false, lockMessage: null });
+    } catch (err) { fail(res, 'release')(err); }
+  };
+
+  // stage 'pm' | 'manager' | 'direct' (the manager on a pm_review document).
+  // `guard(fresh)` re-checks the status / hold on the locked row.
+  const decideOn = async ({ d, stage, decision, comment, reviewer, guard }) => {
     const version = await Version.findOne({ where: { [ID]: d[ID], versionNumber: d.currentVersion } });
     const now = new Date();
     await sequelize.transaction(async (transaction) => {
+      if (guard) guard(await Doc.findByPk(d[ID], { transaction, lock: transaction.LOCK.UPDATE }));
       if (stage === 'pm') {
         await version.update({ pmDecision: decision, pmComment: comment || null, pmName: reviewer.name, pmEmployeeId: reviewer.id, pmAt: now }, { transaction });
         await d.update(decision === 'approved'
-          ? { status: 'manager_review', returnedBy: null }
-          : { status: 'returned', returnedBy: 'pm' }, { transaction });
+          ? { status: 'manager_review', returnedBy: null, ...unlock }
+          : { status: 'returned', returnedBy: 'pm', ...unlock }, { transaction });
       } else {
         await version.update({ managerDecision: decision, managerComment: comment || null, managerName: reviewer.name, managerAdminId: reviewer.id, managerAt: now }, { transaction });
         await d.update(decision === 'approved'
-          ? { status: 'approved', returnedBy: null, approvedAt: now, approvedVersion: d.currentVersion }
-          : { status: 'returned', returnedBy: 'manager' }, { transaction });
+          ? { status: 'approved', returnedBy: null, approvedAt: now, approvedVersion: d.currentVersion, ...unlock }
+          : { status: 'returned', returnedBy: 'manager', ...unlock }, { transaction });
         if (decision === 'approved' && cfg.onApproved) await cfg.onApproved({ doc: d, version, reviewer, transaction });
       }
     });
@@ -464,8 +517,12 @@ const createReviewFlow = (cfg) => {
       if (!dec) return;
       const d = await reviewDoc(req.params.id);
       if (!d) return notFound(res);
-      if (d.status !== 'pm_review') return bad(res, 409, 'Not waiting for your review', `${w.the} ${g('ليست', 'ليس')} بانتظار مراجعتك`);
-      await decideOn({ d, stage: 'pm', ...dec, reviewer: { name: req.employee.name, id: req.employee.employeeId } });
+      const pmGuard = (fresh) => {
+        if (!fresh || fresh.status !== 'pm_review') throw refuse(409, 'Not waiting for your review', `${w.the} ${g('ليست', 'ليس')} بانتظار مراجعتك`);
+        if (direct && fresh.reviewLockBy === 'manager') throw refuse(409, 'The manager is reviewing it', LOCK_MSG.manager(fresh), 'HELD');
+      };
+      pmGuard(d);
+      await decideOn({ d, stage: 'pm', ...dec, reviewer: { name: req.employee.name, id: req.employee.employeeId }, guard: pmGuard });
       const name = d.title || w.a;
       if (cfg.onEvent) cfg.onEvent(dec.decision === 'approved' ? 'pm_approved' : 'pm_returned', { doc: d, comment: dec.comment, actor: req.employee.name });
       if (dec.decision === 'approved') {
@@ -476,7 +533,10 @@ const createReviewFlow = (cfg) => {
           `<p>مرحباً ${esc(d.author?.name)}،</p><p>أعادت <b>${esc(req.employee.name)}</b> ${w.your} <b>«${esc(name)}»</b> (الإصدار ${d.currentVersion}) مع ملاحظات للتعديل:</p>${commentBox('الملاحظات:', dec.comment)}<p>افتح «${w.tab}» في لوحة الموظف، ${g('عدّلها ثم أعد إرسالها', 'عدّله ثم أعد إرساله')}.</p>`);
       }
       res.json(await full(await reviewDoc(d[ID]), { withDraft: false }));
-    } catch (err) { fail(res, 'pmDecide')(err); }
+    } catch (err) {
+      if (err && err.status && err.messageAr) return bad(res, err.status, err.message, err.messageAr, err.code ? { code: err.code } : {});
+      fail(res, 'pmDecide')(err);
+    }
   };
 
   const reviewFile = async (req, res) => {
@@ -508,7 +568,16 @@ const createReviewFlow = (cfg) => {
   const adminList = async (req, res) => {
     try {
       const where = { currentVersion: { [Op.gt]: 0 } };
-      if (req.query.scope === 'pending') where.status = 'manager_review';
+      // Waiting for the manager; with directManager also what reaches the
+      // PM and the manager together, unless the PM is reviewing it.
+      if (req.query.scope === 'pending') {
+        if (direct) {
+          where[Op.or] = [
+            { status: 'manager_review' },
+            { status: 'pm_review', [Op.or]: [{ reviewLockBy: null }, { reviewLockBy: 'manager' }] }
+          ];
+        } else where.status = 'manager_review';
+      }
       if (req.query.scope === 'approved') where.status = 'approved';
       const docs = await Doc.findAll({ where, attributes: { exclude: ['data'] }, include: [withAuthor], order: [['updatedAt', 'DESC']] });
       res.json(docs.map(summary));
@@ -521,23 +590,38 @@ const createReviewFlow = (cfg) => {
       if (!dec) return;
       const d = await reviewDoc(req.params.id);
       if (!d) return notFound(res);
-      if (d.status !== 'manager_review') return bad(res, 409, 'Not waiting for the manager', `${w.the} ${g('ليست', 'ليس')} بانتظار اعتماد المدير`);
+      // Direct: a document still at the PM stage, not held by the PM.
+      const isDirect = direct && d.status === 'pm_review';
+      const mgrGuard = (fresh) => {
+        if (!fresh) throw refuse(404, 'Not found', `${w.the} غير ${g('موجودة', 'موجود')}`);
+        if (fresh.status === 'manager_review' && !isDirect) return;
+        if (isDirect && fresh.status === 'pm_review') {
+          if (fresh.reviewLockBy === 'pm') throw refuse(409, 'The project manager is reviewing it', LOCK_MSG.pm(fresh), 'HELD');
+          return;
+        }
+        throw refuse(409, 'Not waiting for the manager', `${w.the} ${g('ليست', 'ليس')} بانتظار اعتماد المدير`);
+      };
+      mgrGuard(d);
       const reviewer = { name: req.admin.fullName || req.admin.username || 'المدير', id: req.admin.adminId };
-      const version = await decideOn({ d, stage: 'manager', ...dec, reviewer });
+      const version = await decideOn({ d, stage: 'manager', ...dec, reviewer, guard: mgrGuard });
       const name = d.title || w.a;
       if (cfg.onEvent) cfg.onEvent(dec.decision, { doc: d, comment: dec.comment, actor: reviewer.name });
-      const pm = version.pmEmployeeId ? await Employee.findByPk(version.pmEmployeeId) : null;
-      const to = [d.author?.email, pm?.email].filter(Boolean);
+      // The PM hears of it too — also when the manager decided directly.
+      const pm = version.pmEmployeeId ? await Employee.findByPk(version.pmEmployeeId) : (isDirect ? await pmEmployee() : null);
+      const to = [...new Set([d.author?.email, pm?.email].filter(Boolean))];
+      const how = isDirect ? ' مباشرةً دون المرور بإدارة المشاريع' : '';
       if (dec.decision === 'approved') {
         sendMail(w.mailTag, to, `${g('اعتُمدت', 'اعتُمد')} ${w.the_} — ${name}`,
-          `<p>اعتمد <b>${esc(reviewer.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])} — الإصدار ${d.currentVersion}) اعتمادًا نهائيًا.</p>${commentBox('ملاحظة:', dec.comment)}${w.approvedNote || ''}`);
+          `<p>اعتمد <b>${esc(reviewer.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])} — الإصدار ${d.currentVersion}) اعتمادًا نهائيًا${how}.</p>${commentBox('ملاحظة:', dec.comment)}${w.approvedNote || ''}`);
       } else {
         sendMail(w.mailTag, to, `مطلوب تعديل على ${w.the} — ${name}`,
-          `<p>أعاد <b>${esc(reviewer.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (الإصدار ${d.currentVersion}) مع ملاحظات للتعديل:</p>${commentBox('الملاحظات:', dec.comment)}<p>بعد التعديل ${g('تُعاد', 'يُعاد')} إلى مسؤول إدارة المشاريع ثم إلى المدير.</p>`);
+          `<p>أعاد <b>${esc(reviewer.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (الإصدار ${d.currentVersion}) مع ملاحظات للتعديل:</p>${commentBox('الملاحظات:', dec.comment)}<p>${direct
+            ? `بعد التعديل ${g('تُعاد', 'يُعاد')} للمراجعة لدى مسؤول إدارة المشاريع والمدير.`
+            : `بعد التعديل ${g('تُعاد', 'يُعاد')} إلى مسؤول إدارة المشاريع ثم إلى المدير.`}</p>`);
       }
       res.json(await full(await reviewDoc(d[ID]), { withDraft: false }));
     } catch (err) {
-      if (err && err.status && err.messageAr) return bad(res, err.status, err.message || 'Refused', err.messageAr);
+      if (err && err.status && err.messageAr) return bad(res, err.status, err.message || 'Refused', err.messageAr, err.code ? { code: err.code } : {});
       fail(res, 'adminDecide')(err);
     }
   };
@@ -559,8 +643,9 @@ const createReviewFlow = (cfg) => {
 
   return {
     myList, myCreate, myGet, mySave, myDelete, myTrash, myRestore, myUpload, myDeleteFile, myFile, mySubmit, myDocument, myZip,
-    pmList, pmGet: reviewGet, pmDecide, pmFile: reviewFile, reviewDocument, reviewZip,
-    adminList, adminGet: reviewGet, adminDecide, adminFile: reviewFile, adminDelete
+    pmList, pmGet: direct ? reviewGetFor('pm') : reviewGet, pmDecide, pmFile: reviewFile, reviewDocument, reviewZip,
+    adminList, adminGet: direct ? reviewGetFor('manager') : reviewGet, adminDecide, adminFile: reviewFile, adminDelete,
+    pmRelease: releaseFor('pm'), adminRelease: releaseFor('manager')
   };
 };
 

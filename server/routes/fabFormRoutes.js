@@ -21,6 +21,10 @@ adminRouter.post('/', requireManager, ctrl.createForm);
 adminRouter.delete('/responses/:responseId', requireManager, ctrl.deleteResponse);
 adminRouter.get('/:id', ctrl.getForm);
 adminRouter.get('/:id/responses', ctrl.listResponses);
+// Attendance at the event («التحضير»): any admin ticks; the manager sets the days.
+adminRouter.get('/:id/attendance', ctrl.attendanceSheet);
+adminRouter.put('/:id/attendance', ctrl.markAttendance);
+adminRouter.put('/:id/attendance/days', requireManager, ctrl.setAttendanceDays);
 adminRouter.put('/:id', requireManager, ctrl.updateForm);
 adminRouter.patch('/:id/active', requireManager, ctrl.setActive);
 adminRouter.post('/:id/duplicate', requireManager, ctrl.duplicateForm);

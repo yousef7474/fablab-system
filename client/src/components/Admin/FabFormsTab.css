@@ -671,3 +671,91 @@ html[data-theme="dark"] .fx .ffa-modal :is(input, select) { color-scheme: dark; 
   :root:root .fx .ffa-sum-opt { grid-template-columns: 1fr auto; }
   :root:root .fx .ffa-sum-opt-bar { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* ---------- attendance «التحضير» (FabFormAttendance.jsx) ---------- */
+:root:root .fx .ffa-att-days { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+:root:root .fx .ffa-att-day {
+  position: relative; overflow: hidden; flex: none;
+  display: grid; gap: 2px; min-width: 150px; padding: 12px 16px 14px; text-align: start;
+  border-radius: 16px; border: 1px solid var(--fx-line); background: var(--fx-surface);
+  color: var(--fx-ink-2); font-family: var(--fx-font); cursor: pointer; box-shadow: var(--fx-shadow-sm);
+  transition: border-color .2s, transform .25s var(--fx-spring), box-shadow .2s;
+}
+:root:root .fx .ffa-att-day:hover { transform: translateY(-2px); }
+:root:root .fx .ffa-att-day .wd { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fx-ink-3); }
+:root:root .fx .ffa-att-day .wd em { font-style: normal; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--fx-red); color: #fff; }
+:root:root .fx .ffa-att-day b { font: 600 15px/1.35 var(--fx-font); color: var(--fx-ink); }
+:root:root .fx .ffa-att-day small { font-size: 12px; color: var(--fx-ink-3); }
+:root:root .fx .ffa-att-day small .n { font-weight: 700; color: var(--fx-green-ink); font-variant-numeric: tabular-nums; }
+:root:root .fx .ffa-att-day i { position: absolute; inset-inline: 0; bottom: 0; height: 3px; background: var(--fx-surface-3); }
+:root:root .fx .ffa-att-day i::after { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; width: var(--p); background: var(--fx-green); transition: width .4s var(--fx-ease); }
+:root:root .fx .ffa-att-day.on { border-color: color-mix(in srgb, var(--fx-red) 55%, var(--fx-line)); box-shadow: 0 0 0 3px var(--fx-red-soft), var(--fx-shadow-sm); }
+
+:root:root .fx .ffa-att-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+:root:root .fx .ffa-att-search { flex: 1 1 340px; max-width: 520px; height: 46px; border-radius: 14px; background: var(--fx-surface); }
+:root:root .fx .ffa-att-search:focus-within { border-color: var(--fx-navy); box-shadow: 0 0 0 3px var(--fx-navy-soft); }
+:root:root .fx .ffa-att-search input { font-size: 14.5px; }
+:root:root .fx .ffa-att-clear { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: var(--fx-ink-3); cursor: pointer; }
+:root:root .fx .ffa-att-clear:hover { background: var(--fx-surface-3); color: var(--fx-ink); }
+:root:root .fx .ffa-att-bar .ffa-filter { justify-self: auto; }
+
+:root:root .fx .ffa-att-list {
+  list-style: none; margin: 0; padding: 0;
+  border-radius: var(--fx-r); border: 1px solid var(--fx-line);
+  background: var(--fx-surface); box-shadow: var(--fx-shadow); overflow: hidden;
+}
+:root:root .fx .ffa-att-list li {
+  display: flex; align-items: center; gap: 14px; padding: 10px 16px;
+  border-bottom: 1px solid var(--fx-line); transition: background .2s;
+}
+:root:root .fx .ffa-att-list li:last-child { border-bottom: 0; }
+:root:root .fx .ffa-att-list li.in { background: color-mix(in srgb, var(--fx-green-soft) 55%, transparent); }
+:root:root .fx .ffa-att-tick {
+  flex: none; display: grid; place-items: center; width: 42px; height: 42px;
+  border-radius: 13px; border: 2px solid var(--fx-line-2); background: var(--fx-surface-2);
+  color: transparent; cursor: pointer;
+  transition: background .2s, border-color .2s, color .2s, transform .25s var(--fx-spring);
+}
+:root:root .fx .ffa-att-tick svg { width: 22px; height: 22px; stroke-width: 3; }
+:root:root .fx .ffa-att-tick:hover:not(:disabled) { border-color: var(--fx-green); color: color-mix(in srgb, var(--fx-green) 45%, transparent); }
+:root:root .fx .ffa-att-tick.on { border-color: transparent; background: var(--fx-green); color: #fff; box-shadow: 0 8px 18px -10px var(--fx-green); }
+:root:root .fx .ffa-att-tick:active:not(:disabled) { transform: scale(.92); }
+:root:root .fx .ffa-att-tick:disabled { opacity: .6; cursor: progress; }
+:root:root .fx .ffa-att-who { flex: 1; min-width: 0; display: grid; gap: 3px; }
+:root:root .fx .ffa-att-who > b { font: 600 14.5px/1.4 var(--fx-font); color: var(--fx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root:root .fx .ffa-att-who > span { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; font-size: 12.5px; color: var(--fx-ink-3); }
+:root:root .fx .ffa-att-who .ffa-paychip { font-size: 11px; padding: 1px 8px; }
+:root:root .fx .ffa-att-dots { display: inline-flex; gap: 4px; flex: none; }
+:root:root .fx .ffa-att-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--fx-surface-3); border: 1px solid var(--fx-line-2); }
+:root:root .fx .ffa-att-dots i.on { background: var(--fx-green); border-color: var(--fx-green); }
+:root:root .fx .ffa-att-dots i.cur { box-shadow: 0 0 0 2px var(--fx-surface), 0 0 0 3.5px var(--fx-navy); }
+:root:root .fx .ffa-att-when { flex: none; min-width: 92px; display: grid; justify-items: end; gap: 1px; font-size: 12.5px; font-weight: 600; color: var(--fx-green-ink); text-align: end; }
+:root:root .fx .ffa-att-when small { font-weight: 400; font-size: 11px; color: var(--fx-ink-3); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root:root .fx .ffa-att-when .ffa-dash { font-weight: 400; }
+
+/* the manager's event-day list */
+:root:root .fx .ffa-days-modal .ffa-modal-body { display: grid; gap: 14px; }
+:root:root .fx .ffa-days-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+:root:root .fx .ffa-days-list li { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 12px; border: 1px solid var(--fx-line); background: var(--fx-surface-2); }
+:root:root .fx .ffa-days-list li > span { font-weight: 600; color: var(--fx-ink); }
+:root:root .fx .ffa-days-list li small { font: 12px var(--fx-mono); color: var(--fx-ink-3); }
+:root:root .fx .ffa-days-list li em { font-style: normal; font-size: 11.5px; color: var(--fx-ink-3); }
+:root:root .fx .ffa-days-list li .ffa-icon-btn { margin-inline-start: auto; width: 32px; height: 32px; }
+:root:root .fx .ffa-days-add { display: grid; gap: 12px; padding-top: 4px; border-top: 1px dashed var(--fx-line-2); }
+:root:root .fx .ffa-days-add label { display: grid; gap: 6px; padding-top: 10px; }
+:root:root .fx .ffa-days-add label > span:first-child { font: 600 12.5px var(--fx-font); color: var(--fx-ink-2); }
+:root:root .fx .ffa-days-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+:root:root .fx .ffa-days-row input[type="date"] {
+  height: 40px; padding: 0 10px; border-radius: 11px; border: 1px solid var(--fx-line-2);
+  background: var(--fx-surface-2); color: var(--fx-ink); font: 400 13.5px var(--fx-font); box-shadow: none; flex: 1 1 140px; min-width: 0;
+}
+:root:root .fx .ffa-days-row input[type="date"]:focus { outline: 0; border-color: var(--fx-navy); box-shadow: 0 0 0 3px var(--fx-navy-soft); }
+:root:root .fx .ffa-days-to { color: var(--fx-ink-3); font-size: 12.5px; }
+
+@media (max-width: 640px) {
+  :root:root .fx .ffa-att-list li { gap: 10px; padding: 10px 12px; flex-wrap: wrap; }
+  :root:root .fx .ffa-att-who { flex-basis: calc(100% - 60px); }
+  :root:root .fx .ffa-att-dots { margin-inline-start: 52px; }
+  :root:root .fx .ffa-att-when { margin-inline-start: auto; min-width: 0; }
+  :root:root .fx .ffa-att-search { flex-basis: 100%; max-width: none; }
+}

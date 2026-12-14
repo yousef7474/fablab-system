@@ -29,7 +29,7 @@ export const TrainingKitApprovals = () => {
       <div className="tk-tab-head">
         <div>
           <h3>🎒 الحقائب التدريبية بانتظار الاعتماد</h3>
-          <p>حقائب راجعها مسؤول إدارة المشاريع واعتمدها. افتح الحقيبة لمراجعة محتواها وسجل تعديلاتها، ثم اعتمدها نهائيًا أو أعدها للموظف مع ملاحظاتك.</p>
+          <p>تصلك الحقائب فور إرسالها مع إدارة المشاريع، وتصلك أيضًا الحقائب التي اعتمدتها إدارة المشاريع. من يفتح الحقيبة أولًا يحجز مراجعتها، واعتمادك نهائي مباشرةً.</p>
         </div>
       </div>
       <KitList kits={kits} showAuthor onOpen={(k) => setOpen(k.kitId)} empty={{ title: 'لا توجد حقائب بانتظار الاعتماد' }} />
@@ -62,7 +62,7 @@ const PmSetting = () => {
     <div className="tk-panel" style={{ marginBottom: 18 }}>
       <div className="tk-panel-head">
         <h3 className="tk-panel-title">مسؤول إدارة المشاريع</h3>
-        <p className="tk-panel-note">يراجع كل حقيبة قبل وصولها إليك، ويدخل «لوحة إدارة المشاريع» من حسابه في لوحة الموظفين.</p>
+        <p className="tk-panel-note">تصل الحقائب المرسلة إليه وإليك معًا، ومن يفتح الحقيبة أولًا يحجز مراجعتها. يدخل «لوحة إدارة المشاريع» من حسابه في لوحة الموظفين.</p>
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
         <select className="tk-select" style={{ minWidth: 260 }} value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="مسؤول إدارة المشاريع">
@@ -78,8 +78,9 @@ const PmSetting = () => {
 
 const MATCH = {
   approved: (k) => k.status === 'approved',
-  pending: (k) => k.status === 'manager_review',
-  progress: (k) => ['pm_review', 'returned'].includes(k.status),
+  // Waiting for me: sent on by the PM, or just sent and not held by her.
+  pending: (k) => k.status === 'manager_review' || (k.status === 'pm_review' && k.lock?.by !== 'pm'),
+  progress: (k) => k.status === 'returned' || (k.status === 'pm_review' && k.lock?.by === 'pm'),
   all: () => true
 };
 
@@ -116,7 +117,7 @@ export const ManagerKitsTab = () => {
       <KitFilters value={filter} onChange={setFilter} options={[
         { key: 'approved', label: 'المعتمدة', count: counts.approved },
         { key: 'pending', label: 'بانتظار اعتمادي', count: counts.pending },
-        { key: 'progress', label: 'قيد المراجعة والتعديل', count: counts.progress },
+        { key: 'progress', label: 'لدى إدارة المشاريع أو للتعديل', count: counts.progress },
         { key: 'all', label: 'الكل', count: counts.all }
       ]} />
       <KitList kits={shown} showAuthor onOpen={(k) => setOpen(k.kitId)} empty={{ title: filter === 'approved' ? 'لا توجد حقائب معتمدة بعد' : 'لا توجد حقائب هنا' }} />

@@ -65,7 +65,8 @@ const fmtKitNo = (n) => (n == null ? 'TK-—' : `TK-${String(n).padStart(3, '0')
 
 const STATUS_AR = {
   draft: 'مسودة',
-  pm_review: 'لدى مسؤول إدارة المشاريع',
+  // Sent kits reach the project manager and the manager together.
+  pm_review: 'بانتظار المراجعة',
   manager_review: 'لدى المدير للاعتماد',
   returned: 'معادة للتعديل',
   approved: 'معتمدة'
@@ -246,7 +247,7 @@ const renderKitDocument = ({ kit, version, data, author, images = {}, files = {}
     num(c.ageMin) != null && num(c.ageMax) != null ? `من ${c.ageMin} إلى ${c.ageMax} سنة` : '', c.delivery, c.language].filter(Boolean);
   const fablab = logo('fablab.png'); const found = logo('found.png');
   const statusText = version
-    ? (v.managerDecision === 'approved' ? 'معتمدة' : v.managerDecision === 'returned' || v.pmDecision === 'returned' ? 'أُعيدت للتعديل' : v.pmDecision === 'approved' ? 'لدى المدير للاعتماد' : 'لدى مسؤول إدارة المشاريع')
+    ? (v.managerDecision === 'approved' ? 'معتمدة' : v.managerDecision === 'returned' || v.pmDecision === 'returned' ? 'أُعيدت للتعديل' : v.pmDecision === 'approved' ? 'لدى المدير للاعتماد' : 'بانتظار المراجعة')
     : (STATUS_AR[kit?.status] || 'مسودة');
 
   return `<!DOCTYPE html>

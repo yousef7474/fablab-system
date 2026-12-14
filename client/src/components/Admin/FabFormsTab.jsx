@@ -8,6 +8,7 @@ import api from '../../config/api';
 import { FormQuestions, visibleFields, tr, PayStep, FORM_TEXT, NO_ANSWER, fmtMoney } from '../FabForm/FabFormPage';
 import '../FabForm/FabFormPage.css';
 import './FabFormsTab.css';
+import FabFormAttendance from './FabFormAttendance';
 
 // Admin "نماذج فاب لاب": our own forms instead of Google Forms. Build a
 // form (questions + settings), share /forms/:slug, switch it on / off or
@@ -1080,7 +1081,7 @@ const SurveySummary = ({ isRTL, stats, total }) => {
 };
 
 // ─────────────────────────── Responses ───────────────────────────
-const Responses = ({ isRTL, formId, manager, onBack }) => {
+const Responses = ({ isRTL, formId, manager, onBack, onAttendance }) => {
   const [data, setData] = useState(null);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(null);
@@ -1106,6 +1107,12 @@ const Responses = ({ isRTL, formId, manager, onBack }) => {
   const showPay = !!(data?.form?.payment || (data?.responses || []).some(r => r.payment));
   // An attendance column once the form asks for it at an event (or has answers).
   const showAttend = !!((data?.form?.eventStartsAt && data?.form?.askAttendance) || (data?.responses || []).some(r => r.attendance));
+  // Attendance taken at the event («التحضير»): days each person was marked present.
+  const attendDays = data?.form?.attendDays || [];
+  const showCame = (data?.responses || []).some(r => (r.attended || []).length);
+  const cameText = (r) => (attendDays.length > 1
+    ? (isRTL ? `${(r.attended || []).length} من ${attendDays.length}` : `${(r.attended || []).length} / ${attendDays.length}`)
+    : (r.attended || []).length ? (isRTL ? 'حضر' : 'Came') : (isRTL ? 'لم يحضر' : 'Absent'));
 
   const rows = useMemo(() => {
     const list = data?.responses || [];
@@ -1122,11 +1129,13 @@ const Responses = ({ isRTL, formId, manager, onBack }) => {
     const form = data.form;
     const payHead = showPay ? [isRTL ? 'حالة الدفع' : 'Payment', isRTL ? 'رقم الدفع' : 'Payment ref', isRTL ? 'المبلغ' : 'Amount'] : [];
     const attendHead = showAttend ? [isRTL ? 'تأكيد الحضور' : 'Attendance'] : [];
-    const header = [isRTL ? 'رقم التسجيل' : 'Reference', isRTL ? 'تاريخ الإرسال' : 'Submitted', ...payHead, ...attendHead, ...columns.map(c => c.label)];
+    const cameHead = showCame ? [isRTL ? 'التحضير (أيام الحضور)' : 'Days attended'] : [];
+    const header = [isRTL ? 'رقم التسجيل' : 'Reference', isRTL ? 'تاريخ الإرسال' : 'Submitted', ...payHead, ...attendHead, ...cameHead, ...columns.map(c => c.label)];
     const body = (data.responses || []).map(r => [
       r.reference, fmtDateTime(r.createdAt, isRTL),
       ...(showPay ? [payStatusText(r.payment, isRTL), r.payment?.reference || '', r.payment ? r.payment.amount : ''] : []),
       ...(showAttend ? [attendText(r.attendance, isRTL)] : []),
+      ...(showCame ? [cameText(r)] : []),
       ...columns.map(c => answerText(c, r.answers?.[c.id]))
     ]);
     const ws = XLSX.utils.aoa_to_sheet([header, ...body]);
@@ -1177,6 +1186,11 @@ const Responses = ({ isRTL, formId, manager, onBack }) => {
           <span>{data ? `${(data.responses || []).length} ${isRTL ? 'ردًا' : 'responses'}` : ''}</span>
         </div>
         <div className="ffa-resp-tools">
+          {form && !isSurvey && onAttendance && (
+            <button type="button" className="ffa-btn" onClick={onAttendance}>
+              <I><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="m16 11 2 2 4-4" /></I>{isRTL ? 'التحضير' : 'Attendance'}
+            </button>
+          )}
           {isSurvey && (
             <div className="ffa-filter" role="tablist">
               {[['summary', isRTL ? 'ملخص النتائج' : 'Results'], ['table', isRTL ? 'كل الردود' : 'All answers']].map(([k, label]) => (
@@ -1213,6 +1227,7 @@ const Responses = ({ isRTL, formId, manager, onBack }) => {
                   <th>{isRTL ? 'التاريخ' : 'Date'}</th>
                   {showPay && <th>{isRTL ? 'الدفع' : 'Payment'}</th>}
                   {showAttend && <th>{isRTL ? 'الحضور' : 'Attendance'}</th>}
+                  {showCame && <th>{isRTL ? 'التحضير' : 'Came'}</th>}
                   {columns.map(c => <th key={c.id} title={c.label} className={c.old ? 'old' : ''}>{c.label}</th>)}
                 </tr>
               </thead>
@@ -1229,6 +1244,9 @@ const Responses = ({ isRTL, formId, manager, onBack }) => {
                     )}
                     {showAttend && (
                       <td className="nowrap"><span className={`ffa-paychip ${ATTEND[r.attendance]?.[2] === 'yes' ? 'verified' : r.attendance === 'no' ? 'rejected' : 'none'}`}>{attendText(r.attendance, isRTL)}</span></td>
+                    )}
+                    {showCame && (
+                      <td className="nowrap"><span className={`ffa-paychip ${(r.attended || []).length ? 'verified' : 'none'}`}>{cameText(r)}</span></td>
                     )}
                     {columns.map(c => {
                       const txt = answerText(c, r.answers?.[c.id]);
@@ -1297,6 +1315,7 @@ const FabFormsTab = ({ isRTL }) => {
   const [forms, setForms] = useState(null);
   const [editing, setEditing] = useState(null); // null | 'new' | { preset } | form
   const [viewing, setViewing] = useState(null); // formId
+  const [attending, setAttending] = useState(null); // formId («التحضير»)
   const [qrFor, setQrFor] = useState(null); // form
   const [filter, setFilter] = useState('all'); // all | form | survey
   const manager = isManager();
@@ -1363,8 +1382,11 @@ const FabFormsTab = ({ isRTL }) => {
 
   return (
     <motion.div className="ffa" dir={isRTL ? 'rtl' : 'ltr'} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
-      {viewing ? (
-        <Responses isRTL={isRTL} formId={viewing} manager={manager} onBack={() => { setViewing(null); load(); }} />
+      {attending ? (
+        <FabFormAttendance isRTL={isRTL} formId={attending} manager={manager} onBack={() => { setAttending(null); load(); }} />
+      ) : viewing ? (
+        <Responses isRTL={isRTL} formId={viewing} manager={manager} onBack={() => { setViewing(null); load(); }}
+          onAttendance={() => { setAttending(viewing); setViewing(null); }} />
       ) : (
         <>
           <div className="ffa-header">
@@ -1475,6 +1497,11 @@ const FabFormsTab = ({ isRTL }) => {
                       )}
                       <div className="ffa-card-foot">
                         <button type="button" className="ffa-btn primary" onClick={() => setViewing(f.formId)}>{isSurvey ? (isRTL ? 'النتائج' : 'Results') : (isRTL ? 'الردود' : 'Responses')}</button>
+                        {!isSurvey && (
+                          <button type="button" className="ffa-btn" onClick={() => setAttending(f.formId)} title={isRTL ? 'تحضير المسجّلين في أيام الفعالية' : 'Take attendance on the event days'}>
+                            <I><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="m16 11 2 2 4-4" /></I>{isRTL ? 'التحضير' : 'Attendance'}
+                          </button>
+                        )}
                         {manager && (
                           <>
                             <button type="button" className={`ffa-switch${f.isActive ? ' on' : ''}`} onClick={() => toggle(f)} aria-pressed={f.isActive}

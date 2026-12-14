@@ -24,7 +24,9 @@ const docRow = (type, id, no, prefix) => (d) => ({
   submittedAt: d.submittedAt,
   approvedAt: d.approvedAt,
   at: d.updatedAt,
-  totalAmount: d.totalAmount != null ? Number(d.totalAmount) : undefined
+  totalAmount: d.totalAmount != null ? Number(d.totalAmount) : undefined,
+  // Training kits: who holds a just-sent kit's review ('pm' | 'manager').
+  ...(d.reviewLockBy !== undefined ? { kitLock: d.reviewLockBy || null } : {})
 });
 
 const latestDocs = (Model, id, no, { limit = 8, extra = [] } = {}) => Model.findAll({
@@ -46,7 +48,7 @@ exports.summary = async (req, res) => {
     ] = await Promise.all([
       Notification.findAll({ where: { audience: 'manager' }, order: [['createdAt', 'DESC']], limit: 20 }),
       Notification.count({ where: { audience: 'manager', readAt: null } }),
-      latestDocs(TrainingKit, 'kitId', 'kitNumber'),
+      latestDocs(TrainingKit, 'kitId', 'kitNumber', { extra: ['reviewLockBy'] }),
       latestDocs(ExecutionPlan, 'planId', 'planNumber'),
       latestDocs(WorkshopRequest, 'requestId', 'requestNumber', { limit: 6 }),
       latestDocs(FinancialRequest, 'requestId', 'requestNumber', { limit: 6, extra: ['totalAmount'] }),
@@ -63,7 +65,8 @@ exports.summary = async (req, res) => {
         order: [['updatedAt', 'DESC']],
         limit: 14
       }),
-      TrainingKit.count({ where: waiting }),
+      // Kits reach the manager together with the PM (unless she holds the review).
+      TrainingKit.count({ where: { [Op.or]: [waiting, { status: 'pm_review', [Op.or]: [{ reviewLockBy: null }, { reviewLockBy: 'manager' }] }] } }),
       ExecutionPlan.count({ where: waiting }),
       WorkshopRequest.count({ where: waiting }),
       FinancialRequest.count({ where: waiting }),
