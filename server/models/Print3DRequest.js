@@ -51,7 +51,14 @@ const Print3DRequest = sequelize.define('Print3DRequest', {
   subtotal:        { type: DataTypes.DECIMAL(10, 2), allowNull: true },
   taxRate:         { type: DataTypes.DECIMAL(5, 4),  allowNull: false, defaultValue: 0 }, // VAT retired (was 0.15)
   taxAmount:       { type: DataTypes.DECIMAL(10, 2), allowNull: true },
-  estimatedCost:   { type: DataTypes.DECIMAL(10, 2), allowNull: true }, // grand total
+  estimatedCost:   { type: DataTypes.DECIMAL(10, 2), allowNull: true }, // grand total (after any discount)
+
+  // Discount code (admin / 3D printing staff «أكواد الخصم»): the code and
+  // its percent as they were when applied; the amount comes off
+  // subtotal (+ legacy tax) into estimatedCost. 100% = free.
+  couponCode:      { type: DataTypes.STRING(32), allowNull: true },
+  discountPercent: { type: DataTypes.INTEGER, allowNull: true },
+  discountAmount:  { type: DataTypes.DECIMAL(10, 2), allowNull: true },
 
   // Public quote decision link — customer opens /print-quote/:token to accept/reject
   quoteToken:  { type: DataTypes.STRING(64), allowNull: true, unique: true },

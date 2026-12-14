@@ -65,6 +65,9 @@ router.post('/print3d',                    print3DController.publicCreate);
 router.get('/print3d/options',             print3DController.publicOptions);
 router.get('/print3d/quote/:token',        print3DController.publicGetByToken);
 router.post('/print3d/quote/:token/decide', print3DController.publicDecide);
+// 3D printing discount codes: check on the request form, add on the quote page.
+router.post('/print3d/coupon/check',      require('../controllers/print3DCouponController').publicCheck);
+router.post('/print3d/quote/:token/coupon', require('../controllers/print3DCouponController').publicApply);
 router.get('/print3d/:id/invoice',         print3DController.publicInvoiceHtml);
 
 // Volunteer opportunity request — manager approval via emailed link.

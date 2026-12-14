@@ -84,6 +84,8 @@ const PrintServicePage = () => {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null); // { requestNumber }
   const [showTerms, setShowTerms] = useState(false);
+  // Optional discount code: typed, then checked with the server.
+  const [coupon, setCoupon] = useState({ input: '', applied: null, checking: false, error: '' });
 
   // Fetch supported file extensions from public settings? The
   // supported list is on print3d settings, but there's no public
@@ -268,7 +270,8 @@ const PrintServicePage = () => {
         multiColorParts: form.colorMode === 'multi'
           ? form.multiColorParts.filter(p => p.part.trim() && p.color.trim())
           : [],
-        termsAccepted: true
+        termsAccepted: true,
+        couponCode: coupon.applied ? coupon.applied.code : null
       };
 
       const { data } = await axios.post(`${API_URL}/public/print3d`, payload);
@@ -279,9 +282,24 @@ const PrintServicePage = () => {
       toast.success(isRTL ? 'تم استلام طلبك بنجاح' : 'Request received');
     } catch (err) {
       const body = err?.response?.data || {};
+      if (body.code === 'COUPON') setCoupon(c => ({ ...c, applied: null, error: isRTL ? (body.messageAr || body.message) : (body.message || body.messageAr) }));
       toast.error(body.messageAr || body.message || (isRTL ? 'تعذّر إرسال الطلب' : 'Submit failed'));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const checkCoupon = async () => {
+    const code = coupon.input.trim();
+    if (!code) return;
+    setCoupon(c => ({ ...c, checking: true, error: '' }));
+    try {
+      const { data } = await axios.post(`${API_URL}/public/print3d/coupon/check`, { code });
+      setCoupon({ input: '', applied: data, checking: false, error: '' });
+    } catch (err) {
+      const body = err?.response?.data || {};
+      setCoupon(c => ({ ...c, checking: false, applied: null,
+        error: (isRTL ? body.messageAr : body.message) || body.messageAr || (isRTL ? 'تعذّر التحقق من الكود' : 'Could not check the code') }));
     }
   };
 
@@ -313,7 +331,7 @@ const PrintServicePage = () => {
           </p>
           <div className="p3d-success-actions">
             <button type="button" className="btn btn-primary" onClick={() => navigate('/register')}>{isRTL ? 'كل الخدمات' : 'All services'}</button>
-            <button type="button" className="btn btn-secondary" onClick={() => { setResult(null); setFiles([]); setTerms(false); setForm(f => ({ ...f, notes: '' })); }}>
+            <button type="button" className="btn btn-secondary" onClick={() => { setResult(null); setFiles([]); setTerms(false); setForm(f => ({ ...f, notes: '' })); setCoupon({ input: '', applied: null, checking: false, error: '' }); }}>
               {isRTL ? 'طلب طباعة آخر' : 'Another request'}
             </button>
           </div>
@@ -700,6 +718,37 @@ const PrintServicePage = () => {
           className="p3d-card p3d-card--action"
           initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: 0.25 }}
         >
+          <div className="p3d-coupon">
+            <span className="p3d-coupon-label">{isRTL ? 'كود الخصم (اختياري)' : 'Discount code (optional)'}</span>
+            {coupon.applied ? (
+              <div className="p3d-coupon-ok">
+                <span>
+                  <b dir="ltr">{coupon.applied.code}</b>
+                  {Number(coupon.applied.percent) === 100
+                    ? (isRTL ? ' — خصم 100%، الطباعة مجانية' : ' — 100% off, the print is free')
+                    : (isRTL ? ` — خصم ${coupon.applied.percent}% يُطبَّق على عرض السعر` : ` — ${coupon.applied.percent}% off your quote`)}
+                </span>
+                <button type="button" className="p3d-coupon-x" onClick={() => setCoupon({ input: '', applied: null, checking: false, error: '' })}>
+                  {isRTL ? 'إزالة' : 'Remove'}
+                </button>
+              </div>
+            ) : (
+              <div className="p3d-coupon-row">
+                <input
+                  type="text" dir="ltr" maxLength={32} value={coupon.input}
+                  onChange={e => setCoupon(c => ({ ...c, input: e.target.value.toUpperCase(), error: '' }))}
+                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); checkCoupon(); } }}
+                  placeholder={isRTL ? 'أدخل الكود' : 'Enter code'}
+                  aria-label={isRTL ? 'كود الخصم' : 'Discount code'}
+                />
+                <button type="button" className="btn btn-secondary" onClick={checkCoupon} disabled={!coupon.input.trim() || coupon.checking}>
+                  {coupon.checking ? '…' : (isRTL ? 'تطبيق' : 'Apply')}
+                </button>
+              </div>
+            )}
+            {coupon.error && <small className="p3d-coupon-err" role="alert">{coupon.error}</small>}
+          </div>
+
           <label className="p3d-terms">
             <input type="checkbox" checked={terms} onChange={e => setTerms(e.target.checked)} />
             <span>

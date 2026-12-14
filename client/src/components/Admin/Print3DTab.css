@@ -775,3 +775,93 @@
   border: 1px solid var(--p3t-line); background: var(--p3t-field); color: var(--p3t-ink); font: inherit; font-size: 13px;
 }
 .p3t-svc-form input[type="text"] { min-width: 220px; }
+
+/* ---------- discount codes («أكواد الخصم») ---------- */
+.p3t-cp { max-width: 720px; }
+.p3t-modal-head h3.p3t-cp-title { font-family: 'Cairo', 'Inter', sans-serif; letter-spacing: 0; }
+.p3t-cp-new {
+  display: grid; gap: 12px; padding: 16px; border-radius: 14px;
+  border: 1px solid var(--p3t-line); background: var(--p3t-surface-2);
+}
+.p3t-cp-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.p3t-cp-grid label, .p3t-cp-note { display: grid; gap: 5px; font-size: 12px; font-weight: 700; color: var(--p3t-muted); }
+.p3t-cp-grid label i { color: var(--p3t-danger); font-style: normal; }
+.p3t-cp-grid input, .p3t-cp-note input, .p3t-coupon-form input {
+  height: 38px; min-width: 0; padding: 0 10px; border-radius: 10px;
+  border: 1px solid var(--p3t-line); background: var(--p3t-field); color: var(--p3t-ink);
+  font: inherit; font-size: 13.5px; font-weight: 600;
+}
+.p3t-cp-grid input[dir="ltr"], .p3t-coupon-form input { font-family: 'JetBrains Mono', monospace; letter-spacing: 1px; }
+.p3t-cp-grid input:focus, .p3t-cp-note input:focus, .p3t-coupon-form input:focus {
+  outline: none; border-color: var(--p3t-brand); box-shadow: 0 0 0 3px rgba(14,165,233,0.14);
+}
+.p3t-cp-quick { display: flex; gap: 6px; flex-wrap: wrap; }
+.p3t-cp-quick .p3t-chip { padding: 5px 12px; }
+.p3t-cp-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.p3t-grow { flex: 1; }
+.p3t-cp-hint { font-size: 12.5px; font-weight: 600; color: var(--p3t-accent); }
+.p3t-cp-hint.is-free { color: var(--p3t-ok); }
+.p3t-cp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.p3t-cp-list li {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid var(--p3t-line); background: var(--p3t-surface);
+}
+.p3t-cp-list li.is-dim { opacity: 0.62; }
+.p3t-cp-pct {
+  flex: none; display: grid; place-items: center; width: 54px; height: 54px; border-radius: 12px;
+  background: var(--p3t-grad); color: #fff; font: 800 16px 'JetBrains Mono', monospace;
+}
+.p3t-cp-pct.is-free { background: linear-gradient(135deg, #16a34a, #15803d); }
+.p3t-cp-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.p3t-cp-main small { color: var(--p3t-muted); font-size: 12px; }
+.p3t-cp-main small b { color: var(--p3t-ink); }
+.p3t-cp-notetext { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p3t-cp-code { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.p3t-cp-code button {
+  padding: 0; border: 0; background: none; cursor: copy;
+  font: 800 15px 'JetBrains Mono', monospace; letter-spacing: 1.2px; color: var(--p3t-ink);
+}
+.p3t-cp-code button:hover { color: var(--p3t-accent); }
+.p3t-cp-state { font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; }
+.p3t-cp-state.is-ok { background: rgba(22,163,74,0.12); color: #15803d; }
+.p3t-cp-state.is-off { background: rgba(100,116,139,0.14); color: var(--p3t-muted); }
+.p3t-cp-state.is-warn { background: rgba(245,158,11,0.14); color: #b45309; }
+.p3t-cp-btns { flex: none; display: flex; align-items: center; gap: 8px; }
+
+/* code on a request (quote section) */
+.p3t-coupon {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 12px; padding: 10px 12px; border-radius: 10px;
+  border: 1px dashed var(--p3t-line); background: var(--p3t-surface);
+}
+.p3t-coupon.has-code { border: 1px solid rgba(22,163,74,0.35); background: rgba(22,163,74,0.06); }
+.p3t-coupon-label { font-size: 12.5px; font-weight: 700; color: var(--p3t-muted); }
+.p3t-coupon-code { font: 800 14px 'JetBrains Mono', monospace; letter-spacing: 1px; color: var(--p3t-ink); }
+.p3t-coupon-pct { font-size: 12.5px; font-weight: 700; color: #15803d; }
+.p3t-coupon-none { font-size: 12.5px; color: var(--p3t-muted); }
+.p3t-coupon-form { display: flex; gap: 8px; flex: 1; min-width: 200px; }
+.p3t-coupon-form input { flex: 1; height: 34px; text-transform: uppercase; }
+.p3t-coupon.has-code .p3t-btn { margin-inline-start: auto; }
+.p3t-off { color: #15803d !important; }
+.p3t-quote-breakdown > div.p3t-off-row, .p3t-quote-breakdown > div.p3t-off-row b { color: #15803d; }
+.p3t-row-coupon {
+  display: inline-block; margin-inline-start: 6px; padding: 1px 7px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 700; color: #15803d; background: rgba(22,163,74,0.1);
+}
+
+:is(html[data-theme="dark"], .employee-dashboard[data-theme="dark"]) :is(.p3t-cp-state.is-ok, .p3t-coupon-pct, .p3t-off, .p3t-row-coupon),
+:is(html[data-theme="dark"], .employee-dashboard[data-theme="dark"]) .p3t-quote-breakdown > div.p3t-off-row,
+:is(html[data-theme="dark"], .employee-dashboard[data-theme="dark"]) .p3t-quote-breakdown > div.p3t-off-row b { color: #4ade80 !important; }
+:is(html[data-theme="dark"], .employee-dashboard[data-theme="dark"]) .p3t-cp-state.is-warn { color: #fbbf24; }
+:is(html[data-theme="dark"], .employee-dashboard[data-theme="dark"]) .p3t-cp-hint.is-free { color: #4ade80; }
+
+@media (max-width: 640px) {
+  .p3t-cp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .p3t-cp-list li { flex-wrap: wrap; }
+  .p3t-cp-btns { width: 100%; justify-content: flex-end; }
+}
+/* Codes are typed left-to-right; Arabic placeholders stay right-aligned and unspaced. */
+.p3t :is(.p3t-cp-grid, .p3t-coupon-form) input[dir="ltr"]:placeholder-shown { letter-spacing: 0; font-family: inherit; }
+.p3t[dir="rtl"] :is(.p3t-cp-grid, .p3t-coupon-form) input[dir="ltr"]:placeholder-shown,
+.p3t-modal[dir="rtl"] .p3t-cp-grid input[dir="ltr"]:placeholder-shown { direction: rtl; }
+:is(html[data-theme="dark"], .employee-dashboard[data-theme="dark"]) .p3t-switch.is-on .p3t-switch-knob { background: #22c55e; }

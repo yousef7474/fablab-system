@@ -121,6 +121,7 @@ const DiscountCoupon = require('./DiscountCoupon');
 const StoreCustomer = require('./StoreCustomer');
 const SummerSeason = require('./SummerSeason');
 const Print3DRequest = require('./Print3DRequest');
+const Print3DCoupon = require('./Print3DCoupon');
 const InstitutionProject = require('./InstitutionProject');
 const VolunteerOpportunityRequest = require('./VolunteerOpportunityRequest');
 const ApprovalArchive = require('./ApprovalArchive');
@@ -968,6 +969,17 @@ const syncDatabase = async () => {
       }
     }
 
+    // 3D printing discount codes on requests.
+    try {
+      await sequelize.query(`ALTER TABLE print3d_requests ADD COLUMN IF NOT EXISTS "couponCode" VARCHAR(32)`);
+      await sequelize.query(`ALTER TABLE print3d_requests ADD COLUMN IF NOT EXISTS "discountPercent" INTEGER`);
+      await sequelize.query(`ALTER TABLE print3d_requests ADD COLUMN IF NOT EXISTS "discountAmount" DECIMAL(10,2)`);
+    } catch (migrationError) {
+      if (!/does not exist/i.test(migrationError.message)) {
+        console.log('print3d_requests.coupon migration note:', migrationError.message);
+      }
+    }
+
     // Training kits: who holds a just-sent kit's review (PM or manager).
     try {
       await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "reviewLockBy" VARCHAR(10)`);
@@ -1665,6 +1677,7 @@ module.exports = {
   StoreCustomer,
   SummerSeason,
   Print3DRequest,
+  Print3DCoupon,
   InstitutionProject,
   VolunteerOpportunityRequest,
   ApprovalArchive,

@@ -6,6 +6,7 @@ import api from '../../config/api';
 import Print3DOptionsEditor from './Print3DOptionsEditor';
 import Print3DStaffAccess from './Print3DStaffAccess';
 import Print3DServiceStatus from './Print3DServiceStatus';
+import Print3DCoupons from './Print3DCoupons';
 import './Print3DTab.css';
 
 const API_URL = process.env.NODE_ENV === 'production'
@@ -47,6 +48,10 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
   const { i18n } = useTranslation();
   const isRTL = i18n.language === 'ar';
   const [showStaff, setShowStaff] = useState(false);
+  const [showCoupons, setShowCoupons] = useState(false);
+  // Discount code on the open request («أكواد الخصم»).
+  const [couponInput, setCouponInput] = useState('');
+  const [savingCoupon, setSavingCoupon] = useState(false);
 
   const [rows, setRows] = useState([]);
   const [rates, setRates] = useState(null);
@@ -133,6 +138,7 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
     setStatusEdit(r.status);
     setNotifyCustomer(false);
     setIncludeNote(false);
+    setCouponInput('');
     try {
       const { data } = await apiClient.get(`/print3d/${r.requestId}`);
       setDetail(data);
@@ -198,6 +204,28 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
       toast.error(isRTL ? 'تعذّر التحديث' : 'Update failed');
     } finally {
       setSavingStatus(false);
+    }
+  };
+
+  // Apply a discount code to the request (empty = remove it). The server
+  // checks the code and redoes the total when there is a quote.
+  const applyCoupon = async (code) => {
+    setSavingCoupon(true);
+    try {
+      const { data } = await apiClient.post(`/print3d/${selected.requestId}/coupon`, { code });
+      setDetail(d => ({ ...d, ...data }));
+      setRows(rs => rs.map(x => x.requestId === selected.requestId
+        ? { ...x, couponCode: data.couponCode, discountPercent: data.discountPercent, discountAmount: data.discountAmount, estimatedCost: data.estimatedCost }
+        : x));
+      setCouponInput('');
+      toast.success(code
+        ? (isRTL ? `طُبّق الكود ${data.couponCode} — خصم ${data.discountPercent}%` : `Code ${data.couponCode} applied — ${data.discountPercent}% off`)
+        : (isRTL ? 'أُزيل كود الخصم' : 'Discount code removed'));
+    } catch (err) {
+      const b = err?.response?.data;
+      toast.error((isRTL ? b?.messageAr : b?.message) || b?.messageAr || (isRTL ? 'تعذّر تطبيق الكود' : 'Could not apply the code'));
+    } finally {
+      setSavingCoupon(false);
     }
   };
 
@@ -303,6 +331,9 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
             disabled={!options}
           >
             ⚙️ {isRTL ? 'الخامات والألوان' : 'Materials & colors'}
+          </button>
+          <button type="button" className="p3t-btn p3t-btn--ghost p3t-btn--sm" onClick={() => setShowCoupons(true)}>
+            🏷️ {isRTL ? 'أكواد الخصم' : 'Discount codes'}
           </button>
           {!staffView && canManageOptions() && (
             <button type="button" className="p3t-btn p3t-btn--ghost p3t-btn--sm" onClick={() => setShowStaff(true)}>
@@ -422,7 +453,10 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
                   </span>
                 </div>
                 <div className="p3t-row-cost">
-                  {r.estimatedCost ? <b>{SAR(r.estimatedCost)}</b> : <span className="p3t-row-noquote">{isRTL ? 'بدون عرض' : 'No quote'}</span>}
+                  {r.estimatedCost != null && r.subtotal != null
+                    ? <b>{Number(r.estimatedCost) === 0 && r.couponCode ? (isRTL ? 'مجاني' : 'Free') : SAR(r.estimatedCost)}</b>
+                    : <span className="p3t-row-noquote">{isRTL ? 'بدون عرض' : 'No quote'}</span>}
+                  {r.couponCode && <span className="p3t-row-coupon" title={r.couponCode}>🏷️ {r.discountPercent}%</span>}
                   {r.paidAt && <span className="p3t-row-paid">✓ {isRTL ? 'مدفوع' : 'Paid'}</span>}
                 </div>
                 <div className="p3t-row-status">
@@ -631,16 +665,58 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
                         const multi = detail.colorMode === 'multi' ? (Number(multiOverride) || (rates?.multiColorFee || 0)) : 0;
                         const preSub = w * rate + setup + multi;
                         const sub = Math.max(preSub, rates?.minCharge || 0);
-                        // VAT retired — total equals subtotal.
+                        // VAT retired — total equals subtotal, less any discount code.
+                        const pct = detail.couponCode ? Number(detail.discountPercent) || 0 : 0;
+                        const off = Math.round(sub * pct) / 100;
                         return (
                           <>
                             <span>{isRTL ? 'المعاينة:' : 'Preview:'}</span>
                             <b>{w} × {SAR(rate)} + {SAR(setup)}{multi > 0 ? ` + ${SAR(multi)}` : ''} → </b>
-                            <b style={{ fontSize: 15 }}>{SAR(sub)}</b>
+                            {pct > 0 ? (
+                              <>
+                                <b>{SAR(sub)}</b>
+                                <b className="p3t-off">− {pct}% ({SAR(off)}) →</b>
+                                <b style={{ fontSize: 15 }}>{sub - off === 0 ? (isRTL ? 'مجاني' : 'Free') : SAR(sub - off)}</b>
+                              </>
+                            ) : <b style={{ fontSize: 15 }}>{SAR(sub)}</b>}
                           </>
                         );
                       })()}
                     </div>
+                    {(() => {
+                      // Discount code: the customer's (from the form / quote
+                      // page), or one the staff add here.
+                      const frozen = !!detail.paidAt || ['completed', 'cancelled', 'rejected'].includes(detail.status);
+                      return (
+                        <div className={`p3t-coupon ${detail.couponCode ? 'has-code' : ''}`}>
+                          <span className="p3t-coupon-label">🏷️ {isRTL ? 'كود الخصم' : 'Discount code'}</span>
+                          {detail.couponCode ? (
+                            <>
+                              <b dir="ltr" className="p3t-coupon-code">{detail.couponCode}</b>
+                              <span className={`p3t-coupon-pct ${Number(detail.discountPercent) === 100 ? 'is-free' : ''}`}>
+                                {isRTL ? `خصم ${detail.discountPercent}%` : `${detail.discountPercent}% off`}
+                                {Number(detail.discountPercent) === 100 ? (isRTL ? ' · مجاني' : ' · free') : ''}
+                              </span>
+                              {!frozen && (
+                                <button type="button" className="p3t-btn p3t-btn--ghost p3t-btn--sm" disabled={savingCoupon} onClick={() => applyCoupon(null)}>
+                                  {isRTL ? 'إزالة' : 'Remove'}
+                                </button>
+                              )}
+                            </>
+                          ) : frozen ? (
+                            <span className="p3t-coupon-none">{isRTL ? 'بدون خصم' : 'No discount'}</span>
+                          ) : (
+                            <form className="p3t-coupon-form" onSubmit={e => { e.preventDefault(); if (couponInput.trim()) applyCoupon(couponInput.trim()); }}>
+                              <input type="text" dir="ltr" value={couponInput} onChange={e => setCouponInput(e.target.value.toUpperCase())}
+                                placeholder={isRTL ? 'أدخل الكود' : 'Enter a code'} maxLength={32} />
+                              <button type="submit" className="p3t-btn p3t-btn--secondary p3t-btn--sm" disabled={savingCoupon || !couponInput.trim()}>
+                                {savingCoupon ? '…' : (isRTL ? 'تطبيق' : 'Apply')}
+                              </button>
+                            </form>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div className="p3t-quote-actions">
                       <label className="p3t-quote-check">
                         <input type="checkbox" checked={sendEmail} onChange={e => setSendEmail(e.target.checked)} />
@@ -649,19 +725,22 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
                       <button type="button" className="p3t-btn p3t-btn--primary" onClick={submitQuote} disabled={savingQuote}>
                         {savingQuote
                           ? (isRTL ? 'جاري الحفظ...' : 'Saving...')
-                          : detail.estimatedCost
+                          : detail.subtotal != null
                             ? (isRTL ? '🔄 إعادة حساب وإرسال' : '🔄 Recompute & send')
                             : (isRTL ? '💵 إرسال عرض السعر' : '💵 Send quote')}
                       </button>
                     </div>
 
-                    {detail.estimatedCost && (
+                    {detail.estimatedCost != null && detail.subtotal != null && (
                       <div className="p3t-quote-breakdown">
                         <div><span>{isRTL ? 'المجموع الفرعي' : 'Subtotal'}</span><b>{SAR(detail.subtotal)}</b></div>
                         {Number(detail.taxAmount) > 0 && (
                           <div><span>{isRTL ? `ضريبة (${Math.round((detail.taxRate || 0) * 100)}%)` : `VAT (${Math.round((detail.taxRate || 0) * 100)}%)`}</span><b>{SAR(detail.taxAmount)}</b></div>
                         )}
-                        <div className="p3t-quote-total"><span>{isRTL ? 'الإجمالي' : 'Total'}</span><b>{SAR(detail.estimatedCost)}</b></div>
+                        {detail.couponCode && detail.discountAmount != null && (
+                          <div className="p3t-off-row"><span>{isRTL ? `خصم ${detail.discountPercent}% (${detail.couponCode})` : `${detail.discountPercent}% off (${detail.couponCode})`}</span><b>− {SAR(detail.discountAmount)}</b></div>
+                        )}
+                        <div className="p3t-quote-total"><span>{isRTL ? 'الإجمالي' : 'Total'}</span><b>{Number(detail.estimatedCost) === 0 && detail.couponCode ? (isRTL ? 'مجاني' : 'Free') : SAR(detail.estimatedCost)}</b></div>
                         {detail.quotedAt && <div className="p3t-quote-when">{isRTL ? 'أُرسل في:' : 'Sent:'} {fmtWhen(detail.quotedAt)}</div>}
                       </div>
                     )}
@@ -733,12 +812,12 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
               {/* Actions footer */}
               <div className="p3t-modal-foot">
                 <div className="p3t-foot-left">
-                  {detail?.estimatedCost && !detail?.paidAt && (
+                  {detail?.subtotal != null && Number(detail?.estimatedCost) > 0 && !detail?.paidAt && (
                     <button type="button" className="p3t-btn p3t-btn--success" onClick={markPaid}>
                       ✓ {isRTL ? 'تسجيل الدفع' : 'Mark paid'}
                     </button>
                   )}
-                  {detail?.estimatedCost && (
+                  {detail?.subtotal != null && (
                     <button type="button" className="p3t-btn p3t-btn--primary" onClick={openInvoice}>
                       🖨️ {isRTL ? 'طباعة الفاتورة' : 'Print invoice'}
                     </button>
@@ -769,6 +848,13 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
             onClose={() => setShowOptions(false)}
             onSaved={onOptionsSaved}
           />
+        )}
+      </AnimatePresence>
+
+      {/* Discount codes (admins + the 3D printing staff) */}
+      <AnimatePresence>
+        {showCoupons && (
+          <Print3DCoupons apiClient={apiClient} isRTL={isRTL} canEdit={staffView || canManageOptions()} onClose={() => setShowCoupons(false)} />
         )}
       </AnimatePresence>
 

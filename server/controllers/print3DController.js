@@ -9,6 +9,7 @@ const {
   validatePrint3dOptions, sanitizePrint3dOptions, publicPrint3dOptions, isColorOffered
 } = require('../utils/print3dOptions');
 const { PRINT3D_STAFF_KEY, print3dStaffEmails, isPrint3dStaff } = require('../utils/print3dStaff');
+const { normCode: normCouponCode, CouponError, usableCoupon, totalsFor } = require('../utils/print3dCoupons');
 if (process.env.SENDGRID_API_KEY) sgMail.setApiKey(process.env.SENDGRID_API_KEY);
 
 const PRINT3D_NOTIFY_EMAIL = 'fablabspec@fablabsahsa.com';
@@ -145,7 +146,7 @@ exports.publicCreate = async (req, res) => {
       files, // preferred: [{ fileName, fileType, fileSize, fileData }]
       fileName, fileType, fileSize, fileData, // legacy single-file body
       material, colorMode, singleColor, multiColorParts,
-      termsAccepted
+      termsAccepted, couponCode
     } = req.body || {};
 
     // Reject new submissions while admin has the service temporarily
@@ -269,29 +270,50 @@ exports.publicCreate = async (req, res) => {
     const quoteToken = crypto.randomBytes(24).toString('hex');
     const primary = normalizedFiles[0];
 
-    const r = await Print3DRequest.create({
-      requestNumber,
-      customerName: String(customerName).trim(),
-      customerPhone: String(customerPhone).trim(),
-      customerEmail: String(customerEmail).trim(),
-      customerNationalId: customerNationalId ? String(customerNationalId).trim() : null,
-      deliveryAddress: deliveryAddress ? String(deliveryAddress).trim() : null,
-      notes: notes ? String(notes).trim() : null,
-      files: normalizedFiles,
-      // Legacy mirror columns — keep the first file here so old
-      // invoice / admin code that reads fileName directly still works.
-      fileName: primary.fileName,
-      fileType: primary.fileType,
-      fileSize: primary.fileSize,
-      fileData: primary.fileData,
-      material: mat,
-      colorMode: cMode,
-      singleColor: cMode === 'single' ? normHex(singleColor) : null,
-      multiColorParts: parts,
-      termsAcceptedAt: new Date(),
-      quoteToken,
-      status: 'submitted'
-    });
+    // A discount code from the form: checked (and its use counted) under a
+    // lock on the code, so a limited code can't be used past its limit.
+    const wantCode = normCouponCode(couponCode);
+    const createRow = async (transaction) => {
+      let coupon = null;
+      if (wantCode) {
+        await sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:k))', { replacements: { k: `p3d-coupon:${wantCode}` }, transaction });
+        coupon = await usableCoupon(wantCode, { transaction });
+      }
+      return Print3DRequest.create({
+        couponCode: coupon ? coupon.code : null,
+        discountPercent: coupon ? coupon.percent : null,
+        requestNumber,
+        customerName: String(customerName).trim(),
+        customerPhone: String(customerPhone).trim(),
+        customerEmail: String(customerEmail).trim(),
+        customerNationalId: customerNationalId ? String(customerNationalId).trim() : null,
+        deliveryAddress: deliveryAddress ? String(deliveryAddress).trim() : null,
+        notes: notes ? String(notes).trim() : null,
+        files: normalizedFiles,
+        // Legacy mirror columns — keep the first file here so old
+        // invoice / admin code that reads fileName directly still works.
+        fileName: primary.fileName,
+        fileType: primary.fileType,
+        fileSize: primary.fileSize,
+        fileData: primary.fileData,
+        material: mat,
+        colorMode: cMode,
+        singleColor: cMode === 'single' ? normHex(singleColor) : null,
+        multiColorParts: parts,
+        termsAcceptedAt: new Date(),
+        quoteToken,
+        status: 'submitted'
+      }, { transaction });
+    };
+    let r;
+    try {
+      r = wantCode ? await sequelize.transaction(createRow) : await createRow();
+    } catch (couponErr) {
+      if (couponErr instanceof CouponError) {
+        return res.status(400).json({ message: couponErr.message, messageAr: couponErr.messageAr, code: 'COUPON' });
+      }
+      throw couponErr;
+    }
 
     // Emails — customer confirmation + admin notification. Fire and
     // forget so a slow SendGrid doesn't stall the submit response.
@@ -312,6 +334,7 @@ exports.publicCreate = async (req, res) => {
                 <tr><td style="padding:4px 0;color:#64748b">الملفات:</td><td>${normalizedFiles.length} ${normalizedFiles.length === 1 ? 'ملف' : 'ملفات'} — <span dir="ltr">${normalizedFiles.map(f => esc(f.fileName)).join(', ')}</span></td></tr>
                 <tr><td style="padding:4px 0;color:#64748b">الخامة:</td><td>${esc(r.material)}</td></tr>
                 <tr><td style="padding:4px 0;color:#64748b">نمط اللون:</td><td>${cMode === 'multi' ? 'متعدد الألوان' : 'لون واحد'}</td></tr>
+                ${r.couponCode ? `<tr><td style="padding:4px 0;color:#64748b">كود الخصم:</td><td><b dir="ltr">${esc(r.couponCode)}</b> (${r.discountPercent}%)</td></tr>` : ''}
               </table>
               <div style="text-align:center;margin-top:16px">
                 <a href="${_publicOrigin()}/admin/dashboard?tab=print3d" style="display:inline-block;background:#0ea5e9;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:800">مراجعة الطلب وإصدار عرض السعر</a>
@@ -335,6 +358,7 @@ exports.publicCreate = async (req, res) => {
                 <tr><td style="padding:6px 12px;color:#64748b">رقم الطلب:</td><td style="padding:6px 12px;font-weight:700;font-family:monospace">${esc(reqNo)}</td></tr>
                 <tr><td style="padding:6px 12px;color:#64748b">الملف:</td><td style="padding:6px 12px" dir="ltr">${esc(r.fileName)}</td></tr>
                 <tr><td style="padding:6px 12px;color:#64748b">الخامة:</td><td style="padding:6px 12px">${esc(r.material)}</td></tr>
+                ${r.couponCode ? `<tr><td style="padding:6px 12px;color:#64748b">كود الخصم:</td><td style="padding:6px 12px"><b dir="ltr">${esc(r.couponCode)}</b> — خصم ${r.discountPercent}% يُطبَّق على عرض السعر</td></tr>` : ''}
               </table>
               <p style="font-size:12px;color:#6b7280;margin-top:16px">عند وصول عرض السعر ستتمكن من الموافقة أو الرفض عبر البريد الإلكتروني قبل بدء الطباعة.</p>
             </div>
@@ -449,10 +473,12 @@ exports.publicInvoiceHtml = async (req, res) => {
     const r = await Print3DRequest.findByPk(req.params.id);
     if (!r) return res.status(404).send('Not found');
     const o = r.toJSON();
-    const paid = !!o.paidAt;
+    // A 100% discount code makes it free: nothing to pay.
+    const free = o.estimatedCost != null && Number(o.estimatedCost) === 0 && !!o.couponCode;
+    const paid = !!o.paidAt || free;
     const stampColor = paid ? '#16a34a' : '#dc2626';
-    const stampText = paid ? 'تم الدفع' : 'لم يُدفع';
-    const stampSub = paid && o.paidAt
+    const stampText = free && !o.paidAt ? 'مجاني' : paid ? 'تم الدفع' : 'لم يُدفع';
+    const stampSub = free && !o.paidAt ? `خصم ${o.discountPercent}%` : paid && o.paidAt
       ? new Date(o.paidAt).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { calendar: 'gregory' })
       : 'بانتظار الدفع';
     const reqNo = fmtRequestNumber(o.requestNumber);
@@ -591,12 +617,14 @@ exports.publicInvoiceHtml = async (req, res) => {
       <div class="payment-info">
         <div class="pi-title">معلومات الطلب</div>
         <div class="pi-row"><b>حالة الطلب: </b>${esc(o.status)}</div>
-        <div class="pi-row"><b>حالة الدفع: </b>${paid ? '✓ مدفوع بالكامل' : 'بانتظار الدفع'}</div>
+        <div class="pi-row"><b>حالة الدفع: </b>${free && !o.paidAt ? '✓ مجاني (خصم كامل)' : paid ? '✓ مدفوع بالكامل' : 'بانتظار الدفع'}</div>
+        ${o.couponCode ? `<div class="pi-row"><b>كود الخصم: </b><span dir="ltr">${esc(o.couponCode)}</span> (${o.discountPercent}%)</div>` : ''}
         ${o.paidAt ? `<div class="pi-row"><b>تاريخ الدفع: </b>${esc(new Date(o.paidAt).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { calendar: 'gregory' }))}</div>` : ''}
       </div>
       <table class="totals">
         <tr><td class="label">المجموع الفرعي</td><td class="val">${SAR(o.subtotal)}</td></tr>
         ${Number(o.taxAmount) > 0 ? `<tr><td class="label">ضريبة القيمة المضافة (${Math.round((o.taxRate || 0) * 100)}%)</td><td class="val">${SAR(o.taxAmount)}</td></tr>` : ''}
+        ${o.couponCode && o.discountAmount != null ? `<tr><td class="label">خصم ${o.discountPercent}% (كود <span dir="ltr">${esc(o.couponCode)}</span>)</td><td class="val" style="color:#15803d">− ${SAR(o.discountAmount)}</td></tr>` : ''}
         <tr class="final"><td class="label">الإجمالي المستحق</td><td class="val">${SAR(o.estimatedCost)}</td></tr>
       </table>
     </div>
@@ -809,7 +837,12 @@ exports.quote = async (req, res) => {
       multiColorFee: Number.isFinite(Number(multiColorFee)) && Number(multiColorFee) >= 0 ? Number(multiColorFee) : rates.multiColorFee
     };
     const q = _computeQuote(w, r.material, r.colorMode, effectiveRates);
+    // A discount code on the request takes its percent off the total.
+    const disc = totalsFor({ subtotal: q.subtotal, taxAmount: q.taxAmount, estimatedCost: q.estimatedCost }, r.discountPercent);
+    q.discountAmount = disc.discountAmount;
+    q.estimatedCost = disc.estimatedCost;
     await r.update({
+      discountAmount: q.discountAmount,
       estimatedWeight: w,
       materialRate: q.materialRate,
       setupFee: q.setupFee,
@@ -843,7 +876,8 @@ exports.quote = async (req, res) => {
                   ${q.multiColorFee > 0 ? `<tr><td style="padding:8px 12px;color:#64748b">رسوم الألوان المتعددة:</td><td style="padding:8px 12px">${SAR(q.multiColorFee)}</td></tr>` : ''}
                   <tr><td style="padding:8px 12px;color:#64748b">المجموع الفرعي:</td><td style="padding:8px 12px">${SAR(q.subtotal)}</td></tr>
                   ${Number(q.taxAmount) > 0 ? `<tr><td style="padding:8px 12px;color:#64748b">ضريبة القيمة المضافة (${Math.round((q.taxRate || 0) * 100)}%):</td><td style="padding:8px 12px">${SAR(q.taxAmount)}</td></tr>` : ''}
-                  <tr style="background:#0ea5e9;color:#fff"><td style="padding:12px;font-weight:800">الإجمالي:</td><td style="padding:12px;font-weight:800;font-size:16px">${SAR(q.estimatedCost)}</td></tr>
+                  ${r.couponCode ? `<tr><td style="padding:8px 12px;color:#15803d">خصم ${r.discountPercent}% (كود <span dir="ltr">${esc(r.couponCode)}</span>):</td><td style="padding:8px 12px;color:#15803d;font-weight:700">− ${SAR(q.discountAmount)}</td></tr>` : ''}
+                  <tr style="background:#0ea5e9;color:#fff"><td style="padding:12px;font-weight:800">الإجمالي:</td><td style="padding:12px;font-weight:800;font-size:16px">${Number(q.estimatedCost) === 0 ? 'مجاني' : SAR(q.estimatedCost)}</td></tr>
                 </table>
                 <div style="text-align:center;margin:22px 0">
                   <a href="${acceptUrl}" style="display:inline-block;background:#16a34a;color:#fff;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:800;margin-inline-end:8px">✓ موافقة على السعر</a>
@@ -853,7 +887,7 @@ exports.quote = async (req, res) => {
               </div>
             </div>
           </div>`;
-          await _sendMail(r.customerEmail, `عرض سعر الطباعة ${reqNo} — ${SAR(q.estimatedCost)}`, html, `Quote for ${reqNo}: ${SAR(q.estimatedCost)}. Decide at ${acceptUrl}`);
+          await _sendMail(r.customerEmail, `عرض سعر الطباعة ${reqNo} — ${Number(q.estimatedCost) === 0 ? 'مجاني' : SAR(q.estimatedCost)}`, html, `Quote for ${reqNo}: ${SAR(q.estimatedCost)}. Decide at ${acceptUrl}`);
           await r.update({ customerEmailSentAt: new Date() });
         } catch (e) { console.error('print3d quote email:', e); }
       });

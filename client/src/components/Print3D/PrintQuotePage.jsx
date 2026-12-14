@@ -40,6 +40,9 @@ const PrintQuotePage = () => {
   const [submitting, setSubmitting] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [message, setMessage] = useState('');
+  const [codeInput, setCodeInput] = useState('');
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [codeError, setCodeError] = useState('');
 
   useEffect(() => {
     (async () => {
@@ -75,6 +78,23 @@ const PrintQuotePage = () => {
     }
   };
 
+  // The customer adds a discount code before accepting.
+  const applyCode = async () => {
+    if (!codeInput.trim()) return;
+    setCodeBusy(true); setCodeError('');
+    try {
+      const { data } = await axios.post(`${API_URL}/public/print3d/quote/${token}/coupon`, { code: codeInput.trim() });
+      setRequest(r => ({ ...r, ...data }));
+      setCodeInput('');
+      toast.success(isRTL ? `تم تطبيق خصم ${data.discountPercent}%` : `${data.discountPercent}% discount applied`);
+    } catch (err) {
+      const body = err?.response?.data || {};
+      setCodeError((isRTL ? body.messageAr : body.message) || body.messageAr || (isRTL ? 'تعذّر تطبيق الكود' : 'Could not apply the code'));
+    } finally {
+      setCodeBusy(false);
+    }
+  };
+
   if (loading) {
     return (
       <StudioShell {...shell}>
@@ -104,6 +124,7 @@ const PrintQuotePage = () => {
   const decided = request.status === 'accepted' || request.status === 'rejected'
     || request.status === 'printing' || request.status === 'ready' || request.status === 'completed';
   const canDecide = request.status === 'quoted';
+  const free = request.couponCode && request.estimatedCost != null && Number(request.estimatedCost) === 0;
   const statusText = {
     accepted: isRTL ? 'لقد قمت بقبول هذا العرض — سنبدأ الطباعة قريباً' : 'You accepted this quote — printing will begin shortly',
     rejected: isRTL ? 'لقد رفضت هذا العرض' : 'You rejected this quote',
@@ -157,7 +178,7 @@ const PrintQuotePage = () => {
           </div>
         )}
 
-        {request.estimatedCost && (
+        {request.estimatedCost != null && request.subtotal != null && (
           <div className="p3q-cost">
             <small>{isRTL ? 'تفاصيل التكلفة' : 'Cost breakdown'}</small>
             <div className="p3q-row">
@@ -184,10 +205,40 @@ const PrintQuotePage = () => {
                 <b>{SAR(request.taxAmount)}</b>
               </div>
             )}
+            {request.couponCode && request.discountAmount != null && (
+              <div className="p3q-row is-sub is-off">
+                <span>{isRTL ? `خصم ${request.discountPercent}% (كود ` : `${request.discountPercent}% off (code `}<bdi dir="ltr">{request.couponCode}</bdi>)</span>
+                <b>− {SAR(request.discountAmount)}</b>
+              </div>
+            )}
             <div className="p3q-total">
               <span>{isRTL ? 'الإجمالي المستحق' : 'Total due'}</span>
-              <b>{SAR(request.estimatedCost)}</b>
+              <b>{free ? (isRTL ? 'مجاني' : 'Free') : SAR(request.estimatedCost)}</b>
             </div>
+          </div>
+        )}
+
+        {request.couponCode && request.subtotal == null && (
+          <div className="p3q-status is-good">
+            {isRTL ? `كود الخصم ${request.couponCode} (${request.discountPercent}%) محفوظ وسيُطبَّق على عرض السعر` : `Discount code ${request.couponCode} (${request.discountPercent}%) is saved and will apply to the quote`}
+          </div>
+        )}
+
+        {canDecide && !request.couponCode && !rejecting && (
+          <div className="p3q-code">
+            <label htmlFor="p3q-code">{isRTL ? 'لديك كود خصم؟' : 'Have a discount code?'}</label>
+            <div className="p3d-coupon-row">
+              <input
+                id="p3q-code" type="text" dir="ltr" maxLength={32} value={codeInput}
+                onChange={e => { setCodeInput(e.target.value.toUpperCase()); setCodeError(''); }}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyCode(); } }}
+                placeholder={isRTL ? 'أدخل الكود' : 'Enter code'}
+              />
+              <button type="button" className="btn btn-secondary" onClick={applyCode} disabled={codeBusy || !codeInput.trim()}>
+                {codeBusy ? '…' : (isRTL ? 'تطبيق' : 'Apply')}
+              </button>
+            </div>
+            {codeError && <small className="p3d-coupon-err" role="alert">{codeError}</small>}
           </div>
         )}
 
