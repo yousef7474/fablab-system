@@ -1,7 +1,8 @@
 // Training kits (الحقائب التدريبية): the employee fills the kit template
 // (with its attachment forms) and sends it through the shared review flow
-// — project manager, then manager; or the manager directly, whoever opens
-// it first. See reviewFlow.js.
+// — project manager, then manager; or the manager directly. Whoever opens
+// a sent kit chooses who reviews it (themselves or the other). See
+// reviewFlow.js.
 const { sequelize } = require('../config/database');
 const { TrainingKit, TrainingKitVersion, TrainingKitFile, MediaRequest, MediaRequestEvent, MediaRequestFile } = require('../models');
 const { renderKitDocument, renderKitPart, fmtKitNo } = require('../utils/trainingKitDoc');
@@ -19,7 +20,7 @@ const checkSubmit = async (d) => {
   const forms = d.data?.forms || {};
   const miss = [];
   if (financeMissing(forms.finance).length) miss.push(`«${FIN_LABEL}»`);
-  if (mediaMissing(forms.media).length) miss.push(`«${MEDIA_LABEL}»`);
+  if (mediaMissing(forms.media, { datesOptional: true }).length) miss.push(`«${MEDIA_LABEL}»`);
   if (!miss.length) return null;
   return { status: 400, message: 'Required forms are incomplete', messageAr: `أكمل ${miss.join(' و')} قبل إرسال الحقيبة — يُعتمدان معها` };
 };
@@ -29,10 +30,14 @@ const checkSubmit = async (d) => {
 // images are copied from the kit. Approved with the kit, it needs no
 // second PM / manager round: when the employee accepts the delivered
 // design it is approved (mediaRequestController.myCheck, source.kitApproved).
+// The kit's dates and times are optional: without them the request waits
+// as a draft in the employee's «طلبات التصميم» — they add the dates and
+// send it, and it goes straight to the admin page (mySubmit, kitApproved).
 const onApproved = async ({ doc, version, reviewer, transaction }) => {
   const data = version?.data || doc.data || {};
   const raw = data.forms?.media;
-  if (!raw || mediaMissing(raw).length) return; // older kits without the form
+  if (!raw || mediaMissing(raw, { datesOptional: true }).length) return; // older kits without the form
+  const dated = !mediaMissing(raw).length;
   const form = { ...raw, images: [] };
   const kitNo = fmtKitNo(doc.kitNumber);
   await sequelize.query("SELECT pg_advisory_xact_lock(hashtext('media-request-number'))", { transaction });
@@ -42,11 +47,11 @@ const onApproved = async ({ doc, version, reviewer, transaction }) => {
     employeeId: doc.employeeId,
     title: String(form.activity || data.card?.name || '').trim().slice(0, 250) || null,
     data: { v: 1, form, source: { planId: '', planNo: '', planTitle: '', targetId: '', targetName: '', kitId: doc.kitId, kitNo, kitTitle: data.card?.name || '', kitApproved: true } },
-    completion: 100,
-    status: 'design',
-    submittedAt: new Date(),
-    lastEventType: 'submitted',
-    lastNote: `من الحقيبة ${kitNo} المعتمدة`
+    completion: dated ? 100 : Math.floor(((14 - mediaMissing(raw).length) / 14) * 100),
+    status: dated ? 'design' : 'draft',
+    submittedAt: dated ? new Date() : null,
+    lastEventType: dated ? 'submitted' : null,
+    lastNote: dated ? `من الحقيبة ${kitNo} المعتمدة` : `من الحقيبة ${kitNo} المعتمدة — أكمل التواريخ والأوقات ثم أرسله، فيصل مباشرة إلى صفحة الإدارة`
   }, { transaction });
   for (const im of (Array.isArray(raw.images) ? raw.images : [])) {
     if (!im || !im.fileId) continue;
@@ -60,6 +65,7 @@ const onApproved = async ({ doc, version, reviewer, transaction }) => {
   }
   const finalData = { ...req.data, form };
   await req.update({ data: finalData }, { transaction });
+  if (!dated) return;
   await MediaRequestEvent.create({
     requestId: req.requestId, seq: 1, type: 'submitted', actorRole: 'employee', actorName: doc.author?.name || null, actorId: doc.employeeId,
     note: `أُرسل تلقائيًا من الحقيبة التدريبية ${kitNo} بعد اعتمادها من ${reviewer?.name || 'المدير'} — النموذج معتمد مع الحقيبة.`,

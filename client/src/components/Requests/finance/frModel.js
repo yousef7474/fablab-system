@@ -144,15 +144,18 @@ export const cleanIban = (v) => String(v || '').replace(/\s+/g, '').toUpperCase(
 
 // ─────────────── Completeness ───────────────
 
-export const analyze = (s) => {
+// opts.datesOptional — the form inside a training kit (a reusable
+// template): the dates are not known yet, so they are not required.
+export const analyze = (s, opts = {}) => {
   const h = s.header; const f = s.funding; const sec = {}; const issues = [];
+  const dated = !opts.datesOptional;
   const C = computeFinance(s);
   const chk = (k, ok, text, target) => {
     const x = sec[k] || (sec[k] = { done: 0, total: 0 });
     x.total++;
     if (ok) x.done++; else issues.push({ sec: k, text, target });
   };
-  [['title', 'اسم البرنامج / النشاط'], ['kind', 'نوع النشاط'], ['section', 'القسم'], ['requester', 'مقدم الطلب'], ['startDate', 'تاريخ البداية'], ['endDate', 'تاريخ النهاية']]
+  [['title', 'اسم البرنامج / النشاط'], ['kind', 'نوع النشاط'], ['section', 'القسم'], ['requester', 'مقدم الطلب'], ...(dated ? [['startDate', 'تاريخ البداية'], ['endDate', 'تاريخ النهاية']] : [])]
     .forEach(([k, l]) => chk('header', has(h[k]), `أكمل «${l}»`, idOf(`header.${k}`)));
   if (has(h.startDate) && has(h.endDate) && h.endDate < h.startDate) chk('header', false, 'تاريخ النهاية قبل تاريخ البداية', idOf('header.endDate'));
   chk('header', (num(h.days) || 0) > 0, 'اكتب عدد أيام البرنامج — تُحسب منه الموارد البشرية والضيافة', idOf('header.days'));
@@ -195,7 +198,7 @@ export const analyze = (s) => {
   chk('funding', has(f.method) && (f.method !== 'أخرى' || has(f.methodOther)), 'حدد طريقة الصرف', idOf('funding.method'));
   if (f.method === 'تحويل للمورد') chk('funding', has(f.payee), 'اكتب اسم المورد المستفيد من التحويل', idOf('funding.payee'));
   if (has(f.iban)) chk('funding', IBAN_RE.test(cleanIban(f.iban)), 'رقم الآيبان يبدأ بـ SA ويليه 22 رقمًا', idOf('funding.iban'));
-  chk('funding', has(f.neededBy), 'حدد تاريخ الحاجة للصرف', idOf('funding.neededBy'));
+  if (dated) chk('funding', has(f.neededBy), 'حدد تاريخ الحاجة للصرف', idOf('funding.neededBy'));
   chk('funding', has(f.justification), 'اكتب مبررات الطلب', idOf('funding.justification'));
   if (has(f.amount)) chk('funding', (num(f.amount) || 0) > 0, 'المبلغ المطلوب صرفه يجب أن يكون أكبر من صفر', idOf('funding.amount'));
 

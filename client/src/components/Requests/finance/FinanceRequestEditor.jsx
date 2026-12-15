@@ -62,7 +62,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   const id = embedded ? embed.kit.kitId : (doc.id || doc.requestId);
   const kitId = embedded ? embed.kit.kitId : null;
 
-  const A = useMemo(() => analyze(data), [data]);
+  const A = useMemo(() => analyze(data, { datesOptional: embedded }), [data, embedded]);
   const C = A.C;
   const locked = embedded ? !!embed.locked : !['draft', 'returned'].includes(doc.status);
   const h = data.header;
@@ -342,7 +342,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
           {field({ key: 'k', label: 'نوع النشاط', req: 1, wide: 1, labelId: 'frl-kind', control: seg('header.kind', KINDS, 'frl-kind') })}
           {field({ key: 's', label: 'القسم', req: 1, for: idOf('header.section'), control: text('header.section', { list: 'fr-dl-sections' }) })}
           {field({ key: 'r', label: 'مقدم الطلب', req: 1, for: idOf('header.requester'), control: text('header.requester') })}
-          {field({ key: 'd', label: 'تاريخ التنفيذ', req: 1, for: idOf('header.startDate'), hint: 'من — إلى', control: <div className="tk-pair">{dateIn('header.startDate', 'تاريخ البداية')}<span className="sep">إلى</span>{dateIn('header.endDate', 'تاريخ النهاية')}</div> })}
+          {field({ key: 'd', label: 'تاريخ التنفيذ', req: !embedded, for: idOf('header.startDate'), hint: embedded ? 'من — إلى (اختياري في الحقيبة)' : 'من — إلى', control: <div className="tk-pair">{dateIn('header.startDate', 'تاريخ البداية')}<span className="sep">إلى</span>{dateIn('header.endDate', 'تاريخ النهاية')}</div> })}
           {field({ key: 'n', label: 'عدد الأيام والمستفيدين', req: 1, for: idOf('header.days'), hint: 'تُحسب منها أجور الموارد البشرية والضيافة وقيمة التسجيل.', control: (
             <div className="tk-pair">{numIn('header.days', { sfx: 'أيام', min: 1, step: '1', ph: '6', label: 'عدد الأيام' })}<span className="sep">·</span>{numIn('header.beneficiaries', { sfx: 'مستفيد', sfxW: 54, min: 1, step: '1', ph: '15', label: 'عدد المستفيدين' })}</div>
           ) })}
@@ -549,7 +549,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
           {field({ key: 'src', label: 'مصدر التمويل', req: 1, wide: 1, labelId: 'frl-src', control: <>{seg('funding.source', SOURCES, 'frl-src')}{f.source === 'أخرى' && text('funding.sourceOther', { ph: 'اذكر مصدر التمويل', label: 'مصدر التمويل (أخرى)' })}</> })}
           {field({ key: 'mt', label: 'طريقة الصرف', req: 1, wide: 1, labelId: 'frl-method', control: <>{seg('funding.method', METHODS, 'frl-method')}{f.method === 'أخرى' && text('funding.methodOther', { ph: 'اذكر طريقة الصرف', label: 'طريقة الصرف (أخرى)' })}</> })}
           {field({ key: 'bl', label: 'بند الميزانية / مركز التكلفة', for: idOf('funding.budgetLine'), hint: 'إن وُجد في ميزانية القسم أو المؤسسة.', control: text('funding.budgetLine') })}
-          {field({ key: 'nb', label: 'تاريخ الحاجة للصرف', req: 1, for: idOf('funding.neededBy'), control: dateIn('funding.neededBy', 'تاريخ الحاجة للصرف') })}
+          {field({ key: 'nb', label: 'تاريخ الحاجة للصرف', req: !embedded, for: idOf('funding.neededBy'), control: dateIn('funding.neededBy', 'تاريخ الحاجة للصرف') })}
           {field({ key: 'py', label: 'المستفيد من الصرف (المورد / المستلم)', req: f.method === 'تحويل للمورد', for: idOf('funding.payee'), control: text('funding.payee', { ph: 'اسم المورد أو مستلم العهدة' }) })}
           {field({ key: 'bk', label: 'البنك ورقم الآيبان', for: idOf('funding.bank'), hint: 'عند التحويل فقط.', control: (
             <div className="tk-pair">{text('funding.bank', { ph: 'اسم البنك', label: 'البنك' })}{text('funding.iban', { ph: 'SA0000000000000000000000', label: 'رقم الآيبان', dir: 'ltr', cls: 'mono', transform: cleanIban })}</div>

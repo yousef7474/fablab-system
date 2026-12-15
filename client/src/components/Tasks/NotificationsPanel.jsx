@@ -9,7 +9,7 @@ const ICON = {
   plan_submitted: '🗓', plan_pm_approved: '🗓', plan_approved: '✅', plan_returned: '↩️', plan_disruption: '⚠️', report_submitted: '📊',
   product_submitted: '🧩', product_pm_approved: '🧩', product_approved: '✅', product_returned: '↩️',
   media_submitted: '📣', media_pm_approved: '📣', media_design_ready: '🎨', media_approved: '✅', media_returned: '↩️',
-  custody_entry: '🧾', custody_exit: '↪️'
+  custody_entry: '🧾', custody_exit: '↪️', kit_transfer: '🎒'
 };
 const FILTERS = [
   { key: '', label: 'الكل' },

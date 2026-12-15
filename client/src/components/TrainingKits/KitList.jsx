@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { fmtDay } from './kitModel';
 import { StatusPill } from './KitParts';
 import { KIT_KIND, idOfDoc, numberOfDoc, g } from './kinds';
@@ -42,6 +42,62 @@ const KitList = ({ kits, onOpen, showAuthor = false, empty, kind = KIT_KIND, car
         </button>
         );
         return cardAction ? <div className="tk-card-row" key={idOfDoc(k)}>{card}<div className="tk-card-act">{cardAction(k)}</div></div> : card;
+      })}
+    </div>
+  );
+};
+
+/**
+ * The same cards split by the employee who prepared them (the manager's
+ * and the project manager's kit lists), so each employee's kits sit
+ * together. A section folds; `waiting(k)` counts what waits for the
+ * viewer in its header. The other props go to KitList.
+ */
+export const KitGroups = ({ kits, waiting, empty, kind = KIT_KIND, ...rest }) => {
+  const [folded, setFolded] = useState(() => new Set());
+  const [who, setWho] = useState('');
+  const groups = useMemo(() => {
+    const by = new Map();
+    kits.forEach(k => {
+      const id = k.author?.employeeId || k.employeeId || '—';
+      if (!by.has(id)) by.set(id, { id, name: k.author?.name || 'موظف', section: k.author?.section || '', kits: [] });
+      by.get(id).kits.push(k);
+    });
+    return [...by.values()].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  }, [kits]);
+  if (!kits.length) return <KitList kits={kits} empty={empty} kind={kind} {...rest} />;
+  const shown = who ? groups.filter(x => x.id === who) : groups;
+  const toggle = (id) => setFolded(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  return (
+    <div className="tk-groups">
+      {groups.length > 1 && (
+        <div className="tk-groups-bar">
+          <select className="tk-select" value={who} onChange={(e) => setWho(e.target.value)} aria-label="الموظف">
+            <option value="">كل الموظفين ({groups.length})</option>
+            {groups.map(x => <option key={x.id} value={x.id}>{x.name} ({x.kits.length})</option>)}
+          </select>
+          {!who && (
+            <button type="button" className="tk-btn sm ghost" onClick={() => setFolded(s => (s.size ? new Set() : new Set(groups.map(x => x.id))))}>
+              {folded.size ? '▾ فتح الكل' : '▸ طي الكل'}
+            </button>
+          )}
+        </div>
+      )}
+      {shown.map(x => {
+        const open = !!who || !folded.has(x.id);
+        const n = waiting ? x.kits.filter(waiting).length : 0;
+        return (
+          <section className={`tk-group ${open ? 'open' : ''}`} key={x.id}>
+            <button type="button" className="tk-group-head" aria-expanded={open} onClick={() => !who && toggle(x.id)}>
+              <span className="tk-group-av" aria-hidden="true">{x.name.trim().charAt(0)}</span>
+              <span className="tk-group-name"><b>{x.name}</b>{x.section && <small>{x.section}</small>}</span>
+              {n > 0 && <span className="tk-pill amber">{n} بانتظارك</span>}
+              <span className="tk-group-count">{x.kits.length} {x.kits.length === 1 ? 'حقيبة' : x.kits.length === 2 ? 'حقيبتان' : x.kits.length <= 10 ? 'حقائب' : 'حقيبة'}</span>
+              {!who && <span className="tk-group-chev" aria-hidden="true">▾</span>}
+            </button>
+            {open && <KitList kits={x.kits} kind={kind} {...rest} showAuthor={false} />}
+          </section>
+        );
       })}
     </div>
   );

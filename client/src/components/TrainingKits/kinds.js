@@ -24,6 +24,7 @@ export const routesFor = (base, items) => ({
     doc: (id) => `${base}/pm/${items}/${id}/document`,
     zip: (id) => `${base}/pm/${items}/${id}/zip`,
     decide: (id) => `${base}/pm/${items}/${id}/decide`,
+    claim: (id) => `${base}/pm/${items}/${id}/claim`,
     release: (id) => `${base}/pm/${items}/${id}/release`
   },
   admin: {
@@ -33,6 +34,7 @@ export const routesFor = (base, items) => ({
     doc: (id) => `${base}/admin/${items}/${id}/document`,
     zip: (id) => `${base}/admin/${items}/${id}/zip`,
     decide: (id) => `${base}/admin/${items}/${id}/decide`,
+    claim: (id) => `${base}/admin/${items}/${id}/claim`,
     release: (id) => `${base}/admin/${items}/${id}/release`,
     remove: (id) => `${base}/admin/${items}/${id}`
   }
@@ -56,7 +58,7 @@ export const KIT_KIND = {
   docTab: '📄 الحقيبة',
   archive: '«الحقائب المعتمدة»',
   // A sent kit reaches the PM and the manager together; whoever opens it
-  // first holds the review (kit.lock), and the manager's approval is final.
+  // chooses who reviews it (kit.lock), and the manager's approval is final.
   direct: true,
   statusOf: (k) => {
     if (k?.status !== 'pm_review') return statusOf(k);

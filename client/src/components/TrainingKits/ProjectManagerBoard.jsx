@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import employeeApi from '../../config/employeeApi';
-import KitList from './KitList';
+import KitList, { KitGroups } from './KitList';
 import KitReview from './KitReview';
 import { errorText } from './kitApi';
 import { KIT_KIND } from './kinds';
@@ -279,10 +279,16 @@ const ProjectManagerBoard = () => {
               </div>
               <input className="tk-in" style={{ maxWidth: 280 }} placeholder={type === 'kits' ? 'بحث بالاسم أو الموظف أو الرقم…' : 'بحث بالفترة أو الموظف أو الرقم…'} value={search} onChange={(e) => setSearch(e.target.value)} aria-label="بحث" />
             </div>
-            <KitList kits={shown} kind={T.kind} showAuthor onOpen={(k) => setOpen(k.id)} empty={{
-              title: tab === 'queue' ? `${T.none} بانتظار مراجعتك` : `${T.none} هنا`,
-              text: tab === 'queue' ? 'ستظهر هنا فور إرسال أي موظف للمراجعة، ويصلك بريد بذلك.' : ''
-            }} />
+            {(() => {
+              const listEmpty = {
+                title: tab === 'queue' ? `${T.none} بانتظار مراجعتك` : `${T.none} هنا`,
+                text: tab === 'queue' ? 'ستظهر هنا فور إرسال أي موظف للمراجعة، ويصلك بريد بذلك.' : ''
+              };
+              // Training kits are split by the employee who prepared them.
+              return type === 'kits'
+                ? <KitGroups kits={shown} kind={T.kind} waiting={(k) => inTab(k, 'queue')} onOpen={(k) => setOpen(k.id)} empty={listEmpty} />
+                : <KitList kits={shown} kind={T.kind} showAuthor onOpen={(k) => setOpen(k.id)} empty={listEmpty} />;
+            })()}
           </div>
         </div>
       )}

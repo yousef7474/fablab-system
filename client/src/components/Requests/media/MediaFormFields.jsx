@@ -10,21 +10,23 @@ import '../../ExecutionPlans/Plans.css';
  * `base` (e.g. 'form'), and `images` = { api, url(fileId), add(files),
  * remove(index), busy: [names] }.
  */
-const MediaFormFields = ({ f, base, c, locked, images }) => {
+const MediaFormFields = ({ f, base, c, locked, images, datesOptional = false }) => {
   const p = (k) => `${base}.${k}`;
+  // In a training kit the dates and times are optional (not known yet).
+  const dReq = datesOptional ? 0 : 1;
   return (
     <div className="ep-form">
       <div className="tk-grid">
         {c.field({ key: 'act', label: 'اسم النشاط', req: 1, wide: 1, for: c.id(p('activity')), hint: 'كما سيظهر في الإعلان، مع الأقسام المشاركة إن وجدت.', control: c.text(p('activity'), { ph: 'مثال: اصنع مجسم اليوم الوطني (قسم الإلكترونيات والبرمجة وقسم الليزر)' }) })}
         {c.field({ key: 'imp', label: 'اسم المنفذ', req: 1, for: c.id(p('implementer')), control: c.text(p('implementer')) })}
         {c.field({ key: 'age', label: 'العمر المستهدف من النشاط', req: 1, for: c.id(p('ageMin')), control: <div className="tk-pair">{c.num(p('ageMin'), { sfx: 'سنة', ph: 'من' })}<span className="sep">إلى</span>{c.num(p('ageMax'), { sfx: 'سنة', ph: 'إلى', label: 'العمر إلى' })}</div> })}
-        {c.field({ key: 'time', label: 'الفترة الزمنية', req: 1, for: c.id(p('timeFrom')), control: (
+        {c.field({ key: 'time', label: 'الفترة الزمنية', req: dReq, for: c.id(p('timeFrom')), control: (
           <div className="ep-inline">
             <div className="tk-pair">{c.time(p('timeFrom'), 'من الساعة')}<span className="sep">إلى</span>{c.time(p('timeTo'), 'إلى الساعة')}</div>
             {c.seg(p('dayPart'), DAY_PARTS, `mrl-dp-${base}`)}
           </div>
         ) })}
-        {c.field({ key: 'date', label: 'التاريخ', req: 1, for: c.id(p('dateFrom')), control: (
+        {c.field({ key: 'date', label: 'التاريخ', req: dReq, for: c.id(p('dateFrom')), control: (
           <div className="tk-pair">
             <span className="ep-dated">{c.date(p('dateFrom'), 'من تاريخ')}<small>{weekdayOf(f.dateFrom) || 'من يوم'}</small></span>
             <span className="sep">إلى</span>
@@ -81,7 +83,7 @@ const MediaFormFields = ({ f, base, c, locked, images }) => {
       </div>
 
       <div className="tk-grid" style={{ marginTop: 16 }}>
-        {c.field({ key: 'due', label: 'تاريخ انتهاء التصميم', req: 1, for: c.id(p('dueDate')), control: <div className="ep-inline">{c.date(p('dueDate'), 'تاريخ انتهاء التصميم')}{c.seg(p('urgency'), URGENCY, `mrl-u-${base}`)}</div> })}
+        {c.field({ key: 'due', label: 'تاريخ انتهاء التصميم', req: dReq, for: c.id(p('dueDate')), control: <div className="ep-inline">{c.date(p('dueDate'), 'تاريخ انتهاء التصميم')}{c.seg(p('urgency'), URGENCY, `mrl-u-${base}`)}</div> })}
         {c.field({ key: 'cost', label: 'تكلفة البرنامج', req: 1, for: c.id(p('cost')), hint: 'رسوم التسجيل للمشارك كما ستظهر في الإعلان، أو «مجاني».', control: c.text(p('cost'), { ph: 'مثال: 150 ر.س' }) })}
         {c.field({ key: 'nt', label: 'ملاحظات للتصميم', wide: 1, for: c.id(p('notes')), control: c.area(p('notes'), { rows: 2, ph: 'ألوان، عبارات، شعارات شركاء… (اختياري)' }) })}
       </div>

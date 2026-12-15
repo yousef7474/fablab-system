@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import api from '../../config/api';
-import KitList, { KitFilters } from './KitList';
+import { KitFilters, KitGroups } from './KitList';
 import KitReview from './KitReview';
 import { useHostTheme } from './KitParts';
 import { errorText } from './kitApi';
@@ -29,10 +29,10 @@ export const TrainingKitApprovals = () => {
       <div className="tk-tab-head">
         <div>
           <h3>🎒 الحقائب التدريبية بانتظار الاعتماد</h3>
-          <p>تصلك الحقائب فور إرسالها مع إدارة المشاريع، وتصلك أيضًا الحقائب التي اعتمدتها إدارة المشاريع. من يفتح الحقيبة أولًا يحجز مراجعتها، واعتمادك نهائي مباشرةً.</p>
+          <p>تصلك الحقائب فور إرسالها مع إدارة المشاريع، وتصلك أيضًا الحقائب التي اعتمدتها إدارة المشاريع. عند فتح حقيبة جديدة تختار: تراجعها بنفسك، أو تحوّلها لإدارة المشاريع. اعتمادك نهائي مباشرةً.</p>
         </div>
       </div>
-      <KitList kits={kits} showAuthor onOpen={(k) => setOpen(k.kitId)} empty={{ title: 'لا توجد حقائب بانتظار الاعتماد' }} />
+      <KitGroups kits={kits} waiting={MATCH.pending} onOpen={(k) => setOpen(k.kitId)} empty={{ title: 'لا توجد حقائب بانتظار الاعتماد' }} />
       {open && <KitReview api={api} scope="admin" kitId={open} theme={theme} onClose={() => { setOpen(null); load(); }} onChanged={load} />}
     </div>
   );
@@ -62,7 +62,7 @@ const PmSetting = () => {
     <div className="tk-panel" style={{ marginBottom: 18 }}>
       <div className="tk-panel-head">
         <h3 className="tk-panel-title">مسؤول إدارة المشاريع</h3>
-        <p className="tk-panel-note">تصل الحقائب المرسلة إليه وإليك معًا، ومن يفتح الحقيبة أولًا يحجز مراجعتها. يدخل «لوحة إدارة المشاريع» من حسابه في لوحة الموظفين.</p>
+        <p className="tk-panel-note">تصل الحقائب المرسلة إليه وإليك معًا، ومن يفتح الحقيبة يختار: يراجعها بنفسه أو يحوّلها للآخر. يدخل «لوحة إدارة المشاريع» من حسابه في لوحة الموظفين.</p>
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
         <select className="tk-select" style={{ minWidth: 260 }} value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="مسؤول إدارة المشاريع">
@@ -120,7 +120,7 @@ export const ManagerKitsTab = () => {
         { key: 'progress', label: 'لدى إدارة المشاريع أو للتعديل', count: counts.progress },
         { key: 'all', label: 'الكل', count: counts.all }
       ]} />
-      <KitList kits={shown} showAuthor onOpen={(k) => setOpen(k.kitId)} empty={{ title: filter === 'approved' ? 'لا توجد حقائب معتمدة بعد' : 'لا توجد حقائب هنا' }} />
+      <KitGroups kits={shown} waiting={MATCH.pending} onOpen={(k) => setOpen(k.kitId)} empty={{ title: filter === 'approved' ? 'لا توجد حقائب معتمدة بعد' : 'لا توجد حقائب هنا' }} />
       {open && <KitReview api={api} scope="admin" kitId={open} theme={theme} onClose={() => { setOpen(null); load(); }} onChanged={load} />}
     </div>
   );

@@ -48,24 +48,29 @@ const normalizeMediaForm = (raw) => {
 };
 
 // What the form still misses (labels) — the same checks as the client.
-const mediaMissing = (raw) => {
+// opts.datesOptional — the form inside a training kit: its dates and times
+// are not known yet.
+const mediaMissing = (raw, opts = {}) => {
   const f = normalizeMediaForm(raw);
+  const dated = !opts.datesOptional;
   const miss = [];
   const need = (ok, label) => { if (!ok) miss.push(label); };
   need(has(f.activity), 'اسم النشاط');
   need(has(f.implementer), 'اسم المنفذ');
   need(has(f.ageMin) && has(f.ageMax), 'العمر المستهدف');
   if (num(f.ageMin) != null && num(f.ageMax) != null && num(f.ageMin) > num(f.ageMax)) need(false, 'العمر: الحد الأدنى أكبر من الأعلى');
-  need(has(f.timeFrom) && has(f.timeTo), 'الفترة الزمنية');
-  need(has(f.dayPart), 'صباحًا أو مساءً');
-  need(has(f.dateFrom) && has(f.dateTo), 'تاريخ النشاط');
+  if (dated) {
+    need(has(f.timeFrom) && has(f.timeTo), 'الفترة الزمنية');
+    need(has(f.dayPart), 'صباحًا أو مساءً');
+    need(has(f.dateFrom) && has(f.dateTo), 'تاريخ النشاط');
+  }
   if (has(f.dateFrom) && has(f.dateTo) && f.dateTo < f.dateFrom) need(false, 'تاريخ النهاية قبل البداية');
   need(num(f.beneficiaries) > 0, 'عدد المستفيدين');
   need(has(f.days), 'عدد الأيام الفعلية');
   need(has(f.gender), 'الفئة المستهدفة');
   need(f.axes.some(a => has(a.title)), 'المحاور');
   need(f.images.length >= MEDIA_MIN_IMAGES, `${MEDIA_MIN_IMAGES} صور على الأقل`);
-  need(has(f.dueDate), 'تاريخ انتهاء التصميم');
+  if (dated) need(has(f.dueDate), 'تاريخ انتهاء التصميم');
   need(has(f.urgency), 'مستعجل أو غير مستعجل');
   need(has(f.cost), 'تكلفة البرنامج');
   return miss;

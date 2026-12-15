@@ -985,6 +985,7 @@ const syncDatabase = async () => {
       await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "reviewLockBy" VARCHAR(10)`);
       await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "reviewLockName" VARCHAR(200)`);
       await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "reviewLockAt" TIMESTAMP WITH TIME ZONE`);
+      await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "reviewLockVia" VARCHAR(200)`);
     } catch (migrationError) {
       if (!/does not exist/i.test(migrationError.message)) {
         console.log('training_kits.reviewLock migration note:', migrationError.message);

@@ -386,7 +386,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
         {panelHead('الإعداد والإصدار')}
         <div className="tk-grid">
           {field({ key: 'author', label: 'مُعدّ المحتوى العلمي', req: 1, for: idOf(`${p}author`), hint: 'اسم المسؤول أو فريق الإعداد.', control: text(`${p}author`) })}
-          {field({ key: 'ver', label: 'رقم الإصدار وتاريخ التحديث', req: 1, for: idOf(`${p}version`), hint: 'رقم النسخة وتاريخ آخر تحديث معتمد.', control: <div className="tk-pair">{text(`${p}version`, { ph: '1.0', cls: 'num ver' })}{dateIn(`${p}versionDate`, 'تاريخ التحديث')}</div> })}
+          {field({ key: 'ver', label: 'رقم الإصدار وتاريخ التحديث', req: 1, for: idOf(`${p}version`), hint: 'رقم النسخة، وتاريخ آخر تحديث معتمد (اختياري).', control: <div className="tk-pair">{text(`${p}version`, { ph: '1.0', cls: 'num ver' })}{dateIn(`${p}versionDate`, 'تاريخ التحديث')}</div> })}
         </div>
       </div>
     </section>

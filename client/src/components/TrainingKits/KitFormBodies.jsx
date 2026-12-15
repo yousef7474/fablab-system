@@ -320,10 +320,10 @@ export const GuideForm = ({ ctx }) => {
         <Panel>
           <div className="tk-grid">
             <Field label="اسم البرنامج التدريبي" wide labelId="tkfl-g-name"><Linked label="" from="بطاقة البرنامج">{card.name}</Linked></Field>
-            <Field label="تاريخ البرنامج" req htmlFor={C.id('dateFrom')} hint="تاريخ البداية والنهاية.">
+            <Field label="تاريخ البرنامج" htmlFor={C.id('dateFrom')} hint="تاريخ البداية والنهاية (اختياري).">
               <div className="tk-pair">{C.date('dateFrom', 'تاريخ البداية')}<span className="sep">إلى</span>{C.date('dateTo', 'تاريخ النهاية')}</div>
             </Field>
-            <Field label="أيام وساعات الحضور" req htmlFor={C.id('attendance')} hint="الأيام ووقت الحضور والانصراف.">{C.text('attendance', { ph: 'مثال: الأحد – الأربعاء · 4:00 – 6:30 م' })}</Field>
+            <Field label="أيام وساعات الحضور" htmlFor={C.id('attendance')} hint="الأيام ووقت الحضور والانصراف (اختياري).">{C.text('attendance', { ph: 'مثال: الأحد – الأربعاء · 4:00 – 6:30 م' })}</Field>
             <Field label="موقع التنفيذ والقاعة" req htmlFor={C.id('location')}>{C.text('location', { ph: 'مثال: فاب لاب الأحساء — قاعة التصنيع الرقمي' })}</Field>
             <Field label="رقم التواصل" req htmlFor={C.id('phone')} hint="رقم التواصل المعتمد للبرنامج.">{C.text('phone', { ph: '05xxxxxxxx', dir: 'ltr', cls: 'num', type: 'tel' })}</Field>
             <Field label="رابط الموقع أو رمز الوصول" wide htmlFor={C.id('link')} hint="عند الحاجة فقط.">{C.text('link', { ph: 'https://maps.app.goo.gl/…', dir: 'ltr' })}</Field>

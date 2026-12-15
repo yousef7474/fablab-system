@@ -291,7 +291,8 @@ const checkContent = (c, s, chk) => {
 
 const checkGuide = (g, s, chk) => {
   const L = (p) => fid('guide', p);
-  [['dateFrom', 'تاريخ بداية البرنامج'], ['dateTo', 'تاريخ نهاية البرنامج'], ['attendance', 'أيام وساعات الحضور'], ['location', 'موقع التنفيذ والقاعة'], ['phone', 'رقم التواصل']]
+  // Dates and attendance times are optional in a kit (a reusable template).
+  [['location', 'موقع التنفيذ والقاعة'], ['phone', 'رقم التواصل']]
     .forEach(([k, l]) => chk(has(g[k]), `أكمل «${l}»`, L(k)));
   if (has(g.dateFrom) && has(g.dateTo) && g.dateFrom > g.dateTo) chk(false, 'تاريخ البداية بعد تاريخ النهاية', L('dateFrom'));
   chk(has(g.welcome), 'اكتب رسالة الترحيب', L('welcome'));
@@ -362,18 +363,19 @@ export const formStarted = (key, f) => {
   }
 };
 
-// The media request's 14 checks (its completion scale).
-const MEDIA_CHECKS = 14;
+// The media request's 14 checks, less the 4 about dates and times that
+// are optional in a kit (its completion scale).
+const MEDIA_CHECKS = 10;
 
 /** { issues: [{ text, target }], done, total, pct, started } for one form. */
 export const analyzeForm = (key, s) => {
   const f = s.forms[key];
   if (key === 'finance') {
-    const r = analyzeFinance(f);
+    const r = analyzeFinance(f, { datesOptional: true });
     return { issues: r.issues.map(x => ({ text: x.text, target: x.target })), done: 0, total: 0, pct: r.pct, started: formStarted(key, f) };
   }
   if (key === 'media') {
-    const miss = mediaMissing(f, 'forms.media');
+    const miss = mediaMissing(f, 'forms.media', { datesOptional: true });
     return {
       issues: miss.map(m => ({ text: `أكمل «${m.label}»`, target: mediaFid(m.path) })),
       done: 0, total: 0, pct: Math.floor(((MEDIA_CHECKS - Math.min(MEDIA_CHECKS, miss.length)) / MEDIA_CHECKS) * 100), started: formStarted(key, f)

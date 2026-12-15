@@ -42,23 +42,28 @@ export const weekdayOf = (d) => { const x = has(d) ? parseDay(d) : null; return 
 
 // What the form still misses: [{ label, path }]. `base` is where the form
 // sits in the document ('media.form' in a plan target, 'form' in a request).
-export const mediaMissing = (f, base = 'media.form') => {
+// opts.datesOptional — the form inside a training kit: its dates and times
+// (activity time, dates, design due date) are not known yet.
+export const mediaMissing = (f, base = 'media.form', opts = {}) => {
+  const dated = !opts.datesOptional;
   const miss = [];
   const need = (ok, label, k) => { if (!ok) miss.push({ label, path: `${base}.${k}` }); };
   need(has(f.activity), 'اسم النشاط', 'activity');
   need(has(f.implementer), 'اسم المنفذ', 'implementer');
   need(has(f.ageMin) && has(f.ageMax), 'العمر المستهدف', 'ageMin');
   if (num(f.ageMin) != null && num(f.ageMax) != null && num(f.ageMin) > num(f.ageMax)) need(false, 'العمر: الحد الأدنى أكبر من الأعلى', 'ageMin');
-  need(has(f.timeFrom) && has(f.timeTo), 'الفترة الزمنية', 'timeFrom');
-  need(has(f.dayPart), 'صباحًا أو مساءً', 'dayPart');
-  need(has(f.dateFrom) && has(f.dateTo), 'تاريخ النشاط', 'dateFrom');
+  if (dated) {
+    need(has(f.timeFrom) && has(f.timeTo), 'الفترة الزمنية', 'timeFrom');
+    need(has(f.dayPart), 'صباحًا أو مساءً', 'dayPart');
+    need(has(f.dateFrom) && has(f.dateTo), 'تاريخ النشاط', 'dateFrom');
+  }
   if (has(f.dateFrom) && has(f.dateTo) && f.dateTo < f.dateFrom) need(false, 'تاريخ النهاية قبل البداية', 'dateTo');
   need(num(f.beneficiaries) > 0, 'عدد المستفيدين', 'beneficiaries');
   need(has(f.days), 'عدد الأيام الفعلية', 'days');
   need(has(f.gender), 'الفئة المستهدفة', 'gender');
   need(f.axes.some(a => has(a.title)), 'المحاور', 'axes.0.title');
   need(f.images.length >= MEDIA_MIN_IMAGES, `${MEDIA_MIN_IMAGES} صور على الأقل`, 'images');
-  need(has(f.dueDate), 'تاريخ انتهاء التصميم', 'dueDate');
+  if (dated) need(has(f.dueDate), 'تاريخ انتهاء التصميم', 'dueDate');
   need(has(f.urgency), 'مستعجل أو غير مستعجل', 'urgency');
   need(has(f.cost), 'تكلفة البرنامج', 'cost');
   return miss;

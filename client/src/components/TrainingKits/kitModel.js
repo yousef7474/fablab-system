@@ -164,7 +164,7 @@ export const analyze = (s) => {
   [['name', 'اسم البرنامج التدريبي'], ['description', 'وصف البرنامج التدريبي'], ['type', 'نوع البرنامج'], ['level', 'المستوى'], ['practical', 'نوع التطبيق العملي'],
     ['delivery', 'آلية تقديم البرنامج'], ['language', 'لغة البرنامج'], ['primaryDomain', 'المجال الأساسي'], ['tools', 'الأجهزة والبرامج'], ['target', 'الفئة المستهدفة'],
     ['ageMin', 'الحد الأدنى للعمر'], ['ageMax', 'الحد الأعلى للعمر'], ['partMin', 'الحد الأدنى للمشاركين'], ['partMax', 'الحد الأعلى للمشاركين'],
-    ['days', 'عدد أيام البرنامج'], ['hours', 'الساعات اليومية'], ['prereq', 'شروط الالتحاق'], ['author', 'مُعدّ المحتوى العلمي'], ['version', 'رقم الإصدار'], ['versionDate', 'تاريخ التحديث']]
+    ['days', 'عدد أيام البرنامج'], ['hours', 'الساعات اليومية'], ['prereq', 'شروط الالتحاق'], ['author', 'مُعدّ المحتوى العلمي'], ['version', 'رقم الإصدار']]
     .forEach(f => chk('card', has(c[f[0]]), `أكمل حقل «${f[1]}»`, idOf(`card.${f[0]}`), 'fields'));
   chk('card', c.objectives.some(o => has(o.text)), 'اكتب هدفًا واحدًا على الأقل للبرنامج', idOf('card.objectives.0.text'), 'fields');
   chk('card', has(c.costPerson) || has(c.costGroup), 'حدد تكلفة المستهلكات للمشارك أو للمجموعة', idOf('card.costPerson'), 'fields');

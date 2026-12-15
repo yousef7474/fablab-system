@@ -620,6 +620,22 @@ select.tk-in option { background: var(--tk-panel); color: var(--tk-ink); }
 .tk-filters button[aria-pressed="true"] { border-color: transparent; color: #fff; font-weight: 600; background: var(--tk-grad); box-shadow: var(--tk-glow-red); }
 .tk-filters .c { font-family: var(--tk-mono); font-size: 11.5px; font-weight: 600; padding: 0 7px; border-radius: 99px; background: var(--tk-panel-2); color: var(--tk-ink-2); }
 .tk-filters button[aria-pressed="true"] .c { background: rgba(0, 0, 0, .22); color: #fff; }
+/* kits grouped by employee (manager / project-manager lists) */
+.tk-groups { display: grid; gap: 14px; }
+.tk-groups-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tk-groups-bar .tk-select { min-width: 220px; }
+.tk-group { display: grid; gap: 12px; padding: 10px; border-radius: 20px; border: 1px solid var(--tk-line); background: color-mix(in srgb, var(--tk-panel) 55%, transparent); }
+.tk-group-head { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 8px; border: 0; background: none; color: var(--tk-ink); font: inherit; text-align: start; cursor: pointer; border-radius: 14px; }
+.tk-group-head:hover { background: var(--tk-panel-2); }
+.tk-group-head:focus-visible { outline: none; box-shadow: var(--tk-ring); }
+.tk-group-av { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 12px; background: var(--tk-grad-navy); color: #fff; font-weight: 700; font-size: 16px; box-shadow: var(--tk-glow-navy); }
+.tk-group-name { display: grid; min-width: 0; margin-inline-end: auto; }
+.tk-group-name b { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-group-name small { font-size: 12px; color: var(--tk-ink-2); }
+.tk-group-count { font-size: 12.5px; color: var(--tk-ink-2); white-space: nowrap; }
+.tk-group-chev { color: var(--tk-muted); transition: transform .2s; }
+.tk-group:not(.open) .tk-group-chev { transform: rotate(90deg); }
+@media (max-width: 560px) { .tk-group { padding: 8px 6px; } .tk-group-head { flex-wrap: wrap; } }
 .tk-blank { padding: 46px 20px; text-align: center; border: 1.5px dashed var(--tk-line); border-radius: 20px; color: var(--tk-ink-2); display: grid; gap: 10px; justify-items: center; background: color-mix(in srgb, var(--tk-panel) 55%, transparent); }
 .tk-blank .big { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 18px; background: var(--tk-red-soft); font-size: 28px; animation: tk-floaty 3.5s ease-in-out infinite; }
 .tk-blank b { color: var(--tk-ink); font-size: 16px; }

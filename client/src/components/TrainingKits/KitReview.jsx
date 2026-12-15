@@ -65,11 +65,32 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
 
   const no = kit ? kind.fmtNo(numberOfDoc(kit)) : '';
   // Kits (kind.direct) reach the PM and the manager together: whoever
-  // opened it first holds the review; the other sees who has it.
+  // opens it chooses who reviews it (themselves or the other); the other
+  // sees who has it, and only the holder decides.
   const heldByOther = !!(kind.direct && kit?.lockMessage);
+  const reviewer = scope === 'pm' || scope === 'admin';
+  const choosing = !!(kind.direct && reviewer && kit?.status === 'pm_review' && !kit.lock && !heldByOther);
   const isDirect = !!(kind.direct && scope === 'admin' && kit?.status === 'pm_review');
-  const myTurn = kit && !heldByOther && ((scope === 'pm' && kit.status === 'pm_review')
-    || (scope === 'admin' && (kit.status === 'manager_review' || isDirect)));
+  const myTurn = kit && !heldByOther && ((scope === 'pm' && kit.status === 'pm_review' && (!kind.direct || kit.lockMine))
+    || (scope === 'admin' && (kit.status === 'manager_review' || (isDirect && kit.lockMine))));
+  const otherName = scope === 'admin' ? 'إدارة المشاريع' : 'المدير';
+  const [claiming, setClaiming] = useState('');
+  const claim = async (to) => {
+    setClaiming(to);
+    try {
+      const { data } = await api.post(R.claim(kitId), { to });
+      setKit(data);
+      toast.success(to === 'me'
+        ? `${g(kind, 'حُجزت', 'حُجز')} ${kind.the} لمراجعتك`
+        : `${g(kind, 'حُوّلت', 'حُوّل')} ${kind.the} إلى ${otherName}`);
+      onChanged?.(data);
+    } catch (err) {
+      toast.error(errorText(err, 'تعذّر حفظ اختيارك'));
+      if (err?.response?.data?.code === 'HELD') load();
+    } finally {
+      setClaiming('');
+    }
+  };
   const release = async () => {
     setReleasing(true);
     try {
@@ -179,18 +200,30 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
                 <span className="tk-note-ico">🔒</span>
                 <div>
                   <b>{kit.lockMessage}</b>
-                  {kit.lock?.at ? `منذ ${fmtDateTime(kit.lock.at)}. ` : ''}يمكنك الاطلاع على {kind.the}، {g(kind, 'وتعود', 'ويعود')} القرار {g(kind, 'إليها', 'إليه')} أولًا. {scope === 'admin'
-                    ? `إن ${g(kind, 'اعتمدتها', 'اعتمده')} إدارة المشاريع ${g(kind, 'تصلك', 'يصلك')} للاعتماد النهائي.`
+                  {kit.lock?.via ? `${g(kind, 'حوّلها', 'حوّله')} ${kit.lock.via} للمراجعة` : `${g(kind, 'حُجزت', 'حُجز')} للمراجعة`}{kit.lock?.at ? ` · ${fmtDateTime(kit.lock.at)}` : ''}. يمكنك الاطلاع على {kind.the}، ويعود القرار {kit.lock?.by === 'pm' ? 'لإدارة المشاريع' : 'للمدير'} أولًا. {scope === 'admin'
+                    ? `إن ${g(kind, 'اعتمدتها', 'اعتمدته')} إدارة المشاريع ${g(kind, 'تصلك', 'يصلك')} للاعتماد النهائي.`
                     : `إن ${g(kind, 'اعتمدها', 'اعتمده')} المدير ${g(kind, 'تُعتمد', 'يُعتمد')} نهائيًا.`}
                 </div>
               </div>
+            )}
+            {choosing && (
+              <section className="tk-decision tk-claim" aria-labelledby="tk-claim-title">
+                <h3 id="tk-claim-title">من {g(kind, 'يراجع هذه', 'يراجع هذا')} {kind.the}؟</h3>
+                <p className="tk-muted-s" style={{ margin: 0 }}>
+                  {g(kind, 'وصلت', 'وصل')} {kind.the} إليك وإلى {otherName} معًا. اختر من {g(kind, 'يراجعها', 'يراجعه')}، {g(kind, 'فتُحجز', 'فيُحجز')} له ويرى الطرف الآخر أنها قيد المراجعة عنده، فلا تتداخل المراجعتان. يمكنك الاطلاع على {kind.the} أدناه قبل الاختيار.
+                </p>
+                <div className="tk-decision-actions">
+                  <button type="button" className="tk-btn ok" disabled={!!claiming} onClick={() => claim('me')}>{claiming === 'me' ? '…' : '🙋'} {g(kind, 'أراجعها', 'أراجعه')} أنا</button>
+                  <button type="button" className="tk-btn" disabled={!!claiming} onClick={() => claim('other')}>{claiming === 'other' ? '…' : '↪'} {g(kind, 'أحوّلها', 'أحوّله')} إلى {otherName}</button>
+                </div>
+              </section>
             )}
             {kind.direct && kit.lockMine && kit.status === 'pm_review' && (
               <div className="tk-note cyan" role="status">
                 <span className="tk-note-ico">🔐</span>
                 <div>
-                  <b>{g(kind, 'هذه', 'هذا')} {kind.the} {g(kind, 'محجوزة', 'محجوز')} لمراجعتك</b>
-                  {scope === 'admin' ? 'لن تستطيع إدارة المشاريع مراجعتها' : 'لن يستطيع المدير مراجعتها'} حتى تتخذ قرارك أو تلغي الحجز.
+                  <b>{g(kind, 'هذه', 'هذا')} {kind.the} {g(kind, 'محجوزة', 'محجوز')} لمراجعتك{kit.lock?.via ? ` — ${g(kind, 'حوّلها', 'حوّله')} إليك ${kit.lock.via}` : ''}</b>
+                  {scope === 'admin' ? 'لا تستطيع إدارة المشاريع مراجعتها' : 'لا يستطيع المدير مراجعتها'} حتى تتخذ قرارك أو تلغي الحجز، فتعود {kind.the} متاحة للطرفين.
                 </div>
                 <button type="button" className="tk-btn sm ghost" style={{ marginInlineStart: 'auto', alignSelf: 'center' }} onClick={release} disabled={releasing}>
                   {releasing ? '…' : '🔓 إلغاء الحجز'}

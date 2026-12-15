@@ -35,6 +35,7 @@ router.get('/pm/kits',                     employeeAuth, ctrl.requirePM, ctrl.pm
 router.get('/pm/files/:fileId',            employeeAuth, ctrl.requirePM, ctrl.pmFile);
 router.get('/pm/kits/:id',                 employeeAuth, ctrl.requirePM, ctrl.pmGet);
 router.post('/pm/kits/:id/decide',         employeeAuth, ctrl.requirePM, ctrl.pmDecide);
+router.post('/pm/kits/:id/claim',          employeeAuth, ctrl.requirePM, ctrl.pmClaim);
 router.post('/pm/kits/:id/release',        employeeAuth, ctrl.requirePM, ctrl.pmRelease);
 router.get('/pm/kits/:id/document',        employeeAuth, ctrl.requirePM, ctrl.reviewDocument);
 router.get('/pm/kits/:id/zip',             employeeAuth, ctrl.requirePM, ctrl.reviewZip);
@@ -46,6 +47,7 @@ router.get('/admin/kits',                  adminAuth, requireManager, ctrl.admin
 router.get('/admin/files/:fileId',         adminAuth, requireManager, ctrl.adminFile);
 router.get('/admin/kits/:id',              adminAuth, requireManager, ctrl.adminGet);
 router.post('/admin/kits/:id/decide',      adminAuth, requireManager, ctrl.adminDecide);
+router.post('/admin/kits/:id/claim',       adminAuth, requireManager, ctrl.adminClaim);
 router.post('/admin/kits/:id/release',     adminAuth, requireManager, ctrl.adminRelease);
 router.get('/admin/kits/:id/document',     adminAuth, requireManager, ctrl.reviewDocument);
 router.get('/admin/kits/:id/zip',          adminAuth, requireManager, ctrl.reviewZip);
