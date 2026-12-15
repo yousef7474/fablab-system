@@ -5,6 +5,7 @@ const { FabForm, FabFormResponse, FabFormCheckin, PaymentPage, PaymentSubmission
 const { rateLimited } = require('../utils/siteContent');
 const { FormError, validateFields, cleanAnswers, respondentOf, LIQAA_FORM, LIQAA_SURVEY } = require('../utils/fabForms');
 const { sendFormConfirmation } = require('../utils/fabFormEmail');
+const { KINDS: CERT_KINDS, TOKENS: CERT_TOKENS, normalizeCertificate, personLines, renderCertificates, hasLicensedFont } = require('../utils/fabFormCertificate');
 const { _closedReason: payClosedReason, createPayment, afterPayment, paymentResult, publicPageInfo } = require('./paymentPageController');
 
 // FabLab forms (admin "نماذج فاب لاب"): the admin builds a form, shares
@@ -388,6 +389,77 @@ exports.listResponses = async (req, res) => {
         };
       })
     });
+  } catch (e) { _fail(res, e); }
+};
+
+// ---------- certificates («الشهادات») ----------
+// The form's people get the FabLab certificate (A4 landscape) with their
+// name and the form's details. The manager sets it up; any admin prints.
+
+// GET …/:id/certificate — the settings (saved or the defaults) + choices.
+exports.getCertificate = async (req, res) => {
+  try {
+    const form = await FabForm.findByPk(req.params.id);
+    if (!form) return res.status(404).json({ message: 'Form not found', messageAr: 'النموذج غير موجود' });
+    res.json({
+      certificate: normalizeCertificate(form.certificate, form),
+      kinds: Object.entries(CERT_KINDS).map(([key, k]) => ({ key, label: k.label, title: k.title, body: k.body })),
+      tokens: CERT_TOKENS,
+      eventDay: _attendDays(form)[0] || '',
+      licensedFont: hasLicensedFont()
+    });
+  } catch (e) { _fail(res, e); }
+};
+
+// PUT …/:id/certificate  body: { certificate } — manager only.
+exports.saveCertificate = async (req, res) => {
+  try {
+    const form = await FabForm.findByPk(req.params.id);
+    if (!form) return res.status(404).json({ message: 'Form not found', messageAr: 'النموذج غير موجود' });
+    if (!req.body?.certificate || typeof req.body.certificate !== 'object') {
+      return res.status(400).json({ message: 'Invalid settings', messageAr: 'إعدادات الشهادة غير صالحة' });
+    }
+    const { saved, ...clean } = normalizeCertificate(req.body.certificate, form);
+    await form.update({ certificate: clean, updatedBy: _who(req) });
+    res.json({ certificate: normalizeCertificate(clean, form) });
+  } catch (e) { _fail(res, e); }
+};
+
+// POST …/:id/certificates — the printable certificates (HTML).
+// body: { responseIds?: [...] (default: everyone), attendedOnly?, overrides?: { [responseId]: { name, gender } },
+//         certificate?: unsaved settings (the live preview), sample?: true (a preview with a placeholder name),
+//         autoPrint?: true }
+const MAX_CERTS = 1500;
+exports.certificates = async (req, res) => {
+  try {
+    const form = await FabForm.findByPk(req.params.id);
+    if (!form) return res.status(404).json({ message: 'Form not found', messageAr: 'النموذج غير موجود' });
+    const b = req.body || {};
+    const cert = normalizeCertificate(b.certificate && typeof b.certificate === 'object' ? b.certificate : form.certificate, form);
+    const eventDay = _attendDays(form)[0] || '';
+    const overrides = b.overrides && typeof b.overrides === 'object' ? b.overrides : {};
+    let people;
+    if (b.sample) {
+      const id = Array.isArray(b.responseIds) && b.responseIds[0];
+      const r = id ? await FabFormResponse.findOne({ where: { responseId: String(id), formId: form.formId } }) : null;
+      const days = r ? ((await _checkinDays(form.formId))[r.responseId] || []) : [];
+      people = [personLines(cert, form, r ? { ...r.toJSON(), attended: days } : { answers: {}, respondentName: 'اسم المستفيد' }, (r && overrides[r.responseId]) || {}, eventDay)];
+    } else {
+      const where = { formId: form.formId };
+      if (Array.isArray(b.responseIds) && b.responseIds.length) where.responseId = { [Op.in]: b.responseIds.slice(0, MAX_CERTS).map(String) };
+      const rows = await FabFormResponse.findAll({ where, order: [['createdAt', 'ASC']], limit: MAX_CERTS });
+      const daysOf = await _checkinDays(form.formId);
+      const list = b.attendedOnly ? rows.filter(r => (daysOf[r.responseId] || []).length) : rows;
+      if (!list.length) return res.status(400).json({ message: 'Nobody to print', messageAr: 'لا يوجد أشخاص لطباعة شهاداتهم' });
+      // In the order chosen on screen.
+      if (Array.isArray(b.responseIds) && b.responseIds.length) {
+        const pos = new Map(b.responseIds.map((x, i) => [String(x), i]));
+        list.sort((x, y) => (pos.get(x.responseId) ?? 0) - (pos.get(y.responseId) ?? 0));
+      }
+      people = list.map(r => personLines(cert, form, { ...r.toJSON(), attended: daysOf[r.responseId] || [] }, overrides[r.responseId] || {}, eventDay));
+    }
+    const html = renderCertificates({ cert, people, autoPrint: !!b.autoPrint, embed: !!b.sample, docTitle: `${cert.title} — ${form.title}` });
+    res.set('Content-Type', 'text/html; charset=utf-8').set('Cache-Control', 'no-store').send(html);
   } catch (e) { _fail(res, e); }
 };
 

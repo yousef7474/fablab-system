@@ -43,6 +43,10 @@ const FabForm = sequelize.define('FabForm', {
   // 'form' (registration) or 'survey' (feedback, no name needed). A survey
   // may belong to a registration form (`parentFormId`) or stand alone.
   kind: { type: DataTypes.STRING(10), allowNull: false, defaultValue: 'form' },
+  // Certificates for the form's people (admin «الشهادات»): the type,
+  // texts, name / gender questions and signatories — see
+  // utils/fabFormCertificate.js. null = not set up yet (defaults apply).
+  certificate: { type: DataTypes.JSON, allowNull: true },
   parentFormId: { type: DataTypes.UUID, allowNull: true },
   createdBy: { type: DataTypes.STRING(150), allowNull: true },
   updatedBy: { type: DataTypes.STRING(150), allowNull: true }

@@ -25,6 +25,10 @@ adminRouter.get('/:id/responses', ctrl.listResponses);
 adminRouter.get('/:id/attendance', ctrl.attendanceSheet);
 adminRouter.put('/:id/attendance', ctrl.markAttendance);
 adminRouter.put('/:id/attendance/days', requireManager, ctrl.setAttendanceDays);
+// Certificates («الشهادات»): any admin prints; the manager sets them up.
+adminRouter.get('/:id/certificate', ctrl.getCertificate);
+adminRouter.put('/:id/certificate', requireManager, ctrl.saveCertificate);
+adminRouter.post('/:id/certificates', ctrl.certificates);
 adminRouter.put('/:id', requireManager, ctrl.updateForm);
 adminRouter.patch('/:id/active', requireManager, ctrl.setActive);
 adminRouter.post('/:id/duplicate', requireManager, ctrl.duplicateForm);

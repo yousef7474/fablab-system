@@ -992,6 +992,15 @@ const syncDatabase = async () => {
       }
     }
 
+    // FabLab forms: certificate settings (admin «الشهادات»).
+    try {
+      await sequelize.query(`ALTER TABLE fab_forms ADD COLUMN IF NOT EXISTS "certificate" JSON`);
+    } catch (migrationError) {
+      if (!/does not exist/i.test(migrationError.message)) {
+        console.log('fab_forms.certificate migration note:', migrationError.message);
+      }
+    }
+
     // Project support: sent with the registration code (priority) + who decided.
     try {
       await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "withCode" BOOLEAN NOT NULL DEFAULT false`);

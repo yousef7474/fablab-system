@@ -9,6 +9,7 @@ import { FormQuestions, visibleFields, tr, PayStep, FORM_TEXT, NO_ANSWER, fmtMon
 import '../FabForm/FabFormPage.css';
 import './FabFormsTab.css';
 import FabFormAttendance from './FabFormAttendance';
+import FabFormCertificates from './FabFormCertificates';
 
 // Admin "نماذج فاب لاب": our own forms instead of Google Forms. Build a
 // form (questions + settings), share /forms/:slug, switch it on / off or
@@ -1081,7 +1082,7 @@ const SurveySummary = ({ isRTL, stats, total }) => {
 };
 
 // ─────────────────────────── Responses ───────────────────────────
-const Responses = ({ isRTL, formId, manager, onBack, onAttendance }) => {
+const Responses = ({ isRTL, formId, manager, onBack, onAttendance, onCertificates }) => {
   const [data, setData] = useState(null);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(null);
@@ -1189,6 +1190,11 @@ const Responses = ({ isRTL, formId, manager, onBack, onAttendance }) => {
           {form && !isSurvey && onAttendance && (
             <button type="button" className="ffa-btn" onClick={onAttendance}>
               <I><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="m16 11 2 2 4-4" /></I>{isRTL ? 'التحضير' : 'Attendance'}
+            </button>
+          )}
+          {form && !isSurvey && onCertificates && (
+            <button type="button" className="ffa-btn" onClick={onCertificates}>
+              <I><circle cx="12" cy="9" r="6" /><path d="m8.5 13.5-1.5 8 5-3 5 3-1.5-8" /></I>{isRTL ? 'الشهادات' : 'Certificates'}
             </button>
           )}
           {isSurvey && (
@@ -1316,6 +1322,7 @@ const FabFormsTab = ({ isRTL }) => {
   const [editing, setEditing] = useState(null); // null | 'new' | { preset } | form
   const [viewing, setViewing] = useState(null); // formId
   const [attending, setAttending] = useState(null); // formId («التحضير»)
+  const [certifying, setCertifying] = useState(null); // formId («الشهادات»)
   const [qrFor, setQrFor] = useState(null); // form
   const [filter, setFilter] = useState('all'); // all | form | survey
   const manager = isManager();
@@ -1382,11 +1389,14 @@ const FabFormsTab = ({ isRTL }) => {
 
   return (
     <motion.div className="ffa" dir={isRTL ? 'rtl' : 'ltr'} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
-      {attending ? (
+      {certifying ? (
+        <FabFormCertificates formId={certifying} manager={manager} onBack={() => { setViewing(certifying); setCertifying(null); }} />
+      ) : attending ? (
         <FabFormAttendance isRTL={isRTL} formId={attending} manager={manager} onBack={() => { setAttending(null); load(); }} />
       ) : viewing ? (
         <Responses isRTL={isRTL} formId={viewing} manager={manager} onBack={() => { setViewing(null); load(); }}
-          onAttendance={() => { setAttending(viewing); setViewing(null); }} />
+          onAttendance={() => { setAttending(viewing); setViewing(null); }}
+          onCertificates={() => { setCertifying(viewing); setViewing(null); }} />
       ) : (
         <>
           <div className="ffa-header">
