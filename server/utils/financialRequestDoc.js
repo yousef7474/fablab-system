@@ -221,18 +221,22 @@ const renderFinanceDocument = ({ req, version, data, author, files = {}, asKit =
     ${has(d.notes) ? row('ملاحظات', multiline(d.notes)) : ''}
   </table>`;
 
+  const viaPm = !!(v.pmDecision || v.pmName) || req?.status === 'pm_review';
   const sig = (name, at, decision) => (decision === 'approved'
     ? `<td>${esc(name || '—')}</td><td>${esc(fmtDate(at))}</td><td class="ok">✓ معتمد إلكترونيًا</td>`
     : `<td class="nil">—</td><td class="nil">—</td><td class="nil">${decision === 'returned' ? 'أُعيد للتعديل' : 'بانتظار المراجعة'}</td>`);
   const approvals = table(['الإجراء', 'الاسم', 'التاريخ', 'الاعتماد'], [
     `<tr><td><b>تقديم الطلب</b> <small>(مقدم الطلب)</small></td><td>${esc(h.requester || author?.name || '—')}</td><td>${version?.submittedAt ? esc(fmtDate(version.submittedAt)) : '<span class="nil">لم يُرسل بعد</span>'}</td><td>${version ? `الإصدار ${version.versionNumber}` : '<span class="nil">مسودة</span>'}</td></tr>`,
-    `<tr><td><b>المراجعة</b> <small>(مسؤول إدارة المشاريع)</small></td>${sig(v.pmName, v.pmAt, v.pmDecision)}</tr>`,
+    // Requests go straight to the manager now; older ones went through
+    // the project manager first — their review row stays on them.
+    viaPm ? `<tr><td><b>المراجعة</b> <small>(مسؤول إدارة المشاريع)</small></td>${sig(v.pmName, v.pmAt, v.pmDecision)}</tr>` : '',
+    d.managerEdit ? `<tr><td><b>التسعير والتمويل</b> <small>(المدير)</small></td><td>${esc(d.managerEdit.by || '—')}</td><td>${esc(fmtDate(d.managerEdit.at))}</td><td>عُبّئ عند المراجعة</td></tr>` : '',
     `<tr><td><b>الاعتماد النهائي</b> <small>(المدير)</small></td>${sig(v.managerName, v.managerAt, v.managerDecision)}</tr>`
-  ]);
+  ].filter(Boolean));
 
   const fablab = logo('fablab.png'); const found = logo('found.png');
   const statusText = version
-    ? (v.managerDecision === 'approved' ? 'معتمد' : v.managerDecision === 'returned' || v.pmDecision === 'returned' ? 'أُعيد للتعديل' : v.pmDecision === 'approved' ? 'لدى المدير للاعتماد' : 'لدى مسؤول إدارة المشاريع')
+    ? (v.managerDecision === 'approved' ? 'معتمد' : v.managerDecision === 'returned' || v.pmDecision === 'returned' ? 'أُعيد للتعديل' : v.pmDecision === 'approved' || !viaPm ? 'لدى المدير للاعتماد' : 'لدى مسؤول إدارة المشاريع')
     : (STATUS_AR[req?.status] || 'مسودة');
   const chips = [h.kind, h.section, C.days ? `${plain(C.days)} ${C.days === 1 ? 'يوم' : C.days === 2 ? 'يومان' : C.days <= 10 ? 'أيام' : 'يومًا'}` : '', C.ben ? `${plain(C.ben)} مستفيد` : ''].filter(Boolean);
 

@@ -15,7 +15,10 @@ import './TrainingKits.css';
  */
 // extraActions(doc) — more top-bar buttons (e.g. «طلب ورشة» on an
 // approved kit).
-const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, onChanged, onEdit, extraActions, kind = KIT_KIND }) => {
+// managerPart — the manager fills part of the document while reviewing it
+// (the financial request's pricing / funding / human resources):
+// { title, note, missing(data) → [text], render({ doc, data, onDone }) }.
+const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, onChanged, onEdit, extraActions, kind = KIT_KIND, managerPart }) => {
   useBodyLock();
   const R = kind.routes[scope];
   const [kit, setKit] = useState(null);
@@ -30,6 +33,7 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
   const [delText, setDelText] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [releasing, setReleasing] = useState(false);
+  const [partOpen, setPartOpen] = useState(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -71,8 +75,13 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
   const reviewer = scope === 'pm' || scope === 'admin';
   const choosing = !!(kind.direct && reviewer && kit?.status === 'pm_review' && !kit.lock && !heldByOther);
   const isDirect = !!(kind.direct && scope === 'admin' && kit?.status === 'pm_review');
-  const myTurn = kit && !heldByOther && ((scope === 'pm' && kit.status === 'pm_review' && (!kind.direct || kit.lockMine))
-    || (scope === 'admin' && (kit.status === 'manager_review' || (isDirect && kit.lockMine))));
+  // kind.managerOnly: no project manager stage — older documents still
+  // at pm_review are the manager's too.
+  const myTurn = kit && !heldByOther && ((scope === 'pm' && kit.status === 'pm_review' && !kind.managerOnly && (!kind.direct || kit.lockMine))
+    || (scope === 'admin' && (kit.status === 'manager_review' || (kind.managerOnly && kit.status === 'pm_review') || (isDirect && kit.lockMine))));
+  // The manager's part is checked on the version under review (not the one being viewed).
+  const reviewed = kit ? (kit.versions || []).find(v => v.versionNumber === kit.currentVersion)?.data : null;
+  const partLeft = myTurn && scope === 'admin' && managerPart && reviewed ? managerPart.missing(reviewed) : [];
   const otherName = scope === 'admin' ? 'إدارة المشاريع' : 'المدير';
   const [claiming, setClaiming] = useState('');
   const claim = async (to) => {
@@ -230,6 +239,18 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
                 </button>
               </div>
             )}
+            {myTurn && scope === 'admin' && managerPart && (
+              <section className={`tk-decision tk-mgr-part ${partLeft.length ? 'todo' : 'done'}`} aria-labelledby="tk-part-title">
+                <h3 id="tk-part-title">{managerPart.title}</h3>
+                <p className="tk-muted-s" style={{ margin: 0 }}>{managerPart.note}</p>
+                {partLeft.length > 0
+                  ? <ul className="tk-part-left">{partLeft.map(x => <li key={x}>{x}</li>)}</ul>
+                  : <p className="tk-part-ok">✓ اكتملت بنود المدير — يمكنك الاعتماد.</p>}
+                <div className="tk-decision-actions">
+                  <button type="button" className="tk-btn primary" onClick={() => setPartOpen(true)}>✏️ {partLeft.length ? 'تعبئة بنود المدير' : 'مراجعة بنود المدير وتعديلها'}</button>
+                </div>
+              </section>
+            )}
             {myTurn && (
               <section className="tk-decision" aria-labelledby="tk-dec-title">
                 <h3 id="tk-dec-title">قرارك على الإصدار {kit.currentVersion}</h3>
@@ -238,13 +259,13 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
                     ? `اعتمادك يرسل ${kind.the} إلى المدير للاعتماد النهائي. الإعادة ${g(kind, 'ترجعها', 'ترجعه')} للموظف مع ملاحظاتك ${g(kind, 'ليعدّلها', 'ليعدّله')} ويرسل إصدارًا جديدًا.`
                     : isDirect
                     ? `${g(kind, 'وصلتك', 'وصلك')} ${kind.the} مباشرة: اعتمادك نهائي دون المرور بإدارة المشاريع، ${g(kind, 'وتُحفظ', 'ويُحفظ')} في ${kind.archive}. الإعادة ${g(kind, 'ترجعها', 'ترجعه')} للموظف مع ملاحظاتك.`
-                    : kind.direct
-                    ? `اعتمادك نهائي ويحفظ ${kind.the} في ${kind.archive}. الإعادة ${g(kind, 'ترجعها', 'ترجعه')} للموظف مع ملاحظاتك، ثم ${g(kind, 'تعود', 'يعود')} للمراجعة بعد التعديل.`
+                    : kind.direct || kind.managerOnly
+                    ? `اعتمادك نهائي ويحفظ ${kind.the} في ${kind.archive}. الإعادة ${g(kind, 'ترجعها', 'ترجعه')} للموظف مع ملاحظاتك، ثم ${g(kind, 'تعود', 'يعود')} ${kind.managerOnly ? 'إليك مباشرة' : 'للمراجعة'} بعد التعديل.`
                     : `اعتمادك نهائي ويحفظ ${kind.the} في ${kind.archive}. الإعادة ${g(kind, 'ترجعها للموظف، ثم تمر', 'ترجعه للموظف، ثم يمر')} على مسؤول إدارة المشاريع قبل أن ${g(kind, 'تعود', 'يعود')} إليك.`}
                 </p>
                 <AutoArea rows={3} value={comment} onChange={setComment} placeholder="الملاحظات — مطلوبة عند الإعادة، واختيارية عند الاعتماد" aria-label="ملاحظات القرار" />
                 <div className="tk-decision-actions">
-                  <button type="button" className="tk-btn ok" disabled={deciding} onClick={() => decide('approve')}>✓ {scope === 'pm' ? 'اعتماد وإرسال للمدير' : 'اعتماد نهائي'}</button>
+                  <button type="button" className="tk-btn ok" disabled={deciding || partLeft.length > 0} title={partLeft.length ? 'أكمل بنود المدير أولًا' : ''} onClick={() => decide('approve')}>✓ {scope === 'pm' ? 'اعتماد وإرسال للمدير' : 'اعتماد نهائي'}</button>
                   <button type="button" className="tk-btn warn" disabled={deciding} onClick={() => decide('return')}>↩ إعادة للموظف مع الملاحظات</button>
                 </div>
               </section>
@@ -347,6 +368,12 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
             </div>
           </Modal>
         )}
+
+        {partOpen && kit && managerPart && managerPart.render({
+          doc: kit,
+          data: (kit.versions || []).find(v => v.versionNumber === kit.currentVersion)?.data,
+          onDone: () => { setPartOpen(false); load(); onChanged?.(kit); }
+        })}
       </div>
     </Portal>
   );

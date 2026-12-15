@@ -155,7 +155,8 @@ const renderMediaRequestDocument = ({ request, data, author, events = [], images
 
   const linked = [
     src.planId ? `الخطة التنفيذية ${esc(src.planNo || '')}${has(src.targetName) ? ` — المستهدف «${esc(src.targetName)}»` : ''}` : '',
-    src.kitId ? `الحقيبة التدريبية ${esc(src.kitNo || '')}` : ''
+    src.kitId ? `الحقيبة التدريبية ${esc(src.kitNo || '')}` : '',
+    src.financeId ? `تكلفة البرنامج من طلب الصرف المعتمد ${esc(src.financeNo || '')}` : ''
   ].filter(Boolean).join(' · ');
   const fablab = logo('fablab.png'); const found = logo('found.png');
   const title = 'نموذج اعتماد طلب تصميم إعلان ( لقسم ، ورشة ، برامج )';

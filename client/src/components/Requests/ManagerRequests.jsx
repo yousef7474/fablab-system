@@ -10,6 +10,8 @@ import { FR_KIND } from './finance/frKind';
 import { PRODUCT_KIND } from '../Products/prKind';
 import { MEDIA_KIND } from './media/mediaKind';
 import MediaReview from './media/MediaReview';
+import FinanceRequestEditor from './finance/FinanceRequestEditor';
+import { managerMissing } from './finance/frModel';
 import '../TrainingKits/TrainingKits.css';
 import '../ExecutionPlans/Plans.css';
 import './workshop/WorkshopRequest.css';
@@ -31,10 +33,24 @@ const adminRoutes = (kind) => kind.routes.admin || kind.routes.manager;
 const madeWorkshop = (d) => (d.workshopId ? <span className="wr-made">✓ أُنشئت الورشة</span> : null);
 const extraFor = (kind) => (kind === WR_KIND ? madeWorkshop : undefined);
 
+// The financial request reaches the manager straight from the employee,
+// filled up to «الضيافة والبنود الأخرى»: the manager fills pricing and
+// funding (and may edit the human resources) before approving.
+const financePart = (theme) => ({
+  title: '✏️ بنود المدير — التكلفة والتسعير، والتمويل والصرف',
+  note: 'عبّأ الموظف الطلب حتى «الضيافة والبنود الأخرى». حدد نسبة الدخل وقيمة تسجيل المستفيد، ومصدر التمويل وطريقة الصرف ومبرراته — ولك تعديل بنود الموارد البشرية بالكامل (العدد والتكلفة والمتطلبات) — ثم اعتمد الطلب.',
+  missing: (data) => managerMissing(data).map(x => x.text),
+  render: ({ doc, data, onDone }) => (
+    <FinanceRequestEditor api={api} theme={theme} doc={{ ...doc, data }} onClose={onDone}
+      review={{ save: (d) => api.put(`/financial-requests/admin/requests/${doc.id}/data`, { data: d }), onDone }} />
+  )
+});
+
 // The review screen for a type: the design request has its own.
 const Review = ({ kind, id, theme, onClose, onChanged }) => (kind === MEDIA_KIND
   ? <MediaReview api={api} role="manager" requestId={id} theme={theme} onClose={onClose} onChanged={onChanged} />
-  : <KitReview api={api} scope="admin" kind={kind} kitId={id} theme={theme} extraActions={extraFor(kind)} onClose={onClose} onChanged={onChanged} />);
+  : <KitReview api={api} scope="admin" kind={kind} kitId={id} theme={theme} extraActions={extraFor(kind)} onClose={onClose} onChanged={onChanged}
+      managerPart={kind === FR_KIND ? financePart(theme) : undefined} />);
 
 const searchText = (kind, d) => `${d.title || ''} ${d.author?.name || ''} ${kind.fmtNo(d.number)}`.toLowerCase();
 
@@ -62,7 +78,7 @@ export const RequestApprovals = () => {
       <div className="tk-tab-head">
         <div>
           <h3>📨 الطلبات بانتظار الاعتماد</h3>
-          <p>طلبات راجعها مسؤول إدارة المشاريع واعتمدها. اعتماد طلب الورشة يُنشئ الورشة في نظام الورش، وطلب الصرف المعتمد يُطبع للتوقيع، وطلب التصميم يصلك بعد موافقة منفذ الطلب على التصميم.</p>
+          <p>طلبات الورش بعد مراجعة مسؤول إدارة المشاريع — واعتمادها يُنشئ الورشة. طلبات الصرف تصلك من الموظف مباشرة: أكمل التسعير والتمويل ثم اعتمدها لتُطبع للتوقيع. وطلب التصميم يصلك بعد موافقة منفذ الطلب على التصميم.</p>
         </div>
       </div>
       {REQUEST_TYPES.map(t => (
@@ -76,10 +92,12 @@ export const RequestApprovals = () => {
   );
 };
 
+// kind.managerOnly (طلبات الصرف): older requests still at pm_review wait for the manager too.
+const waitsForManager = (d, kind) => ['manager_review', 'brief_manager'].includes(d.status) || (!!kind?.managerOnly && d.status === 'pm_review');
 const MATCH = {
   approved: (d) => d.status === 'approved',
-  pending: (d) => ['manager_review', 'brief_manager'].includes(d.status),
-  progress: (d) => !['approved', 'manager_review', 'brief_manager', 'draft'].includes(d.status),
+  pending: (d, kind) => waitsForManager(d, kind),
+  progress: (d, kind) => !waitsForManager(d, kind) && !['approved', 'draft'].includes(d.status),
   all: () => true
 };
 
@@ -110,16 +128,16 @@ export const ManagerRequestsTab = () => {
 
   const switchType = (key) => { setType(key); setOpen(null); setSearch(''); try { localStorage.setItem('mgrRequestsType', key); } catch { /* ignore */ } };
   const docs = useMemo(() => lists[type] || [], [lists, type]);
-  const counts = useMemo(() => Object.fromEntries(Object.keys(MATCH).map(f => [f, docs.filter(MATCH[f]).length])), [docs]);
+  const counts = useMemo(() => Object.fromEntries(Object.keys(MATCH).map(f => [f, docs.filter(d => MATCH[f](d, T.kind)).length])), [docs, T.kind]);
   const q = search.trim().toLowerCase();
-  const shown = docs.filter(d => MATCH[filter](d) && (!q || searchText(T.kind, d).includes(q)));
+  const shown = docs.filter(d => MATCH[filter](d, T.kind) && (!q || searchText(T.kind, d).includes(q)));
 
   return (
     <div className="tk" data-theme={theme} dir="rtl">
       <div className="tk-tab-head">
         <div className="ep-kindswitch" role="tablist" aria-label="نوع الطلبات">
           {REQUEST_TYPES.map(t => {
-            const waiting = (lists[t.key] || []).filter(d => d.status === 'manager_review').length;
+            const waiting = (lists[t.key] || []).filter(d => waitsForManager(d, t.kind)).length;
             return (
               <button key={t.key} type="button" role="tab" aria-selected={type === t.key} onClick={() => switchType(t.key)}>
                 <span aria-hidden="true">{t.kind.icon}</span> {t.label}
@@ -134,7 +152,7 @@ export const ManagerRequestsTab = () => {
         {type === 'workshop'
           ? 'طلبات إقامة ورشة من حقيبة تدريبية معتمدة. اعتمادك النهائي يُنشئ الورشة تلقائيًا في نظام الورش.'
           : type === 'finance'
-            ? 'طلبات الصرف المالي للبرامج والمشاريع، بعد مراجعة مسؤول إدارة المشاريع. اطبع الطلب المعتمد للتوقيع والختم.'
+            ? 'طلبات الصرف المالي للبرامج والمشاريع تصلك من الموظف مباشرة بعد «الضيافة والبنود الأخرى»: عبّئ التكلفة والتسعير والتمويل والصرف — ولك تعديل الموارد البشرية — ثم اعتمد الطلب واطبعه للتوقيع والختم.'
             : type === 'product'
               ? 'منتجات يصممها الموظفون لتُصنع في الفاب لاب: الهدف والغرض، والتصميم، والمواد والتكلفة، وخطة التنفيذ — بعد مراجعة مسؤول إدارة المشاريع.'
               : 'طلبات تصميم الإعلانات: تعتمد الطلب مبدئيًا بعد مسؤول إدارة المشاريع فيُحوَّل لصفحة الإدارة والمشرف العام على الإعلام، ثم يعود إليك التصميم النهائي بعد مراجعة الإدارة ومسؤول إدارة المشاريع للاعتماد والتنزيل. يظهر سجل المسار كاملًا مع كل نسخة تصميم.'}

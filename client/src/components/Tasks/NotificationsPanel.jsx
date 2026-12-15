@@ -9,7 +9,7 @@ const ICON = {
   plan_submitted: '🗓', plan_pm_approved: '🗓', plan_approved: '✅', plan_returned: '↩️', plan_disruption: '⚠️', report_submitted: '📊',
   product_submitted: '🧩', product_pm_approved: '🧩', product_approved: '✅', product_returned: '↩️',
   media_submitted: '📣', media_pm_approved: '📣', media_design_ready: '🎨', media_approved: '✅', media_returned: '↩️',
-  custody_entry: '🧾', custody_exit: '↪️', kit_transfer: '🎒'
+  custody_entry: '🧾', custody_exit: '↪️', kit_transfer: '🎒', finance_submitted: '💰'
 };
 const FILTERS = [
   { key: '', label: 'الكل' },
@@ -21,6 +21,7 @@ const FILTERS = [
   { key: 'plan_submitted,plan_pm_approved,plan_approved,plan_returned,plan_disruption,report_submitted', label: 'الخطط والتقارير' },
   { key: 'product_submitted,product_pm_approved,product_approved,product_returned', label: 'المنتجات' },
   { key: 'media_submitted,media_pm_approved,media_design_ready,media_approved,media_returned', label: 'التصميم' },
+  { key: 'finance_submitted', label: 'طلبات الصرف' },
   { key: 'custody_entry,custody_exit', label: 'العهد' }
 ];
 const dayLabel = (v) => {

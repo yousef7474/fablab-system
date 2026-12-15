@@ -11,7 +11,9 @@ export const idOf = (p) => `mrf-${String(p).replace(/\./g, '-')}`;
 
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 
-export const blankSource = () => ({ planId: '', planNo: '', planTitle: '', targetId: '', targetName: '', kitId: '', kitNo: '' });
+// financeId / financeNo / financeTitle / financeFee — the approved
+// financial request whose «تكلفة البرنامج» and programme data it uses.
+export const blankSource = () => ({ planId: '', planNo: '', planTitle: '', targetId: '', targetName: '', kitId: '', kitNo: '', financeId: '', financeNo: '', financeTitle: '', financeFee: '' });
 
 /**
  * A new request's data. prefill: any form field (activity, implementer,

@@ -23,7 +23,8 @@ const sgMail = require('@sendgrid/mail');
 const { Op } = require('sequelize');
 const { sequelize } = require('../config/database');
 const models = require('../models');
-const { MediaRequest, MediaRequestEvent, MediaRequestFile, Employee, Settings, ExecutionPlan, ExecutionPlanFile } = models;
+const { MediaRequest, MediaRequestEvent, MediaRequestFile, Employee, Settings, ExecutionPlan, ExecutionPlanFile, FinancialRequest, FinancialRequestVersion } = models;
+const { computeFinance, fmtReqNo } = require('../utils/financialRequestDoc');
 const { pmStatus, requirePM } = require('./reviewFlow');
 const { renderMediaRequestDocument, fmtMediaNo } = require('../utils/mediaRequestDoc');
 const { mediaMissing, normalizeMediaForm } = require('../utils/mediaFormDoc');
@@ -373,11 +374,31 @@ exports.myFile = async (req, res) => {
 // Send (or re-send after a return to the employee): to the project
 // manager for the brief's approval, or — approved with its training kit,
 // or the manager already approved the brief — straight to the admin page.
+// «تكلفة البرنامج» from the employee's approved financial request (the
+// fee the manager set; «مجاني» when 0) — re-read on submit, so the cost in
+// the design request is the approved one.
+const feeText = (fee) => (fee == null ? '' : fee === 0 ? 'مجاني' : `${Number(fee).toLocaleString('en-US', { maximumFractionDigits: 2 })} ريال`);
+const applyFinance = async (d, employeeId) => {
+  const src = d.data?.source || {};
+  if (!src.financeId) return null;
+  const fr = await FinancialRequest.findOne({ where: { requestId: src.financeId, employeeId } });
+  if (!fr || fr.status !== 'approved') return 'طلب الصرف المرتبط لم يعد معتمدًا — اختر طلب صرف معتمدًا أو ألغِ الربط';
+  const v = await FinancialRequestVersion.findOne({ where: { requestId: fr.requestId, versionNumber: fr.approvedVersion } });
+  const C = computeFinance(v?.data || fr.data || {});
+  const cost = feeText(C.fee);
+  if (!cost) return 'لم يحدد المدير قيمة التسجيل في طلب الصرف المرتبط';
+  const form = { ...(d.data.form || {}), cost };
+  await d.update({ data: { ...d.data, form, source: { ...src, financeNo: fmtReqNo(fr.requestNumber), financeTitle: fr.title || '', financeFee: C.fee } } });
+  return null;
+};
+
 exports.mySubmit = async (req, res) => {
   try {
     const d = await mine(req);
     if (!d) return notFound(res);
     if (!EDITABLE.includes(d.status)) return wrongState(res, 'الطلب مُرسل بالفعل');
+    const finErr = await applyFinance(d, req.employee.employeeId);
+    if (finErr) return bad(res, 409, 'Linked financial request is not approved', finErr, { code: 'FINANCE_LINK' });
     const miss = mediaMissing(d.data?.form);
     if (miss.length) return bad(res, 400, 'Form incomplete', `أكمل النموذج قبل الإرسال: ${miss.slice(0, 4).join('، ')}${miss.length > 4 ? '…' : ''}`, { missing: miss });
     const note = String(req.body?.note || '').trim();

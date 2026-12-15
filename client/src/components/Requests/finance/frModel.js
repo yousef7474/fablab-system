@@ -83,6 +83,7 @@ export const normalize = (d) => {
   s.staff = list(d.staff, MAKE.staff) || b.staff;
   s.hospitality = list(d.hospitality, MAKE.hosp) || b.hospitality;
   s.pricing = { ...b.pricing, ...(d.pricing || {}) };
+  if (d.managerEdit) s.managerEdit = d.managerEdit; // { by, at } — the manager's part was filled in review
   s.funding = { ...b.funding, ...(d.funding || {}) };
   s.quotes = (Array.isArray(d.quotes) ? d.quotes : []).filter(q => q && q.fileId);
   return s;
@@ -146,9 +147,14 @@ export const cleanIban = (v) => String(v || '').replace(/\s+/g, '').toUpperCase(
 
 // opts.datesOptional — the form inside a training kit (a reusable
 // template): the dates are not known yet, so they are not required.
+// opts.employee — the employee's own request: «التكلفة والتسعير» and
+// «التمويل والصرف» are the manager's part (filled in review), so they
+// are not checked.
+export const MANAGER_SECS = ['pricing', 'funding'];
 export const analyze = (s, opts = {}) => {
   const h = s.header; const f = s.funding; const sec = {}; const issues = [];
   const dated = !opts.datesOptional;
+  const mgrPart = !opts.employee;
   const C = computeFinance(s);
   const chk = (k, ok, text, target) => {
     const x = sec[k] || (sec[k] = { done: 0, total: 0 });
@@ -190,17 +196,20 @@ export const analyze = (s, opts = {}) => {
     if (x.basis === 'unit' && !((num(x.count) || 0) > 0)) chk('hosp', false, `«${x.item || 'البند'}»: اكتب العدد`, idOf(`hospitality.${i}.count`));
   });
 
-  chk('pricing', has(s.pricing.incomeRate), 'حدد نسبة الدخل (0 إن لم توجد)', idOf('pricing.incomeRate'));
-  chk('pricing', has(s.pricing.fee), 'اكتب قيمة تسجيل المستفيد بعد الخصم (0 إذا كان البرنامج مجانيًا)', idOf('pricing.fee'));
-  chk('pricing', C.cost > 0, 'لا توجد تكلفة — أضف بنود الاحتياجات أو الموارد', 'fr-s-pricing');
-
-  chk('funding', has(f.source) && (f.source !== 'أخرى' || has(f.sourceOther)), 'حدد مصدر التمويل', idOf('funding.source'));
-  chk('funding', has(f.method) && (f.method !== 'أخرى' || has(f.methodOther)), 'حدد طريقة الصرف', idOf('funding.method'));
-  if (f.method === 'تحويل للمورد') chk('funding', has(f.payee), 'اكتب اسم المورد المستفيد من التحويل', idOf('funding.payee'));
-  if (has(f.iban)) chk('funding', IBAN_RE.test(cleanIban(f.iban)), 'رقم الآيبان يبدأ بـ SA ويليه 22 رقمًا', idOf('funding.iban'));
-  if (dated) chk('funding', has(f.neededBy), 'حدد تاريخ الحاجة للصرف', idOf('funding.neededBy'));
-  chk('funding', has(f.justification), 'اكتب مبررات الطلب', idOf('funding.justification'));
-  if (has(f.amount)) chk('funding', (num(f.amount) || 0) > 0, 'المبلغ المطلوب صرفه يجب أن يكون أكبر من صفر', idOf('funding.amount'));
+  // Some cost is needed either way; in the employee's request it belongs
+  // to their part (the needs), the rest of pricing / funding is the manager's.
+  chk(mgrPart ? 'pricing' : 'projects', C.cost > 0, 'لا توجد تكلفة — أضف بنود الاحتياجات أو الموارد', 'fr-s-pricing');
+  if (mgrPart) {
+    chk('pricing', has(s.pricing.incomeRate), 'حدد نسبة الدخل (0 إن لم توجد)', idOf('pricing.incomeRate'));
+    chk('pricing', has(s.pricing.fee), 'اكتب قيمة تسجيل المستفيد بعد الخصم (0 إذا كان البرنامج مجانيًا)', idOf('pricing.fee'));
+    chk('funding', has(f.source) && (f.source !== 'أخرى' || has(f.sourceOther)), 'حدد مصدر التمويل', idOf('funding.source'));
+    chk('funding', has(f.method) && (f.method !== 'أخرى' || has(f.methodOther)), 'حدد طريقة الصرف', idOf('funding.method'));
+    if (f.method === 'تحويل للمورد') chk('funding', has(f.payee), 'اكتب اسم المورد المستفيد من التحويل', idOf('funding.payee'));
+    if (has(f.iban)) chk('funding', IBAN_RE.test(cleanIban(f.iban)), 'رقم الآيبان يبدأ بـ SA ويليه 22 رقمًا', idOf('funding.iban'));
+    if (dated) chk('funding', has(f.neededBy), 'حدد تاريخ الحاجة للصرف', idOf('funding.neededBy'));
+    chk('funding', has(f.justification), 'اكتب مبررات الطلب', idOf('funding.justification'));
+    if (has(f.amount)) chk('funding', (num(f.amount) || 0) > 0, 'المبلغ المطلوب صرفه يجب أن يكون أكبر من صفر', idOf('funding.amount'));
+  }
 
   let done = 0; let total = 0;
   Object.keys(sec).forEach(k => { done += sec[k].done; total += sec[k].total; });
@@ -256,3 +265,28 @@ export const diffData = (prev, next) => {
 };
 
 export const fmtReqNo = (n) => (n == null ? 'FR-—' : `FR-${String(n).padStart(3, '0')}`);
+
+/** What the manager still has to fill before approving (pricing / funding). */
+export const managerMissing = (raw) => analyze(normalize(raw)).issues.filter(x => MANAGER_SECS.includes(x.sec));
+
+/**
+ * What a design request takes from an approved financial request: the
+ * programme, its dates, days, beneficiaries and «تكلفة البرنامج» (the
+ * registration fee after the discount — «مجاني» when 0).
+ */
+export const mediaFromFinance = (raw) => {
+  const s = normalize(raw);
+  const C = computeFinance(s);
+  const fee = C.fee;
+  const days = C.days;
+  return {
+    activity: s.header.title || '',
+    dateFrom: s.header.startDate || '',
+    dateTo: s.header.endDate || s.header.startDate || '',
+    days: days ? (days === 1 ? 'يوم واحد' : days === 2 ? 'يومان' : days <= 10 ? `${days} أيام` : `${days} يومًا`) : '',
+    beneficiaries: C.ben || '',
+    // As the server writes it (mediaRequestController feeText): «150 ريال», «مجاني».
+    cost: fee == null ? '' : fee === 0 ? 'مجاني' : `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(fee)} ريال`,
+    fee
+  };
+};

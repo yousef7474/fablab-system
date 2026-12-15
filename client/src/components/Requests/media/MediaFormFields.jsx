@@ -10,7 +10,9 @@ import '../../ExecutionPlans/Plans.css';
  * `base` (e.g. 'form'), and `images` = { api, url(fileId), add(files),
  * remove(index), busy: [names] }.
  */
-const MediaFormFields = ({ f, base, c, locked, images, datesOptional = false }) => {
+// costFrom — «FR-012»: the cost comes from an approved financial request
+// (read-only here; unlink it to type one).
+const MediaFormFields = ({ f, base, c, locked, images, datesOptional = false, costFrom = '' }) => {
   const p = (k) => `${base}.${k}`;
   // In a training kit the dates and times are optional (not known yet).
   const dReq = datesOptional ? 0 : 1;
@@ -84,7 +86,9 @@ const MediaFormFields = ({ f, base, c, locked, images, datesOptional = false }) 
 
       <div className="tk-grid" style={{ marginTop: 16 }}>
         {c.field({ key: 'due', label: 'تاريخ انتهاء التصميم', req: dReq, for: c.id(p('dueDate')), control: <div className="ep-inline">{c.date(p('dueDate'), 'تاريخ انتهاء التصميم')}{c.seg(p('urgency'), URGENCY, `mrl-u-${base}`)}</div> })}
-        {c.field({ key: 'cost', label: 'تكلفة البرنامج', req: 1, for: c.id(p('cost')), hint: 'رسوم التسجيل للمشارك كما ستظهر في الإعلان، أو «مجاني».', control: c.text(p('cost'), { ph: 'مثال: 150 ر.س' }) })}
+        {costFrom
+          ? c.field({ key: 'cost', label: 'تكلفة البرنامج', req: 1, for: c.id(p('cost')), hint: `من طلب الصرف المعتمد ${costFrom} — كما اعتمدها المدير.`, control: <output className="tk-in mr-cost-ro" id={c.id(p('cost'))}>💰 {f.cost || '—'}</output> })
+          : c.field({ key: 'cost', label: 'تكلفة البرنامج', req: 1, for: c.id(p('cost')), hint: 'رسوم التسجيل للمشارك كما ستظهر في الإعلان، أو «مجاني».', control: c.text(p('cost'), { ph: 'مثال: 150 ر.س' }) })}
         {c.field({ key: 'nt', label: 'ملاحظات للتصميم', wide: 1, for: c.id(p('notes')), control: c.area(p('notes'), { rows: 2, ph: 'ألوان، عبارات، شعارات شركاء… (اختياري)' }) })}
       </div>
       <p className="tk-hint ep-foot-note">الرجاء إرسال التصميم للفريق التقني قبل النشر للمراجعة.</p>

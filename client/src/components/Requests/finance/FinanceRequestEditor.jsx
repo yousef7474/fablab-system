@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'react-toastify';
 import {
   KINDS, SECTIONS, SOURCES, METHODS, BASES, MAKE, VAT_RATE,
-  normalize, analyze, idOf, getPath, setPath, has, num, money, pct, cleanIban, fmtReqNo, diffData
+  normalize, analyze, idOf, getPath, setPath, has, num, money, pct, cleanIban, fmtReqNo, diffData, MANAGER_SECS
 } from './frModel';
 import { FR_KIND } from './frKind';
 import { normalize as normalizeKit, derive as deriveKit, fmtKitNo, fmtDay, humanSize, statusOf, ar, NOTES } from '../../TrainingKits/kitModel';
@@ -25,8 +25,14 @@ const planNo = (p) => `EP-${String(p.number != null ? p.number : p.planNumber).p
 /**
  * The employee's financial request (طلب صرف مالي — «الملف المالي
  * التفصيلي»): the Excel's costing, in the system's style. Saves as you
- * type; «إرسال للمراجعة» freezes a version and sends it to the project
- * manager, then the manager, who prints and signs it.
+ * type. The employee fills it up to «الضيافة والبنود الأخرى»;
+ * «إرسال للمراجعة» freezes a version and sends it straight to the
+ * manager, who fills «التكلفة والتسعير» and «التمويل والصرف», may edit
+ * the human resources, approves, prints and signs it.
+ *
+ * `review` — the manager's part, opened from the review screen:
+ * { save(data) → Promise, onDone() }. Only the human resources, pricing
+ * and funding are editable; the rest is the employee's, read-only.
  */
 /*
  * `embed` — the same form inside a training kit («نموذج المالية للحقيبة»):
@@ -34,9 +40,13 @@ const planNo = (p) => `EP-${String(p.number != null ? p.number : p.planNumber).p
  *   onClose, onPrint }. The data lives in kit.data.forms.finance, so it
  * saves, versions and is approved with the kit; files are the kit's files.
  */
-const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', onClose, onSubmitted, embed = null }) => {
+const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', onClose, onSubmitted, embed = null, review = null }) => {
   useBodyLock();
   const embedded = !!embed;
+  const managerMode = !!review;
+  const employeeMode = !embedded && !managerMode;
+  const reviewRef = useRef(review);
+  reviewRef.current = review;
   const embedRef = useRef(embed);
   embedRef.current = embed;
   const doc = docIn || {};
@@ -62,18 +72,27 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   const id = embedded ? embed.kit.kitId : (doc.id || doc.requestId);
   const kitId = embedded ? embed.kit.kitId : null;
 
-  const A = useMemo(() => analyze(data, { datesOptional: embedded }), [data, embedded]);
+  const A = useMemo(() => analyze(data, { datesOptional: embedded, employee: employeeMode }), [data, embedded, employeeMode]);
   const C = A.C;
   const locked = embedded ? !!embed.locked : !['draft', 'returned'].includes(doc.status);
+  // Who edits which part: the employee all but pricing / funding (the
+  // manager's); the manager only human resources, pricing and funding.
+  const MGR_EDIT = ['staff', 'pricing', 'funding'];
+  // The notes the person can act on: the manager sees only their part's.
+  const ISS = managerMode ? A.issues.filter(x => MGR_EDIT.includes(x.sec)) : A.issues;
+  const canEdit = (sec) => (managerMode ? MGR_EDIT.includes(sec) : employeeMode ? !locked && !MANAGER_SECS.includes(sec) : !locked);
+  const secOf = (path) => { const k = String(path).split('.')[0]; return k === 'hospitality' ? 'hosp' : k === 'quotes' || k === 'notes' ? 'quotes' : k; };
+  const off = (path) => !canEdit(secOf(path));
   const h = data.header;
   const f = data.funding;
 
   // The employee's kits and plans, to link the request to.
+  // (Not for the manager: the links are the employee's, read-only there.)
   useEffect(() => {
-    if (embedded) return;
+    if (embedded || managerMode) return;
     api.get('/training-kits/mine').then(({ data: list }) => setKits(Array.isArray(list) ? list : [])).catch(() => {});
     api.get('/execution-plans/mine').then(({ data: list }) => setPlans(Array.isArray(list) ? list : [])).catch(() => {});
-  }, [api, embedded]);
+  }, [api, embedded, managerMode]);
 
   // ── state updates ──
   const update = useCallback((fn) => {
@@ -90,7 +109,8 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
     dirty.current = false;
     setSave(s => ({ ...s, state: 'pending' }));
     try {
-      await api.put(R.kit(id), { data: latest.current, completion: analyze(latest.current).pct });
+      if (reviewRef.current) await reviewRef.current.save(latest.current);
+      else await api.put(R.kit(id), { data: latest.current, completion: analyze(latest.current, { employee: true }).pct });
       setSave({ state: 'ok', at: new Date() });
       return true;
     } catch (err) {
@@ -113,6 +133,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
     if (dirty.current && !(await persist())) {
       if (!window.confirm('لم تُحفظ آخر التعديلات. هل تريد الخروج على أي حال؟')) return;
     }
+    if (managerMode) { review.onDone?.(); return; }
     onClose?.();
   };
 
@@ -269,7 +290,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
     try {
       if (!(await persist())) throw new Error('save');
       const { data: updated } = await api.post(R.submit(id), { note: note.trim() });
-      toast.success(`أُرسل طلب الصرف إلى ${doc.pm || 'مسؤول إدارة المشاريع'} — الإصدار ${updated.currentVersion}`);
+      toast.success(`أُرسل طلب الصرف إلى المدير — الإصدار ${updated.currentVersion}`);
       setSubmitOpen(false);
       onSubmitted?.(updated);
     } catch (err) {
@@ -282,29 +303,29 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   // ── control builders ──
   const text = (path, o = {}) => (
     <input className={`tk-in ${o.cls || ''}`} type="text" id={idOf(path)} value={val(path)} placeholder={o.ph || ''} list={o.list} dir={o.dir}
-      aria-label={o.label} autoComplete="off" disabled={locked} onChange={(e) => set(path, o.transform ? o.transform(e.target.value) : e.target.value)} />
+      aria-label={o.label} autoComplete="off" disabled={off(path)} onChange={(e) => set(path, o.transform ? o.transform(e.target.value) : e.target.value)} />
   );
   const area = (path, o = {}) => (
-    <AutoArea id={idOf(path)} value={val(path)} rows={o.rows || 1} placeholder={o.ph || ''} aria-label={o.label} disabled={locked} onChange={(v) => set(path, v)} />
+    <AutoArea id={idOf(path)} value={val(path)} rows={o.rows || 1} placeholder={o.ph || ''} aria-label={o.label} disabled={off(path)} onChange={(v) => set(path, v)} />
   );
   const numIn = (path, o = {}) => {
     const input = (
       <input className="tk-in num" type="number" inputMode="decimal" id={idOf(path)} value={val(path)} min={o.min == null ? 0 : o.min} step={o.step || 'any'}
-        placeholder={o.ph == null ? '' : String(o.ph)} aria-label={o.label} disabled={locked}
+        placeholder={o.ph == null ? '' : String(o.ph)} aria-label={o.label} disabled={off(path)}
         onChange={(e) => { const v = e.target.value; set(path, v === '' ? '' : (isFinite(+v) ? +v : '')); }} />
     );
     return o.sfx ? <span className="tk-affix" style={o.sfxW ? { '--sfx': `${o.sfxW}px` } : undefined}>{input}<span className="sfx">{o.sfx}</span></span> : input;
   };
   const dateIn = (path, label) => (
-    <input className="tk-in" type="date" id={idOf(path)} value={val(path)} aria-label={label} disabled={locked} onChange={(e) => set(path, e.target.value)} />
+    <input className="tk-in" type="date" id={idOf(path)} value={val(path)} aria-label={label} disabled={off(path)} onChange={(e) => set(path, e.target.value)} />
   );
   const select = (path, opts, o = {}) => (
-    <select className="tk-in" id={idOf(path)} value={val(path)} aria-label={o.label} disabled={locked} onChange={(e) => set(path, e.target.value)}>
+    <select className="tk-in" id={idOf(path)} value={val(path)} aria-label={o.label} disabled={off(path)} onChange={(e) => set(path, e.target.value)}>
       {o.ph !== null && <option value="">{o.ph || 'اختر…'}</option>}
       {opts.map(x => { const v = typeof x === 'string' ? x : x.v; const l = typeof x === 'string' ? x : x.l; return <option key={v} value={v}>{l}</option>; })}
     </select>
   );
-  const seg = (path, opts, labelId) => <Seg id={idOf(path)} options={opts} value={val(path)} labelledBy={labelId} onChange={(v) => !locked && set(path, v)} />;
+  const seg = (path, opts, labelId) => <Seg id={idOf(path)} options={opts} value={val(path)} labelledBy={labelId} onChange={(v) => !off(path) && set(path, v)} />;
   const field = (o) => (
     <div className={`tk-field${o.wide ? ' wide' : ''}`} key={o.key}>
       {o.for
@@ -318,7 +339,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   const panelHead = (t, n) => (
     <div className="tk-panel-head"><h3 className="tk-panel-title">{t}</h3>{n && <p className="tk-panel-note">{n}</p>}</div>
   );
-  const rm = (path, j, label) => !locked && (
+  const rm = (path, j, label) => !off(path) && (
     <button type="button" className="tk-ibtn danger" onClick={() => removeAt(path, j)} aria-label={label} title={label}>🗑</button>
   );
   const secHead = (n, title, desc, key) => {
@@ -327,7 +348,11 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
       <header className="tk-sec-head">
         <span className="tk-sec-num">{n}</span>
         <div><h2>{title}</h2>{desc && <p className="tk-sec-desc">{desc}</p>}</div>
-        <span className={`tk-pill ${c ? 'amber' : 'mint'}`}>{c ? ar(c, NOTES) : 'مكتمل'}</span>
+        {employeeMode && MANAGER_SECS.includes(key)
+          ? <span className="tk-pill">🔒 {doc.data?.managerEdit || has(data.pricing.fee) ? 'حدده المدير' : 'يعبّئه المدير'}</span>
+          : managerMode && !MGR_EDIT.includes(key) && key !== 'done'
+          ? <span className="tk-pill">للاطلاع</span>
+          : <span className={`tk-pill ${c ? 'amber' : 'mint'}`}>{c ? ar(c, NOTES) : 'مكتمل'}</span>}
       </header>
     );
   };
@@ -352,15 +377,15 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
         {panelHead('الارتباط بالخطة والحقيبة', 'اختياري — يربط الطلب بمستهدف في خطتك التنفيذية، وبالحقيبة التدريبية لاستيراد احتياجاتها.')}
         <div className="tk-grid">
           {field({ key: 'pl', label: 'المستهدف في الخطة التنفيذية', labelId: 'frl-plan', control: has(h.targetId) ? (
-            <span className="tk-chip fr-link"><bdi>🗓 {h.planNo} — {h.targetName || 'مستهدف'}</bdi>{!locked && <button type="button" aria-label="إلغاء الربط بالخطة" onClick={unlinkPlan}>×</button>}</span>
+            <span className="tk-chip fr-link"><bdi>🗓 {h.planNo} — {h.targetName || 'مستهدف'}</bdi>{canEdit('header') && <button type="button" aria-label="إلغاء الربط بالخطة" onClick={unlinkPlan}>×</button>}</span>
           ) : (
             <div className="fr-linkpick" aria-labelledby="frl-plan">
-              <select className="tk-in" value={planTargets ? (planTargets.plan.id || planTargets.plan.planId) : ''} disabled={locked || !plans.length} aria-label="الخطة التنفيذية" onChange={(e) => pickPlan(e.target.value)}>
+              <select className="tk-in" value={planTargets ? (planTargets.plan.id || planTargets.plan.planId) : ''} disabled={!canEdit('header') || !plans.length} aria-label="الخطة التنفيذية" onChange={(e) => pickPlan(e.target.value)}>
                 <option value="">{plans.length ? 'اختر الخطة…' : 'لا توجد لديك خطط تنفيذية'}</option>
                 {plans.map(p => <option key={p.id || p.planId} value={p.id || p.planId}>{planNo(p)} — {p.title || 'خطة بلا فترة'}</option>)}
               </select>
               {planTargets && (
-                <select className="tk-in" value="" disabled={locked} aria-label="المستهدف" onChange={(e) => linkTarget(e.target.value)}>
+                <select className="tk-in" value="" disabled={!canEdit('header')} aria-label="المستهدف" onChange={(e) => linkTarget(e.target.value)}>
                   <option value="">{planTargets.targets.length ? 'اختر المستهدف…' : 'لا توجد مستهدفات في الخطة'}</option>
                   {planTargets.targets.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
                 </select>
@@ -368,9 +393,9 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
             </div>
           ) })}
           {field({ key: 'kt', label: 'الحقيبة التدريبية', labelId: 'frl-kit', control: has(h.kitId) ? (
-            <span className="tk-chip fr-link"><bdi>🎒 {h.kitNo} — {h.kitTitle || 'حقيبة تدريبية'}</bdi>{!locked && <button type="button" aria-label="إلغاء ربط الحقيبة" onClick={() => linkKit('')}>×</button>}</span>
+            <span className="tk-chip fr-link"><bdi>🎒 {h.kitNo} — {h.kitTitle || 'حقيبة تدريبية'}</bdi>{canEdit('header') && <button type="button" aria-label="إلغاء ربط الحقيبة" onClick={() => linkKit('')}>×</button>}</span>
           ) : (
-            <select className="tk-in" value="" disabled={locked || !kits.length} aria-labelledby="frl-kit" onChange={(e) => linkKit(e.target.value)}>
+            <select className="tk-in" value="" disabled={!canEdit('header') || !kits.length} aria-labelledby="frl-kit" onChange={(e) => linkKit(e.target.value)}>
               <option value="">{kits.length ? 'اربط حقيبة من حقائبك…' : 'لا توجد لديك حقائب تدريبية'}</option>
               {kits.map(k => <option key={k.id || k.kitId} value={k.id || k.kitId}>{kitNo(k)} — {k.title || 'بلا اسم'} ({statusOf(k).label})</option>)}
             </select>
@@ -397,7 +422,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
                 {text(`${q}name`, { ph: 'مثال: مشروع الذراع الآلي' })}
               </div>
               <div className="fr-proj-total"><span>إجمالي ميزانية المشروع</span><b>{rs(P.total)}</b></div>
-              {!locked && data.projects.length > 1 && <button type="button" className="tk-ibtn danger" onClick={() => removeProject(i)} aria-label={`حذف المشروع ${i + 1}`} title="حذف المشروع">🗑</button>}
+              {canEdit('projects') && data.projects.length > 1 && <button type="button" className="tk-ibtn danger" onClick={() => removeProject(i)} aria-label={`حذف المشروع ${i + 1}`} title="حذف المشروع">🗑</button>}
             </div>
             <div style={{ '--cols': 'minmax(0,1.2fr) minmax(0,1.5fr) minmax(0,1.2fr) 78px 112px 46px 116px minmax(0,.9fr) 32px' }} id={`fr-items-${p.id}`}>
               <div className="tk-rt-head"><span>القسم</span><span>بند الاحتياج</span><span>المواصفات / رابط المورد</span><span>العدد</span><span>تكلفة المفرد</span><span title={`ضريبة القيمة المضافة ${VAT_RATE * 100}٪`}>ض.ق.م</span><span>إجمالي التكلفة</span><span>ملاحظات</span><span /></div>
@@ -414,7 +439,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
                       <div className="tk-cell half"><span className="tk-cell-lbl">العدد</span>{numIn(`${iq}qty`, { label: `عدد البند ${j + 1}`, step: '1' })}</div>
                       <div className="tk-cell half"><span className="tk-cell-lbl">تكلفة المفرد</span>{numIn(`${iq}unit`, { label: `تكلفة مفرد البند ${j + 1}`, sfx: 'ر.س', sfxW: 30, step: '0.01' })}</div>
                       <div className="tk-cell half fr-vat"><span className="tk-cell-lbl">ض.ق.م 15٪</span>
-                        <label className="fr-check" title="خاضع لضريبة القيمة المضافة 15٪"><input type="checkbox" checked={!!x.vat} disabled={locked} onChange={(e) => set(`${iq}vat`, e.target.checked)} aria-label={`ضريبة القيمة المضافة للبند ${j + 1}`} /><span className="hide-wide">خاضع للضريبة 15٪</span></label>
+                        <label className="fr-check" title="خاضع لضريبة القيمة المضافة 15٪"><input type="checkbox" checked={!!x.vat} disabled={!canEdit('projects')} onChange={(e) => set(`${iq}vat`, e.target.checked)} aria-label={`ضريبة القيمة المضافة للبند ${j + 1}`} /><span className="hide-wide">خاضع للضريبة 15٪</span></label>
                       </div>
                       <div className="tk-cell half"><span className="tk-cell-lbl">إجمالي التكلفة</span><output className="tk-total">{t.total ? <>{money(t.total)}<small>ر.س</small></> : <span className="dim">—</span>}</output>{t.vat > 0 && <small className="fr-vatnote">منها ضريبة {money(t.vat)}</small>}</div>
                       <div className="tk-cell"><span className="tk-cell-lbl">ملاحظات</span>{area(`${iq}notes`, { label: `ملاحظات البند ${j + 1}` })}</div>
@@ -425,8 +450,8 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
               </div>
             </div>
             <div className="tk-list-foot fr-proj-foot">
-              {!locked && <button type="button" className="tk-add" onClick={() => addItem(i)}>＋ إضافة بند</button>}
-              {!locked && (embedded || has(h.kitId)) && <button type="button" className="tk-add" onClick={() => importKitNeeds(i)} disabled={importing === i}>📥 {importing === i ? 'جارٍ الاستيراد…' : 'استيراد الاحتياجات من الحقيبة'}</button>}
+              {canEdit('projects') && <button type="button" className="tk-add" onClick={() => addItem(i)}>＋ إضافة بند</button>}
+              {canEdit('projects') && (embedded || has(h.kitId)) && <button type="button" className="tk-add" onClick={() => importKitNeeds(i)} disabled={importing === i}>📥 {importing === i ? 'جارٍ الاستيراد…' : 'استيراد الاحتياجات من الحقيبة'}</button>}
               {sections.length > 0 && (
                 <div className="fr-secsum" aria-label="التكلفة الكلية لكل قسم">
                   {sections.map(([k, v]) => <span key={k}>{k}: <b>{money(v)}</b></span>)}
@@ -437,7 +462,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
           </div>
         );
       })}
-      {!locked && (
+      {canEdit('projects') && (
         <div className="fr-add-wrap" id="fr-add-project">
           <button type="button" className="tk-btn" onClick={addProject}>＋ إضافة مشروع</button>
           <span className="tk-muted-s">مثل: مشروع الذراع الآلي، مشروع pinball… لكل مشروع بنوده وإجماليه.</span>
@@ -449,6 +474,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   // ── 3. staff ──
   const renderStaff = () => (
     <section className="tk-sec" id="fr-s-staff">
+      {managerMode && <div className="tk-note cyan fr-mgr-note"><span className="tk-note-ico">✏️</span><div><b>صلاحية المدير</b>يمكنك تعديل الموارد البشرية بالكامل: الأدوار، والعدد، وأجر الساعة، والساعات، والأيام — أو حذف دور أو إضافة غيره.</div></div>}
       {secHead('2', 'الموارد البشرية', `تكلفة اليوم = أجر الساعة × الساعات اليومية، والإجمالي = العدد × تكلفة اليوم × الأيام${C.days ? ` (${ar(C.days, ['يوم واحد', 'يومان', 'أيام', 'يومًا'])} ما لم تحدد غير ذلك)` : ''}.`, 'staff')}
       <div className="tk-panel">
         <div style={{ '--cols': 'minmax(0,1.3fr) 76px 112px 84px 104px 76px 118px minmax(0,1fr) 36px' }}>
@@ -459,7 +485,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
               const S = C.staff[i];
               return (
                 <div className={`tk-rt-row ${(num(x.count) || 0) > 0 ? '' : 'fr-idle'}`} key={x.id}>
-                  <div className="tk-cell"><span className="tk-cell-lbl">البند</span>{x.fixed ? <span className="tk-role">{x.role}</span> : text(`${q}role`, { ph: 'مسمى الدور', label: 'مسمى الدور' })}</div>
+                  <div className="tk-cell"><span className="tk-cell-lbl">البند</span>{x.fixed && !managerMode ? <span className="tk-role">{x.role}</span> : text(`${q}role`, { ph: 'مسمى الدور', label: 'مسمى الدور' })}</div>
                   <div className="tk-cell half"><span className="tk-cell-lbl">العدد</span>{numIn(`${q}count`, { label: `عدد: ${x.role || 'الدور'}`, step: '1', ph: '0' })}</div>
                   <div className="tk-cell half"><span className="tk-cell-lbl">أجر الساعة</span>{numIn(`${q}rate`, { label: `أجر الساعة: ${x.role || 'الدور'}`, sfx: 'ر.س', sfxW: 30 })}</div>
                   <div className="tk-cell half"><span className="tk-cell-lbl">ساعات/يوم</span>{numIn(`${q}hours`, { label: `الساعات اليومية: ${x.role || 'الدور'}`, step: '0.5' })}</div>
@@ -467,14 +493,14 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
                   <div className="tk-cell half"><span className="tk-cell-lbl">الأيام</span>{numIn(`${q}days`, { label: `الأيام: ${x.role || 'الدور'}`, step: '1', ph: C.days || '' })}</div>
                   <div className="tk-cell half"><span className="tk-cell-lbl">التكلفة الإجمالية</span><output className="tk-total">{S.total ? <>{money(S.total)}<small>ر.س</small></> : <span className="dim">—</span>}</output></div>
                   <div className="tk-cell"><span className="tk-cell-lbl">ملاحظات</span>{area(`${q}notes`, { label: `ملاحظات: ${x.role || 'الدور'}` })}</div>
-                  <div className="tk-cell act">{!x.fixed && rm('staff', i, 'حذف الدور')}</div>
+                  <div className="tk-cell act">{(!x.fixed || managerMode) && rm('staff', i, 'حذف الدور')}</div>
                 </div>
               );
             })}
           </div>
         </div>
         <div className="tk-list-foot">
-          {!locked && <button type="button" className="tk-add" onClick={() => update(n => { n.staff.push(MAKE.staff('', '', false)); })}>＋ إضافة دور</button>}
+          {canEdit('staff') && <button type="button" className="tk-add" onClick={() => update(n => { n.staff.push(MAKE.staff('', '', false)); })}>＋ إضافة دور</button>}
           <span className="fr-subtotal">إجمالي الموارد البشرية: <b>{rs(C.staffTotal)}</b></span>
         </div>
       </div>
@@ -509,7 +535,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
           </div>
         </div>
         <div className="tk-list-foot">
-          {!locked && <button type="button" className="tk-add" onClick={() => update(n => { n.hospitality.push(MAKE.hosp('', 'unit', false)); })}>＋ إضافة بند</button>}
+          {canEdit('hosp') && <button type="button" className="tk-add" onClick={() => update(n => { n.hospitality.push(MAKE.hosp('', 'unit', false)); })}>＋ إضافة بند</button>}
           <span className="fr-subtotal">إجمالي الضيافة والبنود الأخرى: <b>{rs(C.hospTotal)}</b></span>
         </div>
       </div>
@@ -519,7 +545,8 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   // ── 5. pricing ──
   const renderPricing = () => (
     <section className="tk-sec" id="fr-s-pricing">
-      {secHead('4', 'التكلفة الإجمالية والتسعير', 'تُحسب آليًا من البنود أعلاه. حدد نسبة الدخل وقيمة التسجيل المقترحة بعد الخصم.', 'pricing')}
+      {secHead('4', 'التكلفة الإجمالية والتسعير', employeeMode ? 'تُحسب التكلفة آليًا من البنود أعلاه، ويحدد المدير نسبة الدخل وقيمة التسجيل عند المراجعة.' : 'تُحسب آليًا من البنود أعلاه. حدد نسبة الدخل وقيمة التسجيل المقترحة بعد الخصم.', 'pricing')}
+      {employeeMode && <div className="tk-note cyan fr-mgr-note"><span className="tk-note-ico">🔒</span><div><b>يعبّئه المدير</b>تنتهي تعبئتك عند «الضيافة والبنود الأخرى». يحدد المدير نسبة الدخل وقيمة تسجيل المستفيد عند مراجعة الطلب{has(data.pricing.fee) ? ' — وهذه القيم التي حددها:' : '.'}</div></div>}
       <div className="tk-panel">
         <div className="fr-sum">
           <div className="fr-sum-rows">
@@ -528,13 +555,13 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
             <div><span>الضيافة والبنود الأخرى</span><b>{rs(C.hospTotal)}</b></div>
             <div className="tot"><span>المجموع — تكلفة البرنامج</span><b>{rs(C.cost)}</b></div>
           </div>
-          <div className="tk-grid fr-pricing">
+          {(!employeeMode || has(data.pricing.fee)) && <div className="tk-grid fr-pricing">
             {field({ key: 'ir', label: 'نسبة الدخل', req: 1, for: idOf('pricing.incomeRate'), hint: 'النسبة المضافة إلى التكلفة (30٪ في النموذج).', control: numIn('pricing.incomeRate', { sfx: '٪', sfxW: 20, step: '1' }),
               calc: `الدخل ${money(C.income)} ر.س · المجموع الكلي ${money(C.grand)} ر.س` })}
             {field({ key: 'fee', label: 'قيمة تسجيل المستفيد بعد الخصم', req: 1, for: idOf('pricing.fee'), hint: '0 إذا كان البرنامج مجانيًا للمستفيد.', control: numIn('pricing.fee', { sfx: 'ر.س', sfxW: 30 }),
               calc: C.perBen != null ? `قبل الخصم: ${money(C.perBen)} ر.س للمستفيد${C.discountPct != null ? ` · الخصم ${pct(Math.max(0, C.discountPct))}` : ''}${C.revenue != null ? ` · الإيراد المتوقع ${money(C.revenue)} ر.س` : ''}` : '',
               idle: 'حدد عدد المستفيدين لحساب قيمة التسجيل قبل الخصم.' })}
-          </div>
+          </div>}
         </div>
       </div>
     </section>
@@ -543,8 +570,9 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   // ── 6. funding ──
   const renderFunding = () => (
     <section className="tk-sec" id="fr-s-funding">
-      {secHead('5', 'التمويل والصرف', 'من أين يُموَّل الطلب وكيف يُصرف ولمن — تظهر كاملة في النسخة المطبوعة التي يوقّعها المدير.', 'funding')}
-      <div className="tk-panel">
+      {secHead('5', 'التمويل والصرف', employeeMode ? 'من أين يُموَّل الطلب وكيف يُصرف ولمن — يعبّئها المدير. أرفق هنا عروض الأسعار والمستندات.' : 'من أين يُموَّل الطلب وكيف يُصرف ولمن — تظهر كاملة في النسخة المطبوعة التي يوقّعها المدير.', 'funding')}
+      {employeeMode && <div className="tk-note cyan fr-mgr-note"><span className="tk-note-ico">🔒</span><div><b>يعبّئه المدير</b>مصدر التمويل، وطريقة الصرف، والمستفيد، والمبررات يحددها المدير عند المراجعة.</div></div>}
+      {(!employeeMode || has(f.source) || has(f.method)) && <div className="tk-panel">
         <div className="tk-grid">
           {field({ key: 'src', label: 'مصدر التمويل', req: 1, wide: 1, labelId: 'frl-src', control: <>{seg('funding.source', SOURCES, 'frl-src')}{f.source === 'أخرى' && text('funding.sourceOther', { ph: 'اذكر مصدر التمويل', label: 'مصدر التمويل (أخرى)' })}</> })}
           {field({ key: 'mt', label: 'طريقة الصرف', req: 1, wide: 1, labelId: 'frl-method', control: <>{seg('funding.method', METHODS, 'frl-method')}{f.method === 'أخرى' && text('funding.methodOther', { ph: 'اذكر طريقة الصرف', label: 'طريقة الصرف (أخرى)' })}</> })}
@@ -558,7 +586,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
             calc: `المطلوب: ${money(C.amount)} ر.س` })}
           {field({ key: 'js', label: 'مبررات الطلب', req: 1, wide: 1, for: idOf('funding.justification'), control: area('funding.justification', { rows: 2, ph: 'لماذا يلزم هذا الصرف، وما الذي يحققه للبرنامج' }) })}
         </div>
-      </div>
+      </div>}
       <div className="tk-panel">
         {panelHead('عروض الأسعار والمستندات', 'عروض أسعار الموردين أو فواتير تقديرية — تصل للمراجعين ضمن الطلب (اختياري).')}
         <div className="tk-files">
@@ -568,11 +596,11 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
               <span className="name" title={q.name}>{q.name}</span>
               <span className="size">{q.size ? humanSize(q.size) : ''}</span>
               <button type="button" className="tk-ibtn" title="تنزيل" aria-label={`تنزيل ${q.name}`} onClick={() => download(q)}>⬇</button>
-              {!locked && <button type="button" className="tk-ibtn danger" title="حذف" aria-label={`حذف ${q.name}`} onClick={() => dropQuote(j)}>🗑</button>}
+              {canEdit('quotes') && <button type="button" className="tk-ibtn danger" title="حذف" aria-label={`حذف ${q.name}`} onClick={() => dropQuote(j)}>🗑</button>}
             </div>
           ))}
           {busy.map(n => <div className="tk-file busy" key={n}><span>⏳</span><span className="name">{n}</span><span className="size">جارٍ الرفع…</span></div>)}
-          {!locked && (
+          {canEdit('quotes') && (
             <label className="tk-up">
               ⬆ {data.quotes.length ? 'إضافة ملف آخر' : 'رفع عرض سعر أو مستند'}
               <input ref={quoteInput} type="file" multiple hidden onChange={(e) => { addQuotes(e.target.files); e.target.value = ''; }} />
@@ -589,19 +617,19 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
 
   // ── 7. completion ──
   const renderDone = () => {
-    const list = showAll ? A.issues : A.issues.slice(0, 8);
+    const list = showAll ? ISS : ISS.slice(0, 8);
     return (
       <section className="tk-sec" id="fr-done">
         {secHead('✓', 'اكتمال الطلب', 'تُفحص الحقول آليًا. اضغط أي ملاحظة للانتقال إلى موضعها.', 'done')}
         <div className="tk-panel">
           <div className="tk-done-top">
             <b className="tk-big">{A.pct}%</b>
-            <div><div className="tk-meter lg"><i style={{ width: `${A.pct}%` }} /></div><p className="tk-done-sum">{A.issues.length ? `عدد الملاحظات المتبقية: ${A.issues.length}.` : 'اكتملت جميع حقول الطلب.'}</p></div>
+            <div><div className="tk-meter lg"><i style={{ width: `${A.pct}%` }} /></div><p className="tk-done-sum">{ISS.length ? `عدد الملاحظات المتبقية: ${ISS.length}.` : 'اكتملت جميع حقول الطلب.'}</p></div>
           </div>
-          {A.issues.length > 0 && (
+          {ISS.length > 0 && (
             <div className="tk-issues">
               {list.map((x, k) => <button type="button" key={k} className="tk-issue" onClick={() => goto(x.target)}>{x.text}</button>)}
-              {A.issues.length > 8 && <button type="button" className="tk-more" onClick={() => setShowAll(v => !v)}>{showAll ? 'عرض أقل' : `عرض الكل (${A.issues.length})`}</button>}
+              {ISS.length > 8 && <button type="button" className="tk-more" onClick={() => setShowAll(v => !v)}>{showAll ? 'عرض أقل' : `عرض الكل (${ISS.length})`}</button>}
             </div>
           )}
         </div>
@@ -620,8 +648,8 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
     { id: 'fr-s-projects', n: '1', t: 'الاحتياجات لكل مشروع', key: 'projects' },
     { id: 'fr-s-staff', n: '2', t: 'الموارد البشرية', key: 'staff' },
     { id: 'fr-s-hosp', n: '3', t: 'الضيافة والبنود الأخرى', key: 'hosp' },
-    { id: 'fr-s-pricing', n: '4', t: 'التكلفة والتسعير', key: 'pricing' },
-    { id: 'fr-s-funding', n: '5', t: 'التمويل والصرف', key: 'funding' },
+    { id: 'fr-s-pricing', n: employeeMode ? '🔒' : '4', t: employeeMode ? 'التكلفة والتسعير — المدير' : 'التكلفة والتسعير', key: 'pricing' },
+    { id: 'fr-s-funding', n: employeeMode ? '🔒' : '5', t: employeeMode ? 'التمويل والصرف — المدير' : 'التمويل والصرف', key: 'funding' },
     { id: 'fr-done', n: '✓', t: 'اكتمال الطلب', key: 'done' }
   ];
   const lastV = (doc.versions || [])[(doc.versions || []).length - 1];
@@ -636,15 +664,19 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   const shell = (
       <div ref={scrollRef} className={`tk tk-overlay fr ${hints ? '' : 'no-hints'}`} data-theme={theme} dir="rtl" lang="ar" {...(embedded ? { role: 'dialog', 'aria-label': 'نموذج المالية للحقيبة' } : {})}>
         <header className="tk-top">
-          <button type="button" className="tk-btn ghost" onClick={close}>→ <span className="hide-sm">{embedded ? 'مرفقات الحقيبة' : 'الطلبات'}</span></button>
-          {embedded
+          <button type="button" className="tk-btn ghost" onClick={close}>→ <span className="hide-sm">{embedded ? 'مرفقات الحقيبة' : managerMode ? 'المراجعة' : 'الطلبات'}</span></button>
+          {managerMode
+            ? <div className="tk-top-title"><b>✏️ بنود المدير — {h.title || 'طلب صرف'}</b><span className="mono">{docNo(doc)}</span></div>
+            : embedded
             ? <div className="tk-top-title"><b>💰 نموذج المالية للحقيبة</b><span>{embed.kitData?.card?.name || 'حقيبة تدريبية'} · <span className="mono">{kitNoText}</span></span></div>
             : <div className="tk-top-title"><b>{h.title || 'طلب صرف مالي جديد'}</b><span className="mono">{docNo(doc)}</span></div>}
           <span className="tk-sp" />
           <span className={`tk-save ${saveState === 'pending' ? 'pending' : saveState === 'error' ? 'err' : ''}`} role="status"><i aria-hidden="true" /><span className="hide-sm">{saveText}</span></span>
-          {!embedded && (doc.versions || []).length > 0 && <button type="button" className="tk-btn" onClick={() => setHistoryOpen(true)}>🕘 <span className="hide-sm">السجل</span></button>}
-          <button type="button" className="tk-btn" onClick={preview} title="معاينة النموذج كما يُطبع">🖨 <span className="hide-sm">معاينة</span></button>
-          {embedded
+          {employeeMode && (doc.versions || []).length > 0 && <button type="button" className="tk-btn" onClick={() => setHistoryOpen(true)}>🕘 <span className="hide-sm">السجل</span></button>}
+          {!managerMode && <button type="button" className="tk-btn" onClick={preview} title="معاينة النموذج كما يُطبع">🖨 <span className="hide-sm">معاينة</span></button>}
+          {managerMode
+            ? <button type="button" className="tk-btn primary" onClick={close}>✓ <span className="hide-sm">تم — العودة للمراجعة</span></button>
+            : embedded
             ? <button type="button" className="tk-btn primary" onClick={close}>✓ <span className="hide-sm">تم</span></button>
             : !locked && <button type="button" className="tk-btn primary" onClick={openSubmit}>📨 <span className="hide-sm">{resubmission ? 'إعادة الإرسال' : 'إرسال للمراجعة'}</span></button>}
         </header>
@@ -670,8 +702,20 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
           </div>
         </section>
 
+        {managerMode && (
+          <div className="tk-wrap">
+            <div className={`tk-note ${A.issues.some(x => MANAGER_SECS.includes(x.sec)) ? 'amber' : 'mint'}`}>
+              <span className="tk-note-ico">✏️</span>
+              <div>
+                <b>أنت تعبّئ بنود المدير</b>
+                «التكلفة والتسعير» و«التمويل والصرف»، ولك تعديل «الموارد البشرية» بالكامل. باقي الطلب كما أرسله الموظف — للاطلاع. التعديلات تُحفظ تلقائيًا في الإصدار قيد المراجعة.
+                {(() => { const left = A.issues.filter(x => MANAGER_SECS.includes(x.sec)); return left.length ? <div className="tk-muted-s" style={{ marginTop: 6 }}>متبقٍ قبل الاعتماد: {left.map(x => x.text).join(' · ')}</div> : <div className="tk-muted-s" style={{ marginTop: 6 }}>✓ اكتملت بنود المدير — يمكنك الاعتماد من شاشة المراجعة.</div>; })()}
+              </div>
+            </div>
+          </div>
+        )}
         {embedded && locked && <div className="tk-wrap"><div className="tk-note cyan"><span className="tk-note-ico">🔒</span><div><b>الحقيبة قيد المراجعة</b>النموذج للاطلاع فقط.</div></div></div>}
-        {!embedded && (returnedFrom || locked) && (
+        {employeeMode && (returnedFrom || locked) && (
           <div className="tk-wrap" style={{ display: 'grid', gap: 10 }}>
             {returnedFrom && (
               <div className="tk-note red">
@@ -683,7 +727,8 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
                 </div>
               </div>
             )}
-            {locked && <div className="tk-note cyan"><span className="tk-note-ico">🔒</span><div><b>الطلب قيد المراجعة</b>لا يمكن تعديله حتى يصدر قرار المراجعة.</div></div>}
+            {locked && doc.status !== 'approved' && <div className="tk-note cyan"><span className="tk-note-ico">🔒</span><div><b>الطلب عند المدير للمراجعة</b>يكمل المدير التسعير والتمويل والصرف ثم يعتمده. لا يمكن تعديله حتى يصدر القرار.</div></div>}
+            {doc.status === 'approved' && <div className="tk-note mint"><span className="tk-note-ico">✓</span><div><b>اعتمد المدير الطلب</b>يمكنك الآن ربطه بطلب التصميم: عند تعبئة طلب التصميم اختر «طلب صرف معتمد» فتُؤخذ منه تكلفة البرنامج وبياناته.</div></div>}
           </div>
         )}
 
@@ -696,7 +741,9 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
                   <li key={s.id}>
                     <a className={active === s.id ? 'on' : ''} onClick={(e) => { e.preventDefault(); goto(s.id); }} href={`#${s.id}`}>
                       <span className="n">{s.n}</span><span>{s.t}</span>
-                      {p >= 100 ? <span className="tk-ring done">✓</span> : <span className="tk-ring part" style={{ '--p': p }} title={`اكتمال ${p}%`} />}
+                      {employeeMode && MANAGER_SECS.includes(s.key)
+                        ? null
+                        : p >= 100 ? <span className="tk-ring done">✓</span> : <span className="tk-ring part" style={{ '--p': p }} title={`اكتمال ${p}%`} />}
                     </a>
                   </li>
                 );
@@ -706,7 +753,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
               <div className="row"><span>المبلغ المطلوب</span><b className="mono">{money(C.amount)}</b></div>
               <div className="row"><span>اكتمال الطلب</span><b>{A.pct}%</b></div>
               <div className="tk-meter"><i style={{ width: `${A.pct}%` }} /></div>
-              <button type="button" className={`tk-linkbtn ${A.issues.length ? '' : 'ok'}`} onClick={() => goto('fr-done')}>{A.issues.length ? `${ar(A.issues.length, NOTES)} للمراجعة` : 'الطلب مكتمل'}</button>
+              <button type="button" className={`tk-linkbtn ${ISS.length ? '' : 'ok'}`} onClick={() => goto('fr-done')}>{ISS.length ? `${ar(ISS.length, NOTES)} للمراجعة` : 'الطلب مكتمل'}</button>
               <label className="tk-hints-toggle"><input type="checkbox" checked={hints} onChange={(e) => setHints(e.target.checked)} /> إرشادات التعبئة</label>
             </div>
           </nav>
@@ -726,12 +773,12 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
         {submitOpen && (
           <Modal onClose={() => !sending && setSubmitOpen(false)} labelledBy="fr-submit-title">
             <h3 id="fr-submit-title">{resubmission ? `إعادة إرسال طلب الصرف — الإصدار ${doc.currentVersion + 1}` : 'إرسال طلب الصرف للمراجعة'}</h3>
-            <p>يُرسل طلب صرف <b>{money(C.amount)} ر.س</b> لـ«{h.title}» إلى <b>{doc.pm || 'مسؤول إدارة المشاريع'}</b> للمراجعة، ثم إلى المدير للاعتماد النهائي والتوقيع. لا يمكن تعديله أثناء المراجعة.</p>
+            <p>يُرسل طلب الصرف لـ«{h.title}» (تكلفة البرنامج <b>{money(C.cost)} ر.س</b>) إلى <b>المدير مباشرة</b>: يحدد التسعير والتمويل والصرف، وله تعديل الموارد البشرية، ثم يعتمده ويطبعه ويوقّعه. لا يمكن تعديله أثناء المراجعة.</p>
             <div className="tk-stat-row">
               <b>{A.pct}%</b>
               <div>
                 <div>اكتمال الطلب</div>
-                <div className="tk-muted-s">{A.issues.length ? `${ar(A.issues.length, NOTES)} لم تُستكمل بعد — يراها المراجعون أيضًا.` : 'جميع الحقول مكتملة.'}</div>
+                <div className="tk-muted-s">{ISS.length ? `${ar(ISS.length, NOTES)} لم تُستكمل بعد — يراها المراجعون أيضًا.` : 'جميع الحقول مكتملة.'}</div>
               </div>
             </div>
             <div className="tk-field">

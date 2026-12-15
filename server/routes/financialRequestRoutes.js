@@ -36,6 +36,7 @@ router.get('/admin/requests',                 adminAuth, requireManager, ctrl.ad
 router.get('/admin/files/:fileId',         adminAuth, requireManager, ctrl.adminFile);
 router.get('/admin/requests/:id',             adminAuth, requireManager, ctrl.adminGet);
 router.post('/admin/requests/:id/decide',     adminAuth, requireManager, ctrl.adminDecide);
+router.put('/admin/requests/:id/data',        adminAuth, requireManager, ctrl.adminEdit);
 router.get('/admin/requests/:id/document',    adminAuth, requireManager, ctrl.reviewDocument);
 router.get('/admin/requests/:id/zip',         adminAuth, requireManager, ctrl.reviewZip);
 router.delete('/admin/requests/:id',          adminAuth, requireManager, ctrl.adminDelete);

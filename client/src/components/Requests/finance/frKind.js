@@ -14,7 +14,9 @@ export const FR_KIND = {
   untitled: 'طلب صرف بلا عنوان',
   docTab: '📄 طلب الصرف',
   archive: '«طلبات الصرف المعتمدة»',
-  approvedMine: ' يطبعه المدير ويوقّعه ثم يُحال للصرف.',
+  approvedMine: ' يطبعه المدير ويوقّعه ثم يُحال للصرف — ويمكنك ربطه بطلب التصميم.',
+  // No project manager stage: a sent request goes straight to the manager.
+  managerOnly: true,
   normalize,
   diff: diffData,
   // Quotations and other documents.

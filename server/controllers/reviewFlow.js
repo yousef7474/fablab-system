@@ -34,13 +34,23 @@
 //                          other sees who has it, and only the holder decides.
 //                          The PM's approval still goes on to the manager;
 //                          the manager's approval is final straight away.
+//   managerOnly          — optional (financial requests): no project manager
+//                          stage. A sent document goes straight to the
+//                          manager (manager_review); older ones still at
+//                          pm_review are the manager's too.
+//   managerEdit          — optional { keys, check(data) }: during review the
+//                          manager fills / edits these top-level parts of
+//                          the data (PUT …/admin/…/:id/data) — written to
+//                          the draft and the version under review — and
+//                          check(data) lists what is still missing before
+//                          the manager may approve.
 //   w                    — the wording; w.m = masculine noun (الطلب)
 const path = require('path');
 const sgMail = require('@sendgrid/mail');
 const JSZip = require('jszip');
 const { Op } = require('sequelize');
 const { sequelize } = require('../config/database');
-const { Employee, Settings, Notification } = require('../models');
+const { Employee, Settings, Notification, Admin } = require('../models');
 
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 if (process.env.SENDGRID_API_KEY) sgMail.setApiKey(process.env.SENDGRID_API_KEY);
@@ -113,6 +123,9 @@ const createReviewFlow = (cfg) => {
   const notFound = (res) => bad(res, 404, 'Not found', `${w.the} غير ${g('موجودة', 'موجود')}`);
   const withAuthor = { model: Employee, as: 'author', attributes: ['employeeId', 'name', 'section', 'email'] };
   const direct = !!cfg.directManager;
+  const mgrOnly = !!cfg.managerOnly;
+  // Statuses the manager decides on.
+  const MGR_STATUSES = mgrOnly ? ['manager_review', 'pm_review'] : ['manager_review'];
   // Clears the review hold (training kits only have the columns).
   const unlock = direct ? { reviewLockBy: null, reviewLockName: null, reviewLockAt: null, reviewLockVia: null } : {};
   const lockOf = (d) => (direct && d.status === 'pm_review' && d.reviewLockBy
@@ -391,8 +404,8 @@ const createReviewFlow = (cfg) => {
       if (d.currentVersion > 0 && !note) {
         return bad(res, 400, 'Describe what you changed', 'اكتب ما الذي عدّلته في هذا الإصدار قبل إعادة الإرسال');
       }
-      const pm = await pmEmployee();
-      if (!pm) {
+      const pm = mgrOnly ? null : await pmEmployee();
+      if (!pm && !mgrOnly) {
         return bad(res, 409, 'No project manager is set', 'لم يُحدَّد مسؤول إدارة المشاريع بعد — تواصل مع المدير', { code: 'NO_PM' });
       }
       const versionNumber = d.currentVersion + 1;
@@ -401,10 +414,27 @@ const createReviewFlow = (cfg) => {
           [ID]: d[ID], versionNumber, data: d.data, completion: d.completion,
           note: note || null, submittedAt: new Date()
         }, { transaction });
-        await d.update({ status: 'pm_review', returnedBy: null, currentVersion: versionNumber, submittedAt: new Date(), ...unlock }, { transaction });
+        await d.update({ status: mgrOnly ? 'manager_review' : 'pm_review', returnedBy: null, currentVersion: versionNumber, submittedAt: new Date(), ...unlock }, { transaction });
       });
       const name = d.title || w.a;
       if (cfg.onEvent) cfg.onEvent('submitted', { doc: d, version: versionNumber, actor: req.employee.name });
+      if (mgrOnly) {
+        // The manager's feed + email: it is theirs to review and complete.
+        Notification.create({
+          audience: 'manager', type: `${w.logTag}_submitted`, tone: 'info', actorName: req.employee.name, employeeId: d.employeeId,
+          title: `${req.employee.name} ${g('أرسلت', 'أرسل')} ${w.a} للمراجعة — ${name}`.slice(0, 300),
+          body: `${fmtNo(d[NO])} — الإصدار ${versionNumber}.${cfg.managerEdit ? ' أكمل البنود الخاصة بالمدير ثم اعتمده.' : ''}${note ? ` ما تغيّر: ${note}` : ''}`
+        }).catch(() => {});
+        Admin.findAll({ where: { role: 'manager', isActive: true }, attributes: ['email', 'fullName'] }).then(ms => {
+          const to = ms.map(x => x.email).filter(Boolean);
+          if (to.length) {
+            sendMail(w.mailTag, to, `${w.a} للمراجعة — ${name}`,
+              `<p>أرسل <b>${esc(req.employee.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])} — الإصدار ${versionNumber}) لمراجعتك واعتمادك.</p>
+               ${commentBox('ما الذي تغيّر في هذا الإصدار:', note)}${cfg.managerEdit ? `<p>${w.managerEditNote || ''}</p>` : ''}<p>افتح «الاعتمادات» في لوحة المدير ${g('لمراجعتها', 'لمراجعته')}.</p>`);
+          }
+        }).catch(() => {});
+        return res.json(await full(d));
+      }
       sendMail(w.mailTag, pm.email, `${w.a} للمراجعة — ${name}`,
         `<p>مرحباً ${esc(pm.name)}،</p><p>أرسل <b>${esc(req.employee.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])} — الإصدار ${versionNumber}) لمراجعتك.</p>
          ${commentBox('ما الذي تغيّر في هذا الإصدار:', note)}<p>افتحي «لوحة إدارة المشاريع» من لوحة الموظف ${g('لمراجعتها', 'لمراجعته')}.</p>${direct
@@ -622,7 +652,7 @@ const createReviewFlow = (cfg) => {
             { status: 'manager_review' },
             { status: 'pm_review', [Op.or]: [{ reviewLockBy: null }, { reviewLockBy: 'manager' }] }
           ];
-        } else where.status = 'manager_review';
+        } else where.status = { [Op.in]: MGR_STATUSES };
       }
       if (req.query.scope === 'approved') where.status = 'approved';
       const docs = await Doc.findAll({ where, attributes: { exclude: ['data'] }, include: [withAuthor], order: [['updatedAt', 'DESC']] });
@@ -640,7 +670,7 @@ const createReviewFlow = (cfg) => {
       const isDirect = direct && d.status === 'pm_review';
       const mgrGuard = (fresh) => {
         if (!fresh) throw refuse(404, 'Not found', `${w.the} غير ${g('موجودة', 'موجود')}`);
-        if (fresh.status === 'manager_review' && !isDirect) return;
+        if (MGR_STATUSES.includes(fresh.status) && !isDirect) return;
         if (isDirect && fresh.status === 'pm_review') {
           if (fresh.reviewLockBy === 'pm') throw refuse(409, 'The project manager is reviewing it', LOCK_MSG.pm(fresh), 'HELD');
           if (!fresh.reviewLockBy) throw refuse(409, 'Choose who reviews it first', CLAIM_MSG, 'CLAIM');
@@ -649,6 +679,10 @@ const createReviewFlow = (cfg) => {
         throw refuse(409, 'Not waiting for the manager', `${w.the} ${g('ليست', 'ليس')} بانتظار اعتماد المدير`);
       };
       mgrGuard(d);
+      if (dec.decision === 'approved' && cfg.managerEdit?.check) {
+        const missing = cfg.managerEdit.check(d.data || {});
+        if (missing.length) return bad(res, 400, 'Complete your part first', `أكمل البنود الخاصة بالمدير قبل الاعتماد: ${missing.join('، ')}`, { code: 'MANAGER_PART', missing });
+      }
       const reviewer = { name: req.admin.fullName || req.admin.username || 'المدير', id: req.admin.adminId };
       const version = await decideOn({ d, stage: 'manager', ...dec, reviewer, guard: mgrGuard });
       const name = d.title || w.a;
@@ -673,6 +707,38 @@ const createReviewFlow = (cfg) => {
     }
   };
 
+  // PUT …/admin/…/:id/data  body: { data } — the manager fills / edits the
+  // parts in cfg.managerEdit.keys while reviewing. Written to the draft
+  // (lists and totals) and to the version under review (the document the
+  // manager approves and prints).
+  const adminEdit = async (req, res) => {
+    try {
+      if (!cfg.managerEdit) return notFound(res);
+      const incoming = req.body?.data;
+      if (!incoming || typeof incoming !== 'object') return bad(res, 400, 'Invalid data', 'بيانات غير صالحة');
+      if (JSON.stringify(incoming).length > MAX_DATA_CHARS) return bad(res, 413, 'Too large', 'البيانات كبيرة جدًا');
+      const d = await reviewDoc(req.params.id);
+      if (!d) return notFound(res);
+      if (!MGR_STATUSES.includes(d.status) || (direct && d.status === 'pm_review')) {
+        return bad(res, 409, 'Not under your review', `${w.the} ${g('ليست', 'ليس')} بانتظار اعتمادك — لا يمكن تعديلها الآن`);
+      }
+      const name = req.admin.fullName || req.admin.username || 'المدير';
+      const merge = (base) => {
+        const next = { ...(base || {}) };
+        cfg.managerEdit.keys.forEach(k => { if (incoming[k] !== undefined) next[k] = incoming[k]; });
+        next.managerEdit = { by: name, at: new Date().toISOString() };
+        return next;
+      };
+      await sequelize.transaction(async (transaction) => {
+        const version = await Version.findOne({ where: { [ID]: d[ID], versionNumber: d.currentVersion }, transaction, lock: transaction.LOCK.UPDATE });
+        if (version) await version.update({ data: merge(version.data) }, { transaction });
+        await d.update({ data: merge(d.data) }, { transaction });
+      });
+      const fresh = await reviewDoc(d[ID]);
+      res.json({ ...(await full(fresh, { withDraft: false })), data: fresh.data, missing: cfg.managerEdit.check ? cfg.managerEdit.check(fresh.data || {}) : [] });
+    } catch (err) { fail(res, 'adminEdit')(err); }
+  };
+
   // Manager only. A soft delete (deletedAt): it disappears from every
   // list and screen, but the row, its versions and files stay in the
   // database so a mistake can still be undone there.
@@ -691,7 +757,7 @@ const createReviewFlow = (cfg) => {
   return {
     myList, myCreate, myGet, mySave, myDelete, myTrash, myRestore, myUpload, myDeleteFile, myFile, mySubmit, myDocument, myZip,
     pmList, pmGet: direct ? reviewGetFor('pm') : reviewGet, pmDecide, pmFile: reviewFile, reviewDocument, reviewZip,
-    adminList, adminGet: direct ? reviewGetFor('manager') : reviewGet, adminDecide, adminFile: reviewFile, adminDelete,
+    adminList, adminGet: direct ? reviewGetFor('manager') : reviewGet, adminDecide, adminFile: reviewFile, adminDelete, adminEdit,
     pmRelease: releaseFor('pm'), adminRelease: releaseFor('manager'),
     pmClaim: claimFor('pm'), adminClaim: claimFor('manager')
   };

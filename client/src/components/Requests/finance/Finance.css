@@ -58,3 +58,6 @@
   .fr-proj-total { justify-items: start; }
   .fr-secsum { margin-inline-start: 0; }
 }
+
+/* The manager's part (pricing / funding) — a note above the section */
+.fr .fr-mgr-note { margin: 0 0 14px; }

@@ -87,7 +87,8 @@
 .ep-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .ep-inline .tk-pair { flex: 1 1 240px; }
 .ep-time { font-family: var(--tk-mono); }
-.ep-dated { display: grid; gap: 2px; flex: 1 1 150px; min-width: 0; }
+.ep-dated { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; flex: 1 1 150px; min-width: 0; }
+.ep-dated .tk-in { min-width: 0; width: 100%; } /* a filled date input must not push the pair past a phone screen */
 .ep-dated small { color: var(--tk-ink-2); font-size: 12px; padding-inline-start: 4px; }
 .ep-sub { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--tk-line); }
 .ep-sub-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; margin-bottom: 10px; }

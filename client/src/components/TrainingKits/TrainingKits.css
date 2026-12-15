@@ -272,6 +272,7 @@
 .tk-note.red { border-color: color-mix(in srgb, var(--tk-red) 40%, transparent); background: var(--tk-red-soft); }
 .tk-note.mint { border-color: color-mix(in srgb, var(--tk-mint) 35%, transparent); background: var(--tk-mint-soft); }
 .tk-note.cyan { border-color: color-mix(in srgb, var(--tk-cyan) 35%, transparent); background: var(--tk-cyan-soft); }
+.tk-note.amber { border-color: color-mix(in srgb, var(--tk-amber) 40%, transparent); background: var(--tk-amber-soft); }
 .tk-note b { display: block; margin-bottom: 2px; }
 .tk-note .tk-quote { white-space: pre-wrap; margin-top: 4px; }
 .tk-note-ico { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 11px; background: var(--tk-panel); font-size: 16px; line-height: 1; box-shadow: var(--tk-shadow-sm); }
@@ -679,3 +680,9 @@ select.tk-in option { background: var(--tk-panel); color: var(--tk-ink); }
 .tk-card-act { display: flex; }
 .tk-card-del { opacity: .55; transition: opacity .2s, color .2s; }
 .tk-card-row:hover .tk-card-del, .tk-card-del:focus-visible { opacity: 1; color: var(--tk-red-ink); }
+
+/* The manager's part of a document (KitReview managerPart) */
+.tk .tk-mgr-part.todo { border-color: color-mix(in srgb, var(--tk-amber) 45%, transparent); }
+.tk .tk-mgr-part.done { border-color: color-mix(in srgb, var(--tk-mint) 40%, transparent); }
+.tk .tk-part-left { margin: 4px 0 0; padding-inline-start: 20px; display: grid; gap: 3px; font-size: 13px; color: var(--tk-amber); }
+.tk .tk-part-ok { margin: 4px 0 0; font-size: 13.5px; font-weight: 700; color: var(--tk-mint); }

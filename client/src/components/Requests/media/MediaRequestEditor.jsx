@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { normalize, analyze, idOf, getPath, setPath, has, fmtMediaNo, statusOf, lastReturn, EDITABLE } from './mediaModel';
+import { mediaFromFinance, fmtReqNo, money } from '../finance/frModel';
 import { MEDIA_ROUTES } from './mediaKind';
 import { fmtDay, ar, NOTES } from '../../TrainingKits/kitModel';
 import { AutoArea, Seg, Portal, useBodyLock, Modal } from '../../TrainingKits/KitParts';
@@ -30,6 +31,8 @@ const MediaRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose, o
   const [lineOpen, setLineOpen] = useState(false);
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
+  const [finList, setFinList] = useState(null); // approved financial requests, for «تكلفة البرنامج»
+  const [linking, setLinking] = useState(false);
   const dirty = useRef(false);
   const latest = useRef(data);
   const id = doc.id || doc.requestId;
@@ -69,6 +72,45 @@ const MediaRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose, o
     const t = setTimeout(persist, 900);
     return () => clearTimeout(t);
   }, [data, persist]);
+
+  // ── «تكلفة البرنامج» from an approved financial request ──
+  useEffect(() => {
+    if (locked) return undefined;
+    let live = true;
+    api.get('/financial-requests/mine')
+      .then(({ data: list }) => { if (live) setFinList((Array.isArray(list) ? list : []).filter(x => x.status === 'approved')); })
+      .catch(() => { if (live) setFinList([]); });
+    return () => { live = false; };
+  }, [api, locked]);
+
+  // Fills the programme, dates, days, beneficiaries and cost from it —
+  // the approved version (with the manager's pricing).
+  const linkFinance = async (frId) => {
+    if (!frId) return;
+    setLinking(true);
+    try {
+      const { data: fr } = await api.get(`/financial-requests/mine/${frId}`);
+      if (fr.status !== 'approved') { toast.error('طلب الصرف غير معتمد بعد'); return; }
+      const v = (fr.versions || []).find(x => x.versionNumber === fr.approvedVersion);
+      const m = mediaFromFinance(v?.data || fr.data);
+      if (m.fee == null) { toast.error('لم يحدد المدير قيمة التسجيل في هذا الطلب'); return; }
+      update(n => {
+        const fm = n.form;
+        if (m.activity) fm.activity = m.activity;
+        if (m.dateFrom) { fm.dateFrom = m.dateFrom; fm.dateTo = m.dateTo; }
+        if (m.days) fm.days = m.days;
+        if (m.beneficiaries) fm.beneficiaries = String(m.beneficiaries);
+        fm.cost = m.cost;
+        Object.assign(n.source, { financeId: fr.id, financeNo: fmtReqNo(fr.number), financeTitle: fr.title || '', financeFee: m.fee });
+      });
+      toast.success(`عُبّئت بيانات البرنامج وتكلفته (${m.cost}) من طلب الصرف ${fmtReqNo(fr.number)}`);
+    } catch (err) {
+      toast.error(errorText(err, 'تعذّر تحميل طلب الصرف'));
+    } finally {
+      setLinking(false);
+    }
+  };
+  const unlinkFinance = () => update(n => { Object.assign(n.source, { financeId: '', financeNo: '', financeTitle: '', financeFee: '' }); });
 
   const close = async () => {
     if (dirty.current && !(await persist())) {
@@ -237,9 +279,38 @@ const MediaRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose, o
             </div>
           )}
 
+          {(src.financeId || !locked) && (
+            <section className={`tk-panel mr-fin ${src.financeId ? 'on' : ''}`} aria-labelledby="mr-fin-title">
+              <div className="mr-fin-head">
+                <span className="mr-fin-ico" aria-hidden="true">💰</span>
+                <div>
+                  <h3 id="mr-fin-title" className="tk-panel-title">تكلفة البرنامج من طلب الصرف المعتمد</h3>
+                  {src.financeId
+                    ? <p className="tk-panel-note">مرتبط بطلب الصرف <b className="mono">{src.financeNo}</b>{src.financeTitle ? <> — «{src.financeTitle}»</> : null}. التكلفة: <b>{f.cost || '—'}</b>{src.financeFee !== '' && Number(src.financeFee) > 0 ? ` (${money(src.financeFee)} ر.س لكل مستفيد بعد الخصم)` : ''}.</p>
+                    : <p className="tk-panel-note">اختر طلب الصرف الذي اعتمده المدير لهذا البرنامج: تُؤخذ منه تكلفة البرنامج، واسم النشاط، والتواريخ، وعدد الأيام والمستفيدين — بدل تعبئتها يدويًا.</p>}
+                </div>
+              </div>
+              {!locked && (
+                <div className="mr-fin-row">
+                  {finList == null
+                    ? <span className="tk-muted-s">جارٍ تحميل طلبات الصرف المعتمدة…</span>
+                    : finList.length === 0 && !src.financeId
+                    ? <span className="tk-muted-s">لا توجد لديك طلبات صرف معتمدة بعد — بعد اعتماد المدير لطلب الصرف يمكنك اختياره هنا، أو اكتب التكلفة يدويًا.</span>
+                    : (
+                      <select className="tk-in" value="" disabled={linking} aria-label="اختر طلب صرف معتمد" onChange={(e) => linkFinance(e.target.value)}>
+                        <option value="">{linking ? 'جارٍ التعبئة…' : src.financeId ? '↻ تغيير طلب الصرف أو تحديث بياناته…' : '— اختر طلب صرف معتمد —'}</option>
+                        {finList.map(x => <option key={x.id} value={x.id}>{fmtReqNo(x.number)} — {x.title || 'بلا عنوان'}</option>)}
+                      </select>
+                    )}
+                  {src.financeId && <button type="button" className="tk-btn sm ghost" onClick={unlinkFinance}>✕ إلغاء الربط والتعبئة يدويًا</button>}
+                </div>
+              )}
+            </section>
+          )}
+
           <section className="tk-panel">
             <div className="tk-panel-head"><h3 className="tk-panel-title">بيانات الطلب</h3><p className="tk-panel-note">الحقول المعلَّمة بـ * مطلوبة قبل الإرسال.</p></div>
-            <MediaFormFields f={f} base="form" c={C} locked={locked} images={images} />
+            <MediaFormFields f={f} base="form" c={C} locked={locked} images={images} costFrom={src.financeId ? src.financeNo : ''} />
           </section>
 
           {!locked && (

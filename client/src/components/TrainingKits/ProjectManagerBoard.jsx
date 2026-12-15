@@ -8,7 +8,6 @@ import { errorText } from './kitApi';
 import { KIT_KIND } from './kinds';
 import { PLAN_KIND } from '../ExecutionPlans/planKind';
 import { WR_KIND } from '../Requests/workshop/wrKind';
-import { FR_KIND } from '../Requests/finance/frKind';
 import { PRODUCT_KIND } from '../Products/prKind';
 import { MEDIA_KIND } from '../Requests/media/mediaKind';
 import MediaReview from '../Requests/media/MediaReview';
@@ -34,7 +33,6 @@ const TYPES = [
   { key: 'kits', kind: KIT_KIND, label: 'الحقائب التدريبية', plural: 'الحقائب', none: 'لا توجد حقائب' },
   { key: 'plans', kind: PLAN_KIND, label: 'الخطط التنفيذية', plural: 'الخطط', none: 'لا توجد خطط' },
   { key: 'workshops', kind: WR_KIND, label: 'طلبات الورش', plural: 'طلبات الورش', none: 'لا توجد طلبات ورش' },
-  { key: 'finance', kind: FR_KIND, label: 'طلبات الصرف', plural: 'طلبات الصرف', none: 'لا توجد طلبات صرف' },
   { key: 'products', kind: PRODUCT_KIND, label: 'طلبات المنتجات', plural: 'طلبات المنتجات', none: 'لا توجد طلبات منتجات' },
   // The design request has its own line: she approves the brief first,
   // then the admin page and the media supervisor make the design before it
