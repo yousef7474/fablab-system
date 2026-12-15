@@ -57,6 +57,10 @@ const ProjectSupportRequest = sequelize.define('ProjectSupportRequest', {
     defaultValue: []
   },
 
+  // Submitted with the registration code the admin shares → priority,
+  // listed in its own section ahead of the requests sent without one.
+  withCode: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+
   // ────────── Manager approval workflow ──────────
   // draft (initial) → pending (sent to manager) → approved | rejected
   approvalStatus: {
@@ -68,6 +72,8 @@ const ProjectSupportRequest = sequelize.define('ProjectSupportRequest', {
   managerEmail:       { type: DataTypes.STRING, allowNull: true },
   managerName:        { type: DataTypes.STRING, allowNull: true },
   managerResponse:    { type: DataTypes.TEXT, allowNull: true }, // the answer sent to the user
+  // Who decided from the platform: 'manager' | 'pm' | 'admin' (managerName holds the name).
+  decidedByRole:      { type: DataTypes.STRING(16), allowNull: true },
   sentForApprovalAt:  { type: DataTypes.DATE, allowNull: true },
   approvedAt:         { type: DataTypes.DATE, allowNull: true },
   rejectedAt:         { type: DataTypes.DATE, allowNull: true },

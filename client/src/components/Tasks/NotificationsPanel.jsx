@@ -5,7 +5,7 @@ import './Tasks.css';
 
 const ICON = {
   task_assigned: '📌', task_self: '📝', task_accepted: '✅', task_rejected: '⛔',
-  task_status: '🔄', task_progress: '📍', task_day: '☑️', task_overdue: '⏰',
+  psr_new: '💜', task_status: '🔄', task_progress: '📍', task_day: '☑️', task_overdue: '⏰',
   plan_submitted: '🗓', plan_pm_approved: '🗓', plan_approved: '✅', plan_returned: '↩️', plan_disruption: '⚠️', report_submitted: '📊',
   product_submitted: '🧩', product_pm_approved: '🧩', product_approved: '✅', product_returned: '↩️',
   media_submitted: '📣', media_pm_approved: '📣', media_design_ready: '🎨', media_approved: '✅', media_returned: '↩️',

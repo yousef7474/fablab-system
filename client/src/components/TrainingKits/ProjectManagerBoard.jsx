@@ -13,6 +13,7 @@ import { PRODUCT_KIND } from '../Products/prKind';
 import { MEDIA_KIND } from '../Requests/media/mediaKind';
 import MediaReview from '../Requests/media/MediaReview';
 import AssignedTasksBoard from '../Tasks/AssignedTasksBoard';
+import SupportReviewBoard from '../ProjectSupport/SupportReviewBoard';
 import PlanProgress from '../ExecutionPlans/PlanProgress';
 import TaskFormModal from '../Tasks/TaskFormModal';
 import NotificationsPanel, { useUnreadNotifications } from '../Tasks/NotificationsPanel';
@@ -55,10 +56,12 @@ const EXTRA = [
   { key: 'progress', label: 'سير الخطط والتقارير الشهرية' },
   { key: 'custody', label: 'العهد' },
   { key: 'tasks', label: 'المهام المسندة' },
+  { key: 'support', label: 'طلبات دعم المشاريع' },
   { key: 'notifications', label: 'الإشعارات' },
   { key: 'chat', label: 'المحادثات' }
 ];
 TYPE_ICON_PATHS.progress = ['M3 3v18h18', 'M7 15l4-4 3 3 5-6'];
+TYPE_ICON_PATHS.support = ['M4 12a4 4 0 0 1 4-4h1l3-3 3 3h1a4 4 0 0 1 4 4v2H4z', 'M4 14h16v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M12 3v5'];
 TYPE_ICON_PATHS.custody = ['M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2', 'M9 3h6v4H9z', 'M9 14l2 2 4-4'];
 TYPE_ICON_PATHS.tasks = ['M9 11l3 3L22 4', 'M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'];
 TYPE_ICON_PATHS.chat = ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'];
@@ -106,6 +109,7 @@ const ProjectManagerBoard = () => {
   const [unread, , setUnread] = useUnreadNotifications(employeeApi, 'pm', !!me?.isPM);
   // Custody records waiting for an entry / exit approval.
   const [custodyWaiting, setCustodyWaiting] = useState(0);
+  const [supportOpen, setSupportOpen] = useState(0); // project support requests awaiting a decision
   // «المحادثات» unread messages for the sidebar badge.
   const [chatUnread, setChatUnread] = useState(0);
   useEffect(() => {
@@ -134,6 +138,7 @@ const ProjectManagerBoard = () => {
       }
     }));
     setLists(next);
+    employeeApi.get('/project-support/pm/requests').then(({ data }) => setSupportOpen((Array.isArray(data) ? data : []).filter(r => ['draft', 'pending'].includes(r.approvalStatus)).length)).catch(() => {});
     employeeApi.get('/custody/pm').then(({ data }) => setCustodyWaiting((data.records || []).filter(r => ['entry_pending', 'exit_pending'].includes(r.status)).length)).catch(() => {});
   }, []);
   useEffect(() => { if (me?.isPM) load(); }, [me, load]);
@@ -185,6 +190,7 @@ const ProjectManagerBoard = () => {
                 <span className="emp-tab-label">{t.label}</span>
                 {t.key === 'notifications' && unread > 0 && <span className="c" title="غير مقروءة">{unread > 99 ? '99+' : unread}</span>}
                 {t.key === 'custody' && custodyWaiting > 0 && <span className="c" title="بانتظار الاعتماد">{custodyWaiting}</span>}
+                {t.key === 'support' && supportOpen > 0 && <span className="c" title="بانتظار القرار">{supportOpen}</span>}
                 {t.key === 'chat' && chatUnread > 0 && <span className="c" title="رسائل غير مقروءة">{chatUnread > 99 ? '99+' : chatUnread}</span>}
               </button>
             ))}
@@ -250,6 +256,8 @@ const ProjectManagerBoard = () => {
             ? <CustodyBoard api={employeeApi} base="/custody/pm" theme={theme} target={dashRoot} onWaiting={setCustodyWaiting} />
             : type === 'chat'
             ? <EmployeeChat api={employeeApi} portalTarget={dashRoot} theme={theme} onUnreadChange={setChatUnread} />
+            : type === 'support'
+            ? <SupportReviewBoard api={employeeApi} mode="pm" theme={theme} onCount={setSupportOpen} />
             : type === 'tasks'
             ? <AssignedTasksBoard api={employeeApi} theme={theme} mode="pm" reloadKey={tasksKey} onCreate={() => setAssigning(true)} />
             : <NotificationsPanel api={employeeApi} audience="pm" theme={theme} onUnreadChange={setUnread} />}

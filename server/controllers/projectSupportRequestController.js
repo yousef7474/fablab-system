@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const path = require('path');
 const sgMail = require('@sendgrid/mail');
 const { Op } = require('sequelize');
-const { ProjectSupportRequest } = require('../models');
+const { ProjectSupportRequest, Notification } = require('../models');
 const { sequelize } = require('../config/database');
 const { archiveSentApproval, markArchiveDecided } = require('./approvalArchiveController');
 const { rateLimited } = require('../utils/siteContent');
@@ -154,7 +154,7 @@ const _buildOpsReceivedEmail = (row) => {
   const reqNo = formatRequestNumber(row.requestNumber);
   const fileCount = Array.isArray(row.files) ? row.files.length : 0;
   return {
-    subject: `طلب دعم جديد ${reqNo} — ${row.firstName}${row.lastName ? ' ' + row.lastName : ''}`,
+    subject: `${row.withCode ? '🔑 أولوية — ' : ''}طلب دعم جديد ${reqNo} — ${row.firstName}${row.lastName ? ' ' + row.lastName : ''}`,
     text: `New project-support request ${reqNo} from ${row.firstName} — ${fileCount} file(s) attached.`,
     html: `<!doctype html><html dir="rtl"><body style="margin:0;font-family:Segoe UI,Tahoma,Arial,sans-serif;background:#f4f6fb;color:#0f172a;padding:24px">
 <div style="max-width:640px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 4px 20px rgba(15,23,42,0.08)">
@@ -163,7 +163,8 @@ const _buildOpsReceivedEmail = (row) => {
     <div style="font-size:20px;font-weight:800;margin-top:4px">طلب دعم جديد ${_esc(reqNo)}</div>
   </div>
   <div style="padding:22px 26px;font-size:14px;line-height:1.7">
-    <p style="margin:0 0 14px">وصل طلب دعم جديد بحاجة إلى مراجعتكم واعتماد المدير.</p>
+    <p style="margin:0 0 14px">وصل طلب دعم جديد بحاجة إلى مراجعتكم — يقبله أو يرفضه المدير أو مسؤول إدارة المشاريع أو الإدارة.</p>
+    <p style="margin:0 0 14px;font-weight:800;color:${row.withCode ? '#b45309' : '#475569'}">${row.withCode ? '🔑 قُدّم برمز التسجيل — له الأولوية.' : 'قُدّم بدون رمز — ضمن الطلبات العادية.'}</p>
     <table style="width:100%;font-size:13px;border-collapse:collapse;margin:0 0 16px">
       <tr><td style="padding:6px 0;color:#64748b;width:150px">مقدم الطلب:</td><td style="padding:6px 0;font-weight:700">${_esc(row.firstName)} ${_esc(row.lastName || '')}</td></tr>
       <tr><td style="padding:6px 0;color:#64748b">رقم الهوية:</td><td style="padding:6px 0" dir="ltr">${_esc(row.nationalId)}</td></tr>
@@ -329,12 +330,20 @@ exports.publicCreate = async (req, res) => {
       files, accessToken
     } = req.body || {};
 
-    if (!(await verifyAccessToken(accessToken))) {
+    // With the registration code → priority. Without one → a normal
+    // request. A code that no longer works (changed / expired) is not
+    // silently downgraded: the requester is asked for it again.
+    const withCode = !!accessToken;
+    if (withCode && !(await verifyAccessToken(accessToken))) {
       return res.status(403).json({
         code: 'PSR_ACCESS_REQUIRED',
-        message: 'This form needs the access code from FabLab',
-        messageAr: 'هذه الصفحة تتطلب رمز الدخول من إدارة فاب لاب — أدخل الرمز مرة أخرى'
+        message: 'The registration code changed — enter it again',
+        messageAr: 'تغيّر رمز التسجيل أو انتهت صلاحيته — أدخل الرمز مرة أخرى، أو أرسل الطلب بدون رمز'
       });
+    }
+    // No cap on how many projects someone submits — only a flood guard.
+    if (rateLimited(req, 'psr-submit', 30, 60 * 60 * 1000)) {
+      return res.status(429).json({ message: 'Too many requests — try again later', messageAr: 'طلبات كثيرة في وقت قصير — حاول مجدداً بعد قليل' });
     }
 
     if (!firstName || !nationalId || !phoneNumber || !email || !description) {
@@ -382,8 +391,20 @@ exports.publicCreate = async (req, res) => {
       supportTypes: _normSupportTypes(supportTypes ?? supportType),
       description: String(description).trim(),
       files: cleanFiles,
+      withCode,
       approvalStatus: 'draft'
     });
+
+    // The manager's and the project manager's feeds.
+    const who = `${row.firstName}${row.lastName ? ' ' + row.lastName : ''}`;
+    Notification.bulkCreate(['manager', 'pm'].map(audience => ({
+      audience,
+      type: 'psr_new',
+      tone: withCode ? 'warn' : 'info',
+      actorName: who,
+      title: `${withCode ? '🔑 طلب دعم مشروع برمز (أولوية)' : 'طلب دعم مشروع جديد'} ${formatRequestNumber(row.requestNumber)}: ${row.projectTitle || who}`,
+      body: 'راجعه واقبله أو ارفضه من «طلبات دعم المشاريع».'
+    }))).catch(() => {});
 
     // Fire-and-forget confirmation email to the user + heads-up to
     // the ops inbox. Same pattern as fablab-visit publicCreate.
@@ -402,6 +423,7 @@ exports.publicCreate = async (req, res) => {
       message: 'Request received',
       messageAr: 'تم استلام طلبك بنجاح',
       requestNumber: formatRequestNumber(row.requestNumber),
+      withCode,
       request: stripped
     });
   } catch (err) {
@@ -492,7 +514,10 @@ exports.get = async (req, res) => {
   try {
     const row = await ProjectSupportRequest.findByPk(req.params.id);
     if (!row) return res.status(404).json({ message: 'Not found' });
-    res.json(row);
+    // File names / sizes only — each file downloads from /:id/files/:index.
+    const j = row.toJSON();
+    j.files = (j.files || []).map((f, index) => ({ index, fileName: f.fileName, fileType: f.fileType, fileSize: f.fileSize }));
+    res.json(j);
   } catch (err) {
     console.error('psr get:', err);
     res.status(500).json({ message: 'Server error' });
@@ -620,8 +645,8 @@ exports.sendForApproval = async (req, res) => {
 exports.listPending = async (req, res) => {
   try {
     const rows = await ProjectSupportRequest.findAll({
-      where: { approvalStatus: 'pending' },
-      order: [['sentForApprovalAt', 'DESC']],
+      where: { approvalStatus: { [Op.in]: ['draft', 'pending'] } },
+      order: [['withCode', 'DESC'], ['createdAt', 'DESC']],
       attributes: { exclude: ['files'] }
     });
     res.json(rows);
@@ -674,7 +699,17 @@ exports.managerApprove = async (req, res) => {
 // requests the admin can handle without escalating. managerName is
 // stamped with the admin's own fullName so the audit trail shows
 // who acted, and the archive row still reflects the outcome.
-exports.adminRespond = async (req, res) => {
+exports.adminRespond = (req, res) => decide(req, res, {
+  actorName: req.admin?.fullName || 'الإدارة',
+  role: req.admin?.role === 'manager' ? 'manager' : 'admin'
+});
+
+// The project manager decides from her board (employee login).
+exports.pmRespond = (req, res) => decide(req, res, { actorName: req.employee?.name || 'إدارة المشاريع', role: 'pm' });
+
+// Accept / reject with notes — the notes are emailed to the requester.
+// Shared by the admin panel, the manager and the project manager.
+const decide = async (req, res, { actorName, role }) => {
   try {
     const row = await ProjectSupportRequest.findByPk(req.params.id);
     if (!row) return res.status(404).json({ message: 'Not found' });
@@ -694,13 +729,13 @@ exports.adminRespond = async (req, res) => {
       return res.status(409).json({ message: 'Already approved', messageAr: 'الطلب معتمد مسبقاً' });
     }
 
-    const actorName = req.admin?.fullName || 'الإدارة';
     await row.update({
       approvalStatus: decision,
       approvedAt:  decision === 'approved' ? new Date() : null,
       rejectedAt:  decision === 'rejected' ? new Date() : null,
       managerResponse: response,
       managerName: actorName,
+      decidedByRole: role,
       approvalToken: null // once decided from the admin panel, invalidate any pending email link
     });
 
@@ -853,6 +888,10 @@ exports.publicDecide = async (req, res) => {
     res.status(500).json({ message: 'Server error' });
   }
 };
+
+// ─────────────── Project manager (employee login) ───────────────
+// Same list / detail / file as the admin panel (exports.list / get /
+// downloadFile), behind employeeAuth + requirePM in the routes.
 
 // ─────────────── Admin: manual re-notify ───────────────
 

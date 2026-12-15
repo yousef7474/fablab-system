@@ -992,6 +992,16 @@ const syncDatabase = async () => {
       }
     }
 
+    // Project support: sent with the registration code (priority) + who decided.
+    try {
+      await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "withCode" BOOLEAN NOT NULL DEFAULT false`);
+      await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "decidedByRole" VARCHAR(16)`);
+    } catch (migrationError) {
+      if (!/does not exist/i.test(migrationError.message)) {
+        console.log('project_support_requests.withCode migration note:', migrationError.message);
+      }
+    }
+
     // Tasks only the assigner closes: the employee's own progress report.
     try {
       await sequelize.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS "employeeProgress" VARCHAR(16)`);

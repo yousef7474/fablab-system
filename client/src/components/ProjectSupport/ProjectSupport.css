@@ -49,6 +49,54 @@
 .rgx[dir="rtl"][data-theme] .psr-gate-btn svg { transform: scaleX(-1); }
 .rgx[data-theme] .psr-gate-note { margin: 2px 0 0; color: var(--r-ink-3); font-size: 13px; }
 
+/* ---------- «هل لديك رمز للتسجيل؟» ---------- */
+.rgx[data-theme] .psr-ask-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: min(560px, 100%); margin-top: 8px; }
+.rgx[data-theme] .psr-ask-opt {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 22px 16px;
+  border-radius: 18px;
+  border: 1.5px solid var(--r-line-2);
+  background: var(--r-surface-2);
+  color: var(--r-ink);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color .15s, transform .15s, box-shadow .15s;
+}
+.rgx[data-theme] .psr-ask-opt:hover,
+.rgx[data-theme] .psr-ask-opt:focus-visible { border-color: #2A4F7C; transform: translateY(-2px); box-shadow: 0 14px 26px -18px #2A4F7C; outline: none; }
+.rgx[data-theme] .psr-ask-opt.is-code:hover,
+.rgx[data-theme] .psr-ask-opt.is-code:focus-visible { border-color: #d97706; box-shadow: 0 14px 26px -18px #d97706; }
+.rgx[data-theme] .psr-ask-opt b { font-size: 16px; font-weight: 700; }
+.rgx[data-theme] .psr-ask-opt small { color: var(--r-ink-3); font-size: 13px; }
+.rgx[data-theme] .psr-ask-ico { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; color: #fff; background: var(--r-grad-navy); }
+.rgx[data-theme] .psr-ask-opt.is-code .psr-ask-ico { background: linear-gradient(135deg, #f59e0b, #b45309); }
+.rgx[data-theme] .psr-ask-ico svg { width: 24px; height: 24px; }
+.rgx[data-theme] .psr-link { padding: 0; border: 0; background: none; color: var(--r-navy); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+@media (max-width: 520px) { .rgx[data-theme] .psr-ask-opts { grid-template-columns: 1fr; } }
+
+/* which list the request joins */
+.rgx[data-theme] .psr-path {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 22px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--r-line-2);
+  background: var(--r-surface-2);
+}
+.rgx[data-theme] .psr-path > div { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.rgx[data-theme] .psr-path b { font-size: 14px; color: var(--r-ink); }
+.rgx[data-theme] .psr-path small { font-size: 12.5px; color: var(--r-ink-3); }
+.rgx[data-theme] .psr-path-ico { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 12px; color: #fff; background: var(--r-grad-navy); }
+.rgx[data-theme] .psr-path-ico svg { width: 18px; height: 18px; }
+.rgx[data-theme] .psr-path.is-code { border-color: var(--r-amber); background: var(--r-amber-soft); }
+.rgx[data-theme] .psr-path.is-code .psr-path-ico { background: linear-gradient(135deg, #f59e0b, #b45309); }
+.rgx[data-theme] .psr-path-tag { display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--r-ink-2); background: var(--r-surface-3); }
+.rgx[data-theme] .psr-path-tag.is-code { color: var(--r-amber-ink); background: var(--r-amber-soft); }
+
 /* ---------- sections ---------- */
 .rgx[data-theme] .psr-sec { padding-block: 26px; border-top: 1px dashed var(--r-line-2); }
 .rgx[data-theme] .psr-sec:first-child { padding-top: 0; border-top: 0; }

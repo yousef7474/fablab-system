@@ -1,0 +1,32 @@
+/* طلبات دعم المشاريع — review board (manager + project manager). Built on
+   the task board styles (Tasks.css, .tq tokens); only the extras here. */
+
+.psb-card { border-inline-start-color: #94a3b8; }
+.psb-card.is-open { border-inline-start-color: #3b82f6; }
+.psb-card.is-code { border-inline-start-color: #f59e0b; }
+.psb-sec.code .tq-group-head h3 { color: var(--tq-amber); }
+
+.psb-no { font-family: 'JetBrains Mono', ui-monospace, monospace; font-weight: 800; color: var(--tq-violet); }
+.psb-types { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.psb-types span { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--tq-violet-bg); color: var(--tq-violet); }
+
+.psb-detail { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--tq-line); display: grid; gap: 8px; }
+.psb-info { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 14px; margin: 0; }
+.psb-info div { min-width: 0; }
+.psb-info dt { font-size: 11.5px; font-weight: 700; color: var(--tq-muted); }
+.psb-info dd { margin: 2px 0 0; font-size: 13.5px; font-weight: 700; overflow-wrap: anywhere; text-align: start; }
+.psb-info a { color: inherit; }
+.psb-desc { margin: 0; white-space: pre-wrap; }
+.psb-files { display: flex; flex-wrap: wrap; gap: 8px; }
+.psb-file { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--tq-line); background: var(--tq-card-2); color: var(--tq-ink); font: inherit; font-size: 12.5px; cursor: pointer; }
+.psb-file:hover { border-color: var(--tq-brand); }
+.psb-file b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+.psb-file small { color: var(--tq-muted); }
+
+.psb-decide { margin-top: 12px; padding: 12px; border-radius: 12px; display: grid; gap: 8px; border: 1px solid var(--tq-line); background: var(--tq-card-2); }
+.psb-decide.approved { border-color: var(--tq-green); }
+.psb-decide.rejected { border-color: var(--tq-red); }
+.psb-decide label { font-size: 13px; font-weight: 800; color: var(--tq-ink-2); }
+.psb-decide label i { color: var(--tq-red); font-style: normal; }
+.psb-decide label small { font-weight: 600; color: var(--tq-muted); }
+.psb-decide .tq-actions { margin-top: 0; }

@@ -5,7 +5,8 @@ import OvertimeApprovals from './OvertimeApprovals';
 import FablabVisitApprovals from './FablabVisitApprovals';
 import VolunteerOpportunityApprovals from './VolunteerOpportunityApprovals';
 import ApprovalArchiveTab from '../Admin/ApprovalArchiveTab';
-import ProjectSupportApprovals from './ProjectSupportApprovals';
+import SupportReviewBoard from '../ProjectSupport/SupportReviewBoard';
+import { useHostTheme } from '../TrainingKits/KitParts';
 import { TrainingKitApprovals } from '../TrainingKits/ManagerKits';
 import { PlanApprovals } from '../ExecutionPlans/ManagerPlans';
 import { RequestApprovals } from '../Requests/ManagerRequests';
@@ -41,6 +42,7 @@ const ApprovalsHub = () => {
 
   const [active, setActive] = useState('overtime');
   const [counts, setCounts] = useState({});
+  const theme = useHostTheme();
 
   // Poll pending counts every 45s so the tab badges stay fresh
   // without hitting the API too aggressively.
@@ -114,7 +116,7 @@ const ApprovalsHub = () => {
         {active === 'overtime'  && <OvertimeApprovals />}
         {active === 'visit'     && <FablabVisitApprovals />}
         {active === 'volunteer' && <VolunteerOpportunityApprovals />}
-        {active === 'support'   && <ProjectSupportApprovals />}
+        {active === 'support'   && <SupportReviewBoard api={api} mode="manager" theme={theme} onCount={(n) => setCounts(c => (c.support === n ? c : { ...c, support: n }))} />}
         {active === 'kits'      && <TrainingKitApprovals />}
         {active === 'plans'     && <PlanApprovals />}
         {active === 'requests'  && <RequestApprovals />}

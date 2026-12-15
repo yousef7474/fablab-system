@@ -59,7 +59,7 @@ const APPROVER_EMAILS = [
 ];
 
 const STATUS_META = {
-  draft:     { ar: 'مسودة',       en: 'Draft',     bg: '#f1f5f9', color: '#475569' },
+  draft:     { ar: 'جديد — بانتظار القرار', en: 'New',  bg: '#f1f5f9', color: '#475569' },
   pending:   { ar: 'بانتظار المدير', en: 'Pending',  bg: '#fef3c7', color: '#92400e' },
   approved:  { ar: 'معتمد',        en: 'Approved',  bg: '#dcfce7', color: '#166534' },
   rejected:  { ar: 'مرفوض',        en: 'Rejected',  bg: '#fee2e2', color: '#991b1b' }
@@ -118,12 +118,12 @@ const AccessCodePanel = ({ isRTL }) => {
     <div className="psa-panel" style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', padding: '14px 16px', marginBottom: 18, borderRadius: 14 }}>
       <div style={{ flex: '1 1 260px', minWidth: 0 }}>
         <div style={{ fontWeight: 800, fontSize: 15 }}>
-          🔒 {isRTL ? 'صفحة طلب الدعم مغلقة — تُفتح برمز دخول' : 'The support form is closed — it opens with an access code'}
+          🔑 {isRTL ? 'رمز التسجيل — طلبات الرمز لها الأولوية' : 'Registration code — requests sent with it get priority'}
         </div>
         <div style={{ fontSize: 12.5, color: 'var(--text-tertiary, #64748b)', marginTop: 3, lineHeight: 1.6 }}>
           {isRTL
-            ? 'شارك الرمز أو الرابط مع من تريد السماح له بتقديم طلب. تغيير الرمز يوقف القديم فوراً.'
-            : 'Share the code or the link with the people who may apply. Changing it stops the old one at once.'}
+            ? 'يُسأل المتقدم أولاً: هل لديك رمز للتسجيل؟ من يقدّم بالرمز يظهر طلبه في قسم الأولوية، ومن لا يملكه يقدّم ضمن الطلبات العادية. شارك الرمز أو الرابط مع من تريد منحه الأولوية — تغيير الرمز يوقف القديم فوراً.'
+            : 'Applicants are asked first whether they have a code. With it, the request lands in the priority section; without it, with the regular ones. Share the code or link with whoever should get priority — changing it stops the old one at once.'}
           {access.updatedAt && (
             <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text-tertiary, #64748b)' }}>
               {isRTL ? 'آخر تغيير:' : 'Last changed:'} {fmtWhen(access.updatedAt)}{access.updatedBy ? ` — ${access.updatedBy}` : ''}
@@ -499,7 +499,7 @@ const ProjectSupportTab = () => {
           </h2>
           <p style={{ margin: 0, color: 'var(--text-secondary, #64748b)', fontSize: 13 }}>
             {isRTL
-              ? 'مراجعة الطلبات المستلمة من الجمهور — إرسالها للمدير، طباعتها، أو حذفها. سيتم إشعار المستفيد تلقائياً بقرار المدير.'
+              ? 'الطلبات المستلمة من الجمهور: طلبات الرمز أولاً ثم العادية. يقبلها أو يرفضها المدير أو مسؤول إدارة المشاريع أو الإدارة مع الملاحظات، ويصل القرار لمقدم الطلب بالبريد. يمكنك أيضاً طباعتها أو حذفها.'
               : 'Review public support requests — send to manager, print, or delete. Users are auto-notified once the manager decides.'}
           </p>
         </div>
@@ -511,7 +511,7 @@ const ProjectSupportTab = () => {
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
         {[
           { key: 'all', ar: 'الكل', en: 'All', color: '#475569' },
-          { key: 'draft', ar: 'مسودة', en: 'Draft', color: 'var(--text-tertiary, #64748b)' },
+          { key: 'draft', ar: 'جديدة', en: 'New', color: 'var(--text-tertiary, #64748b)' },
           { key: 'pending', ar: 'بانتظار المدير', en: 'Pending', color: '#b45309' },
           { key: 'approved', ar: 'معتمد', en: 'Approved', color: '#15803d' },
           { key: 'rejected', ar: 'مرفوض', en: 'Rejected', color: '#dc2626' }
@@ -553,8 +553,21 @@ const ProjectSupportTab = () => {
         <div className="psa-empty" style={{ padding: 40, textAlign: 'center', color: 'var(--text-secondary, #94a3b8)', background: 'var(--card-bg, #fff)', border: '1px dashed var(--border-color, #e2e8f0)', borderRadius: 12 }}>
           {isRTL ? 'لا توجد طلبات مطابقة.' : 'No matching requests.'}
         </div>
-      ) : (
-        <div style={{ background: 'var(--card-bg, #fff)', border: '1px solid var(--border-color, #e2e8f0)', borderRadius: 12, overflow: 'hidden' }}>
+      ) : [
+        { key: 'code', list: filtered.filter(r => r.withCode), ar: '🔑 طلبات برمز التسجيل — أولوية', en: '🔑 Sent with the registration code — priority', color: '#b45309' },
+        { key: 'plain', list: filtered.filter(r => !r.withCode), ar: 'الطلبات العادية — بدون رمز', en: 'Regular requests — no code', color: 'var(--text-primary, #0f172a)' }
+      ].map(sec => (
+        <section key={sec.key} style={{ marginBottom: 22 }}>
+          <h3 style={{ margin: '0 0 10px', fontSize: 16, fontWeight: 800, color: sec.color, display: 'flex', alignItems: 'center', gap: 8 }}>
+            {isRTL ? sec.ar : sec.en}
+            <span style={{ fontSize: 12, fontWeight: 800, padding: '2px 9px', borderRadius: 999, border: '1px solid var(--border-color, #e2e8f0)', color: 'var(--text-secondary, #475569)' }}>{sec.list.length}</span>
+          </h3>
+          {sec.list.length === 0 ? (
+            <div className="psa-empty" style={{ padding: 18, textAlign: 'center', color: 'var(--text-secondary, #94a3b8)', background: 'var(--card-bg, #fff)', border: '1px dashed var(--border-color, #e2e8f0)', borderRadius: 12, fontSize: 13 }}>
+              {isRTL ? 'لا توجد طلبات هنا.' : 'Nothing here.'}
+            </div>
+          ) : (
+        <div style={{ background: 'var(--card-bg, #fff)', border: sec.key === 'code' ? '1.5px solid #f59e0b' : '1px solid var(--border-color, #e2e8f0)', borderRadius: 12, overflow: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ background: 'var(--bg-secondary, #f8fafc)' }}>
@@ -568,7 +581,7 @@ const ProjectSupportTab = () => {
               </tr>
             </thead>
             <tbody>
-              {filtered.map(r => {
+              {sec.list.map(r => {
                 const st = STATUS_META[r.approvalStatus] || STATUS_META.draft;
                 return (
                   <tr
@@ -595,6 +608,11 @@ const ProjectSupportTab = () => {
                       <span style={{ display: 'inline-block', padding: '3px 10px', borderRadius: 999, background: st.bg, color: st.color, fontSize: 11.5, fontWeight: 700 }}>
                         {isRTL ? st.ar : st.en}
                       </span>
+                      {r.managerName && ['approved', 'rejected'].includes(r.approvalStatus) && (
+                        <div style={{ fontSize: 11, color: 'var(--text-tertiary, #64748b)', marginTop: 3 }}>
+                          {r.managerName}{r.decidedByRole ? ` · ${{ manager: 'المدير', pm: 'إدارة المشاريع', admin: 'الإدارة' }[r.decidedByRole] || ''}` : ''}
+                        </div>
+                      )}
                     </td>
                     <td style={{ padding: '12px 14px', fontFamily: 'JetBrains Mono, monospace', fontWeight: 700, fontSize: 13 }}>
                       {r.fileCount || 0}
@@ -628,7 +646,9 @@ const ProjectSupportTab = () => {
             </tbody>
           </table>
         </div>
-      )}
+          )}
+        </section>
+      ))}
 
       {/* Detail modal */}
       <AnimatePresence>
