@@ -81,6 +81,15 @@ const Task = sequelize.define('Task', {
   respondedAt: { type: DataTypes.DATE, allowNull: true },
   // false → only the assigner (manager / PM) changes the status.
   employeeCanChangeStatus: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  // On such a task the employee reports their own progress instead:
+  // in_progress | pending_review | overdue | completed. «completed» waits
+  // for the assigner to confirm (status → completed) or send it back.
+  employeeProgress: { type: DataTypes.STRING(16), allowNull: true },
+  employeeProgressAt: { type: DataTypes.DATE, allowNull: true },
+  employeeProgressNote: { type: DataTypes.TEXT, allowNull: true },
+  // The assigner's «لم تكتمل بعد» — why the reported completion came back.
+  completionReturnNote: { type: DataTypes.TEXT, allowNull: true },
+  completionReturnedAt: { type: DataTypes.DATE, allowNull: true },
   // Multi-day tasks: { 'YYYY-MM-DD': { done: true, at } } per day.
   dayChecks: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
   statusNote: { type: DataTypes.TEXT, allowNull: true },
@@ -100,6 +109,16 @@ const Task = sequelize.define('Task', {
       if (task.dueTime === '') task.dueTime = null;
       if (task.section === '') task.section = null;
       if (task.notes === '') task.notes = null;
+    },
+    beforeSave: (task) => {
+      // The assigner reopened a completion they had confirmed: the
+      // employee's «مكتملة» no longer stands, so it is not offered for
+      // confirmation again until they report it done.
+      if (task.changed('status') && task.previous('status') === 'completed'
+        && !['completed', 'cancelled', 'uncompleted'].includes(task.status) && task.employeeProgress === 'completed') {
+        task.employeeProgress = 'in_progress';
+        task.employeeProgressAt = new Date();
+      }
     }
   }
 });

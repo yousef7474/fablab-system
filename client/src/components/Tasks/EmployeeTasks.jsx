@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import {
-  STATUS, ACCEPTANCE, PRIORITY, BUCKETS, bucketOf, newestFirst, assignerText, whenText,
-  weekday, fmtDay, todayIso, errText
+  STATUS, ACCEPTANCE, PRIORITY, BUCKETS, PROGRESS, PROGRESS_ORDER, bucketOf, newestFirst, assignerText, whenText,
+  weekday, fmtDay, todayIso, errText, confirmerText, timeAgo
 } from './taskModel';
 import TaskFormModal from './TaskFormModal';
 import './Tasks.css';
@@ -71,6 +71,22 @@ const TaskCard = ({ t, api, onChanged, onRespond }) => {
   const multi = t.dayCount > 1;
   const accepted = t.acceptance === 'accepted';
   const canChange = accepted && t.employeeCanChangeStatus && !['cancelled', 'uncompleted'].includes(t.status);
+  // Only the assigner changes the status: the employee reports progress.
+  const reports = accepted && !t.employeeCanChangeStatus && !['completed', 'cancelled', 'uncompleted'].includes(t.status);
+  const [pnote, setPnote] = useState('');
+  const setProgress = async (progress) => {
+    setBusy(true);
+    try {
+      const { data } = await api.patch(`/employee/my-tasks/${t.taskId}/progress`, { progress, note: pnote.trim() });
+      setPnote('');
+      toast.success(progress === 'completed' ? `أُبلغ ${confirmerText(t)} بإكمالها — بانتظار التأكيد النهائي` : `حالتك: ${PROGRESS[progress].label} — تظهر لـ${confirmerText(t)}`);
+      onChanged(data.task);
+    } catch (err) {
+      toast.error(errText(err, 'تعذّر تحديث الحالة'));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const setStatus = async (status) => {
     setBusy(true);
@@ -110,7 +126,9 @@ const TaskCard = ({ t, api, onChanged, onRespond }) => {
     }
   };
 
-  const st = t.acceptance === 'rejected' ? ACCEPTANCE.rejected : t.acceptance === 'awaiting' ? ACCEPTANCE.awaiting : STATUS[t.status] || STATUS.pending;
+  const st = t.acceptance === 'rejected' ? ACCEPTANCE.rejected : t.acceptance === 'awaiting' ? ACCEPTANCE.awaiting
+    : t.awaitingConfirmation ? { label: 'بانتظار تأكيد الإكمال', tone: 'amber', icon: '⏳' }
+      : STATUS[t.status] || STATUS.pending;
   return (
     <article className={`tq-card b-${b}`}>
       <div className="tq-card-top">
@@ -124,9 +142,27 @@ const TaskCard = ({ t, api, onChanged, onRespond }) => {
         </div>
         <div className="tq-badges">
           <Pill tone={st.tone}>{st.icon} {st.label}</Pill>
+          {reports && t.employeeProgress && !t.awaitingConfirmation && <Pill tone={PROGRESS[t.employeeProgress]?.tone || 'slate'} title="حالتك التي يراها من أسند المهمة">حالتي: {PROGRESS[t.employeeProgress]?.label}</Pill>}
           {t.priority && <Pill tone={`outline`}>{PRIORITY[t.priority]?.label || t.priority}</Pill>}
         </div>
       </div>
+
+      {reports && (
+        <div className="tq-progress">
+          {t.awaitingConfirmation
+            ? <div className="tq-note green">✓ أبلغت بإكمال المهمة {t.employeeProgressAt ? timeAgo(t.employeeProgressAt) : ''} — بانتظار تأكيد {confirmerText(t)} النهائي.</div>
+            : t.completionReturnNote && <div className="tq-note amber"><b>↩ لم تكتمل بعد — أعادها {confirmerText(t)}{t.completionReturnedAt ? ` ${timeAgo(t.completionReturnedAt)}` : ''}: </b>{t.completionReturnNote}</div>}
+          <div className="tq-lbl">حالتك في المهمة — يغيّر {confirmerText(t)} حالتها الرسمية، ويرى ما تختاره هنا:</div>
+          <div className="tq-seg tq-pseg" role="radiogroup" aria-label="حالتك في المهمة">
+            {PROGRESS_ORDER.map(k => (
+              <button type="button" key={k} role="radio" aria-checked={t.employeeProgress === k} className={`p-${k} ${t.employeeProgress === k ? 'on' : ''}`} disabled={busy} onClick={() => setProgress(k)}>
+                {PROGRESS[k].icon} {PROGRESS[k].label}
+              </button>
+            ))}
+          </div>
+          <input className="tq-in" value={pnote} onChange={(e) => setPnote(e.target.value)} maxLength={2000} placeholder="ملاحظة مع التحديث (اختياري) — مثال: أنهيت التقرير وأرسلته بالبريد" aria-label="ملاحظة مع التحديث" />
+        </div>
+      )}
 
       {t.coAssignees.length > 0 && (
         <div className="tq-co">
@@ -152,7 +188,8 @@ const TaskCard = ({ t, api, onChanged, onRespond }) => {
           {t.notes && <div className="tq-note"><b>ملاحظات: </b>{t.notes}</div>}
           {t.acceptance === 'rejected' && t.responseReason && <div className="tq-note red"><b>سبب رفضك: </b>{t.responseReason}</div>}
           {t.responseNote && <div className="tq-note"><b>ملاحظاتك عند الرد: </b>{t.responseNote}</div>}
-          {accepted && !t.employeeCanChangeStatus && <div className="tq-note amber">تُغيَّر حالة هذه المهمة من قبل من أسندها فقط — سجّل إنجاز الأيام ليطّلع عليه.</div>}
+          {accepted && !t.employeeCanChangeStatus && <div className="tq-note">يغيّر {confirmerText(t)} حالة هذه المهمة. حدّث حالتك أعلاه{multi ? ' وسجّل إنجاز الأيام' : ''} ليطّلع عليها، وعند إكمالها اختر «مكتملة» ليؤكدها.</div>}
+          {t.employeeProgressNote && !t.employeeCanChangeStatus && <div className="tq-note"><b>ملاحظتك مع آخر تحديث: </b>{t.employeeProgressNote}</div>}
           {multi && accepted && (
             <>
               <div className="tq-lbl" style={{ marginTop: 12 }}>أيام المهمة — علّم كل يوم أنجزته:</div>

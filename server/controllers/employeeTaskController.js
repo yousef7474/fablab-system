@@ -150,6 +150,83 @@ exports.updateMyTaskStatus = async (req, res) => {
   }
 };
 
+// PATCH /employee/my-tasks/:id/progress { progress, note } — on a task only
+// the assigner closes, the employee reports where it stands (قيد التنفيذ /
+// قيد المراجعة / متأخرة / مكتملة). The assigner sees it on their board;
+// «مكتملة» waits for them to confirm the final completion.
+exports.updateMyProgress = async (req, res) => {
+  try {
+    const task = await mine(req);
+    if (!task) return bad(res, 404, 'Task not found', 'المهمة غير موجودة');
+    if (task.employeeCanChangeStatus !== false) return bad(res, 409, 'Change the status itself', 'حدّث حالة المهمة مباشرة');
+    if (task.acceptance === 'awaiting') return bad(res, 409, 'Accept the task first', 'اقبل المهمة أولًا ثم حدّث حالتها');
+    if (task.acceptance === 'rejected') return bad(res, 409, 'Task rejected', 'رفضت هذه المهمة');
+    if (F.FINAL.includes(task.status)) return bad(res, 409, 'Task closed', task.status === 'completed' ? 'أكّد من أسندها إكمال المهمة نهائيًا' : 'أُغلقت هذه المهمة');
+    const progress = req.body?.progress;
+    if (!F.PROGRESS_AR[progress]) return bad(res, 400, 'Invalid progress', 'حالة غير صالحة');
+    const note = clean(req.body?.note, 2000) || null;
+    if (task.employeeProgress === progress && !note) return res.json({ task: await one(task.taskId, req.employee.employeeId) });
+
+    await task.update({
+      employeeProgress: progress, employeeProgressAt: new Date(), employeeProgressNote: note,
+      // The employee started: a task still «لم تبدأ» is now «قيد التنفيذ».
+      ...(task.status === 'pending' ? { status: 'in_progress' } : {}),
+      // Reporting it done again answers the assigner's «لم تكتمل بعد».
+      ...(progress === 'completed' ? { completionReturnNote: null, completionReturnedAt: null } : {})
+    });
+    const name = req.employee.name;
+    const done = progress === 'completed';
+    F.notify(task, {
+      type: 'task_progress', actorName: name,
+      tone: done ? 'good' : progress === 'overdue' ? 'bad' : progress === 'pending_review' ? 'warn' : 'info',
+      title: done ? `${name} أنهى المهمة — بانتظار تأكيدك: ${task.title}` : `${name}: «${F.PROGRESS_AR[progress]}» — ${task.title}`,
+      body: [note && `ملاحظة: ${note}`, done && 'أكّد الإكمال النهائي أو أعدها له من «المهام».'].filter(Boolean).join(' · ') || null
+    });
+    if (done || progress === 'overdue') F.emailProgress(task, name).catch(() => {});
+    res.json({ task: await one(task.taskId, req.employee.employeeId) });
+  } catch (error) {
+    console.error('Update task progress error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+/**
+ * The assigner's «لم تكتمل بعد» on a completion the employee reported:
+ * back to «قيد التنفيذ» with a note, emailed to the employee. Shared by
+ * the manager (taskController) and the PM (assignedProgressReturn).
+ */
+const returnProgress = async (task, { note, by }) => {
+  await task.update({ employeeProgress: 'in_progress', employeeProgressAt: new Date(), completionReturnNote: note, completionReturnedAt: new Date() });
+  const employee = task.assignee || await Employee.findByPk(task.employeeId, { attributes: ['name', 'email'] });
+  F.emailProgressReturn(task, employee, by).catch(() => {});
+  F.notify(task, { type: 'task_progress', actorName: by, tone: 'warn', title: `${by} أعاد «${task.title}» إلى ${employee?.name || 'الموظف'}: لم تكتمل بعد`, body: note, feeds: ['manager'] });
+};
+const readReturn = (req, res, task) => {
+  if (!task) { bad(res, 404, 'Task not found', 'المهمة غير موجودة'); return null; }
+  if (!(task.employeeCanChangeStatus === false && task.employeeProgress === 'completed' && !F.FINAL.includes(task.status))) {
+    bad(res, 409, 'Nothing to send back', 'لم يُبلغ الموظف بإكمال هذه المهمة');
+    return null;
+  }
+  const note = clean(req.body?.note, 2000);
+  if (!note) { bad(res, 400, 'Write what is missing', 'اكتب ما الذي لم يكتمل بعد'); return null; }
+  return note;
+};
+
+// PATCH /employee/assigned-tasks/:id/progress-return { note } — the PM.
+exports.assignedProgressReturn = async (req, res) => {
+  try {
+    const task = await Task.findOne({ where: { taskId: req.params.id, createdByEmployeeId: req.employee.employeeId, employeeId: { [Op.ne]: req.employee.employeeId } }, include: INCLUDE });
+    if (task && !(await isPM(req.employee))) return bad(res, 403, 'Project manager only', 'لمسؤول إدارة المشاريع فقط');
+    const note = readReturn(req, res, task);
+    if (!note) return;
+    await returnProgress(task, { note, by: req.employee.name });
+    res.json({ task: await one(task.taskId, req.employee.employeeId) });
+  } catch (error) {
+    console.error('Assigned progress return error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
 // PATCH /employee/my-tasks/:id/days { date, done } — one day of a multi-day task.
 exports.checkDay = async (req, res) => {
   try {
@@ -318,3 +395,5 @@ exports.colleagues = async (req, res) => {
 };
 
 module.exports.applyStatus = applyStatus;
+module.exports.returnProgress = returnProgress;
+module.exports.readReturn = readReturn;

@@ -306,3 +306,24 @@
 .tq-modal { border-radius: 20px; padding: 0 22px 20px; }
 .tq-modal > h3 { margin: 0 -22px 14px; padding: 18px 22px; color: #fff; background: linear-gradient(135deg, #0f1726 0%, #1c3553 60%, #2A4F7C 100%); border-bottom: 3px solid #EE2329; }
 .tq-modal-actions { position: sticky; bottom: -20px; margin: 18px -22px -20px; padding: 12px 22px; border-top: 1px solid var(--tq-line); background: linear-gradient(var(--tq-card-2), var(--tq-card-2)), var(--tq-modal); }
+
+/* The employee's own progress on a task only the assigner closes */
+.tq-progress { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--tq-card-2); border: 1px dashed var(--tq-line); }
+.tq-progress .tq-note { margin-top: 0; }
+.tq-progress .tq-lbl { margin: 0; }
+.tq-progress .tq-in { min-height: 36px; font-size: 13px; }
+.tq-pseg { justify-self: start; }
+.tq-pseg button:disabled { opacity: .6; cursor: default; }
+.tq-pseg button.p-in_progress.on { background: #2563eb; }
+.tq-pseg button.p-pending_review.on { background: #d97706; }
+.tq-pseg button.p-overdue.on { background: #dc2626; }
+.tq-pseg button.p-completed.on { background: #16a34a; }
+.tq-note.green { background: var(--tq-green-bg); border-color: transparent; color: var(--tq-green); }
+.tq-person.confirm { border-color: #f59e0b; box-shadow: inset -3px 0 0 #f59e0b; }
+.tq-person .why .ask { display: block; color: var(--tq-amber); font-weight: 700; }
+.tq-person .why .back { display: block; color: var(--tq-ink-2); }
+@media (max-width: 560px) {
+  .tq-pseg { justify-self: stretch; } .tq-pseg button { flex: 1 1 45%; }
+  /* Title on its own line, badges under it */
+  .tq-card-top > div:first-child { flex-basis: 100%; }
+}

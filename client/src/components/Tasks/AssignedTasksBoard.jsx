@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
-import { STATUS, ACCEPTANCE, PRIORITY, newestFirst, whenText, errText } from './taskModel';
+import { STATUS, ACCEPTANCE, PRIORITY, PROGRESS, newestFirst, whenText, errText, timeAgo } from './taskModel';
 import './Tasks.css';
 
 const Pill = ({ tone, children, title }) => <span className={`tq-pill ${tone}`} title={title}>{children}</span>;
@@ -21,6 +21,8 @@ const groupRows = (rows) => {
 const groupBucket = (g) => {
   const live = g.rows.filter(r => r.acceptance !== 'rejected' && r.status !== 'cancelled');
   if (!live.length) return 'closed';
+  // An employee reported it done: the assigner confirms first.
+  if (live.some(r => r.awaitingConfirmation)) return 'confirm';
   if (live.some(r => r.acceptance === 'accepted' && r.status === 'overdue')) return 'overdue';
   if (live.some(r => r.acceptance === 'awaiting')) return 'awaiting';
   if (live.every(r => r.status === 'completed')) return 'done';
@@ -28,6 +30,7 @@ const groupBucket = (g) => {
   return 'active';
 };
 const GROUPS = [
+  { key: 'confirm', label: 'بانتظار تأكيد الإكمال', tone: 'amber' },
   { key: 'overdue', label: 'متأخرة', tone: 'red' },
   { key: 'awaiting', label: 'بانتظار رد الموظف', tone: 'violet' },
   { key: 'active', label: 'قيد التنفيذ', tone: 'blue' },
@@ -47,24 +50,37 @@ const sourceText = (r) => {
   return `أضافها ${r.employeeCreator?.name || r.assignee?.name || 'الموظف'}`;
 };
 
-const PersonRow = ({ r, canSet, onStatus, onRemove, busy }) => {
+const PersonRow = ({ r, canSet, onStatus, onRemove, onReturn, busy }) => {
   const acc = ACCEPTANCE[r.acceptance] || ACCEPTANCE.accepted;
   const st = STATUS[r.status] || STATUS.pending;
+  // Only the assigner closes it: the employee's own progress.
+  const pr = !r.employeeCanChangeStatus && r.acceptance === 'accepted' && r.employeeProgress ? PROGRESS[r.employeeProgress] : null;
+  const confirmed = !r.employeeCanChangeStatus && r.status === 'completed' && r.employeeProgress === 'completed';
   return (
-    <div className="tq-person">
+    <div className={`tq-person ${r.awaitingConfirmation ? 'confirm' : ''}`}>
       <span className="name">{r.assignee?.name || '—'}</span>
       <span className="tq-badges">
         {r.acceptance !== 'accepted'
           ? <Pill tone={acc.tone}>{acc.icon} {acc.label}</Pill>
-          : <Pill tone={st.tone}>{st.icon} {st.label}</Pill>}
+          : <Pill tone={st.tone}>{st.icon} {st.label}{confirmed ? ' — مؤكَّدة' : ''}</Pill>}
+        {pr && !confirmed && <Pill tone={pr.tone} title={r.employeeProgressAt ? `حدّثها الموظف ${timeAgo(r.employeeProgressAt)}` : ''}>الموظف: {pr.icon} {pr.label}</Pill>}
         {r.dayCount > 1 && r.acceptance === 'accepted' && <Pill tone="outline" title="الأيام المنجزة">{r.daysDone}/{r.dayCount} أيام</Pill>}
       </span>
       <span className="why">
         {r.acceptance === 'rejected' && r.responseReason && <><span className="r">سبب الرفض: </span>{r.responseReason}{r.responseNote ? ' · ' : ''}</>}
         {r.responseNote && <>ملاحظة الموظف: {r.responseNote}</>}
         {r.statusNote && <>{(r.responseNote || r.responseReason) ? ' · ' : ''}آخر تحديث: {r.statusNote}</>}
+        {pr && !confirmed && r.employeeProgressNote && <>{(r.responseNote || r.responseReason || r.statusNote) ? ' · ' : ''}مع التحديث: {r.employeeProgressNote}</>}
+        {r.awaitingConfirmation && <span className="ask">أبلغ الموظف بإكمالها{r.employeeProgressAt ? ` ${timeAgo(r.employeeProgressAt)}` : ''} — تحقق ثم أكّد الإكمال النهائي.</span>}
+        {!r.awaitingConfirmation && r.completionReturnNote && !confirmed && <span className="back">أعدتها: {r.completionReturnNote}</span>}
       </span>
       <span className="ctl">
+        {canSet && r.awaitingConfirmation && (
+          <>
+            <button type="button" className="tq-btn ok sm" disabled={busy} onClick={() => onStatus(r, 'completed')}>✓ تأكيد الإكمال</button>
+            <button type="button" className="tq-btn sm" disabled={busy} onClick={() => onReturn(r)}>↩ لم تكتمل بعد</button>
+          </>
+        )}
         {canSet && (
           <select value={r.status} disabled={busy} onChange={(e) => onStatus(r, e.target.value)} aria-label={`حالة مهمة ${r.assignee?.name || ''}`}>
             {['pending', 'in_progress', 'completed', 'overdue', 'uncompleted', 'cancelled', ...(r.status === 'pending_review' ? ['pending_review'] : [])].map(s => (
@@ -111,17 +127,36 @@ const AssignedTasksBoard = ({ api, theme, mode = 'manager', onCreate, onEdit, re
       .filter(g => source === 'all' || sourceOf(g.head) === source)
       .filter(g => !s || `${g.head.title} ${g.rows.map(r => r.assignee?.name || '').join(' ')}`.includes(s))
       .map(g => ({ ...g, bucket: groupBucket(g) }));
-    list.sort((a, b) => newestFirst(a.head, b.head));
+    // Completions waiting for the assigner's confirmation first.
+    list.sort((a, b) => ((b.bucket === 'confirm') - (a.bucket === 'confirm')) || newestFirst(a.head, b.head));
     return list;
   }, [rows, q, source]);
   const counts = useMemo(() => groups.reduce((m, g) => ({ ...m, [g.bucket]: (m[g.bucket] || 0) + 1 }), {}), [groups]);
 
+  // «لم تكتمل بعد» — the completion the employee reported goes back with a note.
+  const [returning, setReturning] = useState(null);
+  const [returnNote, setReturnNote] = useState('');
+  const sendBack = async () => {
+    if (!returnNote.trim()) { toast.error('اكتب ما الذي لم يكتمل بعد'); return; }
+    setBusy(true);
+    try {
+      await api.patch(isMgr ? `/tasks/${returning.taskId}/progress-return` : `/employee/assigned-tasks/${returning.taskId}/progress-return`, { note: returnNote.trim() });
+      toast.success(`أُعيدت المهمة إلى ${returning.assignee?.name || 'الموظف'} مع ملاحظاتك`);
+      setReturning(null);
+      setReturnNote('');
+      await load();
+    } catch (err) {
+      toast.error(errText(err, 'تعذّر الإرسال'));
+    } finally {
+      setBusy(false);
+    }
+  };
   const setStatus = async (r, status) => {
     setBusy(true);
     try {
       if (isMgr) await api.patch(`/tasks/${r.taskId}/status`, { status });
       else await api.patch(`/employee/assigned-tasks/${r.taskId}/status`, { status });
-      toast.success(`${r.assignee?.name || ''}: ${STATUS[status]?.label}`);
+      toast.success(r.awaitingConfirmation && status === 'completed' ? `أكّدت إكمال ${r.assignee?.name || 'الموظف'} للمهمة نهائيًا` : `${r.assignee?.name || ''}: ${STATUS[status]?.label}`);
       await load();
     } catch (err) {
       toast.error(errText(err, 'تعذّر تحديث الحالة'));
@@ -194,7 +229,7 @@ const AssignedTasksBoard = ({ api, theme, mode = 'manager', onCreate, onEdit, re
                     {h.dayCount > 1 && <span>{h.dayCount} أيام</span>}
                     {isMgr && <span>{sourceText(h)}</span>}
                     {h.section && <span>{h.section}</span>}
-                    <span>{h.employeeCanChangeStatus ? 'الموظف يحدّث الحالة' : 'الحالة يغيّرها من أسندها فقط'}</span>
+                    <span>{h.employeeCanChangeStatus ? 'الموظف يحدّث الحالة' : 'الحالة يغيّرها من أسندها فقط — والموظف يحدّث حالته'}</span>
                   </div>
                 </div>
                 <div className="tq-badges">
@@ -206,7 +241,7 @@ const AssignedTasksBoard = ({ api, theme, mode = 'manager', onCreate, onEdit, re
               {h.description && <p className="tq-desc">{h.description}</p>}
               <div className="tq-people">
                 {g.rows.map(r => (
-                  <PersonRow key={r.taskId} r={r} busy={busy} canSet={canSet} onStatus={setStatus}
+                  <PersonRow key={r.taskId} r={r} busy={busy} canSet={canSet} onStatus={setStatus} onReturn={(x) => { setReturning(x); setReturnNote(''); }}
                     onRemove={g.rows.length > 1 ? (x) => remove(g, x) : null} />
                 ))}
               </div>
@@ -221,6 +256,25 @@ const AssignedTasksBoard = ({ api, theme, mode = 'manager', onCreate, onEdit, re
       </div>
       {shown.length > limit && (
         <button type="button" className="tq-btn" style={{ marginTop: 12 }} onClick={() => setLimit(l => l + 30)}>عرض المزيد ({shown.length - limit})</button>
+      )}
+
+      {returning && (
+        <div className="tq tq-scrim" data-theme={theme} onClick={() => !busy && setReturning(null)}>
+          <div className="tq-modal" role="dialog" aria-modal="true" aria-labelledby="tq-back-t" onClick={(e) => e.stopPropagation()}>
+            <h3 id="tq-back-t">لم تكتمل بعد: {returning.title}</h3>
+            <p>تعود المهمة إلى <b>{returning.assignee?.name || 'الموظف'}</b> «قيد التنفيذ» مع ملاحظاتك، ويصله بريد بها. عندما يكملها يبلغك من جديد.</p>
+            <div className="tq-form">
+              <div className="tq-f wide">
+                <label htmlFor="tq-back-note">ما الذي لم يكتمل؟ <i>*</i></label>
+                <textarea id="tq-back-note" rows={3} value={returnNote} onChange={(e) => setReturnNote(e.target.value)} placeholder="مثال: ينقص رفع الصور إلى المجلد المشترك" autoFocus />
+              </div>
+            </div>
+            <div className="tq-modal-actions">
+              <button type="button" className="tq-btn ghost" onClick={() => setReturning(null)} disabled={busy}>إلغاء</button>
+              <button type="button" className="tq-btn primary" onClick={sendBack} disabled={busy || !returnNote.trim()}>{busy ? 'جارٍ الإرسال…' : '↩ إعادتها للموظف'}</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -459,8 +459,9 @@ exports.updateTaskStatus = async (req, res) => {
       const isManager = req.admin.role === 'manager';
       const isTaskCreator = req.admin.adminId === task.createdById;
 
-      // Award if: manager created the task, OR manager approves a pending_review task
-      if (isManager && (isTaskCreator || wasPendingReview)) {
+      // Award if: manager created the task, OR manager approves a pending_review
+      // task, OR confirms a completion the employee reported
+      if (isManager && (isTaskCreator || wasPendingReview || task.employeeProgress === 'completed')) {
         try {
           awardedRating = await Rating.create({
             employeeId: task.employeeId,
@@ -533,6 +534,24 @@ exports.updateTaskStatus = async (req, res) => {
   } catch (error) {
     console.error('Error updating task status:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// PATCH /tasks/:id/progress-return { note } — on a task only the assigner
+// closes, the employee reported it done; the manager checked and it is not
+// done yet: back to the employee with a note. (Confirming is the status
+// change to «مكتملة».)
+exports.progressReturn = async (req, res) => {
+  try {
+    const { returnProgress, readReturn } = require('./employeeTaskController');
+    const task = await Task.findByPk(req.params.id, { include: [{ model: Employee, as: 'assignee', attributes: ['employeeId', 'name', 'email'] }] });
+    const note = readReturn(req, res, task);
+    if (!note) return;
+    await returnProgress(task, { note, by: req.admin.fullName || req.admin.username || 'المدير' });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Task progress return error:', error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 

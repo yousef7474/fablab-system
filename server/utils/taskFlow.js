@@ -22,6 +22,10 @@ const STATUS_AR = {
   cancelled: 'ملغاة', uncompleted: 'غير مكتملة', pending_review: 'بانتظار المراجعة'
 };
 const ACCEPTANCE_AR = { awaiting: 'بانتظار الرد', accepted: 'مقبولة', rejected: 'مرفوضة' };
+// The employee's own progress on a task only the assigner closes.
+const PROGRESS_AR = { in_progress: 'قيد التنفيذ', pending_review: 'قيد المراجعة', overdue: 'متأخرة', completed: 'مكتملة' };
+// A status nobody moves on from (the assigner may still change it).
+const FINAL = ['completed', 'cancelled', 'uncompleted'];
 const OPEN = ['pending', 'in_progress'];
 const ALL_STATUSES = ['pending', 'in_progress', 'completed', 'cancelled', 'uncompleted', 'pending_review', 'overdue'];
 
@@ -175,6 +179,28 @@ const emailStatus = async (t, employeeName, prev) => {
     ${quote('ملاحظة', t.statusNote)}`, color);
 };
 
+/** The employee's progress on a task only the assigner closes → the assigner. */
+const emailProgress = async (t, employeeName) => {
+  const to = await assignerContact(t);
+  if (!to?.email) return;
+  const done = t.employeeProgress === 'completed';
+  const color = done ? '#16a34a' : t.employeeProgress === 'overdue' ? '#dc2626' : '#2563eb';
+  await mail(to.email, `${done ? '✓ بانتظار تأكيدك' : '📋'} ${employeeName}: ${PROGRESS_AR[t.employeeProgress] || t.employeeProgress} — ${t.title}`, `
+    <p>مرحباً <b>${esc(to.name)}</b>،</p>
+    <p>حدّث <b>${esc(employeeName)}</b> حالته في المهمة إلى <b style="color:${color}">«${esc(PROGRESS_AR[t.employeeProgress] || t.employeeProgress)}»</b>.</p>
+    ${done ? '<p>تحقق من إنجازها، ثم أكّد الإكمال النهائي أو أعدها له من «المهام».</p>' : ''}
+    ${taskBox(t, color)}
+    ${quote('ملاحظة الموظف', t.employeeProgressNote)}`, color);
+};
+
+/** The assigner sent a reported completion back → the employee. */
+const emailProgressReturn = (t, employee, by) => mail(employee?.email, `↩ لم تكتمل بعد: ${t.title}`, `
+  <p>مرحباً <b>${esc(employee?.name)}</b>،</p>
+  <p>راجع <b>${esc(by)}</b> المهمة التي أبلغت بإكمالها، وأعادها لك لأنها لم تكتمل بعد.</p>
+  ${taskBox(t, '#b45309')}
+  ${quote('الملاحظات', t.completionReturnNote, '#b45309', '#fffbeb')}
+  <p>أكملها ثم حدّث حالتك إلى «مكتملة» من «المهام» في لوحة الموظف.</p>`, '#b45309');
+
 /** «متأخرة» → the employee. */
 const emailOverdue = (t, employee) => mail(employee?.email, `⏰ مهمة متأخرة: ${t.title}`, `
   <p>مرحباً <b>${esc(employee?.name)}</b>،</p>
@@ -191,7 +217,11 @@ const markOverdue = async () => {
     where: {
       status: { [Op.in]: OPEN },
       acceptance: { [Op.ne]: 'rejected' },
-      [Op.or]: [{ dueDateEnd: { [Op.lte]: now.date } }, { dueDateEnd: null, dueDate: { [Op.lte]: now.date } }]
+      [Op.and]: [
+        { [Op.or]: [{ dueDateEnd: { [Op.lte]: now.date } }, { dueDateEnd: null, dueDate: { [Op.lte]: now.date } }] },
+        // Reported done and waiting for the assigner's confirmation: not late.
+        { [Op.or]: [{ employeeProgress: null }, { employeeProgress: { [Op.ne]: 'completed' } }] }
+      ]
     },
     include: [{ model: Employee, as: 'assignee', attributes: ['employeeId', 'name', 'email'] }]
   });
@@ -237,6 +267,13 @@ const shape = (t, { co = [], viewerId = null } = {}) => {
     responseNote: t.responseNote,
     respondedAt: t.respondedAt,
     employeeCanChangeStatus: t.employeeCanChangeStatus !== false,
+    employeeProgress: t.employeeProgress || null,
+    employeeProgressAt: t.employeeProgressAt || null,
+    employeeProgressNote: t.employeeProgressNote || null,
+    // Reported done, the assigner has not confirmed yet.
+    awaitingConfirmation: t.employeeCanChangeStatus === false && t.employeeProgress === 'completed' && !FINAL.includes(t.status),
+    completionReturnNote: t.completionReturnNote || null,
+    completionReturnedAt: t.completionReturnedAt || null,
     statusNote: t.statusNote,
     startDate,
     endDate,
@@ -273,8 +310,8 @@ const groupsOf = async (tasks) => {
 const blocksByDefault = (body) => (body.blocksCalendar !== undefined ? !!body.blocksCalendar : !!(body.dueTime && body.dueTimeEnd));
 
 module.exports = {
-  STATUS_AR, ACCEPTANCE_AR, OPEN, ALL_STATUSES,
+  STATUS_AR, ACCEPTANCE_AR, PROGRESS_AR, FINAL, OPEN, ALL_STATUSES,
   riyadhNow, taskDays, isPastDue, assignerOf, feedsOf, assignerContact,
-  notify, mail, whenText, emailAssigned, emailResponse, emailStatus, emailOverdue,
+  notify, mail, whenText, emailAssigned, emailResponse, emailStatus, emailOverdue, emailProgress, emailProgressReturn,
   markOverdue, shape, groupsOf, blocksByDefault, ds, hm
 };

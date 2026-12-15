@@ -992,6 +992,19 @@ const syncDatabase = async () => {
       }
     }
 
+    // Tasks only the assigner closes: the employee's own progress report.
+    try {
+      await sequelize.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS "employeeProgress" VARCHAR(16)`);
+      await sequelize.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS "employeeProgressAt" TIMESTAMP WITH TIME ZONE`);
+      await sequelize.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS "employeeProgressNote" TEXT`);
+      await sequelize.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS "completionReturnNote" TEXT`);
+      await sequelize.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS "completionReturnedAt" TIMESTAMP WITH TIME ZONE`);
+    } catch (migrationError) {
+      if (!/does not exist/i.test(migrationError.message)) {
+        console.log('tasks.employeeProgress migration note:', migrationError.message);
+      }
+    }
+
     await sequelize.sync({ alter: true });
     console.log('✅ Database synchronized successfully.');
 

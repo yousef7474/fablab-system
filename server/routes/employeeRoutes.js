@@ -21,8 +21,10 @@ router.delete('/my-tasks/:id',             employeeAuth, taskCtrl.deleteMyTask);
 router.post('/my-tasks/:id/respond',       employeeAuth, taskCtrl.respond);
 router.patch('/my-tasks/:id/status',       employeeAuth, taskCtrl.updateMyTaskStatus);
 router.patch('/my-tasks/:id/days',         employeeAuth, taskCtrl.checkDay);
+router.patch('/my-tasks/:id/progress',     employeeAuth, taskCtrl.updateMyProgress);
 router.get('/assigned-tasks',              employeeAuth, taskCtrl.assignedByMe);
 router.patch('/assigned-tasks/:id/status', employeeAuth, taskCtrl.assignedStatus);
+router.patch('/assigned-tasks/:id/progress-return', employeeAuth, taskCtrl.assignedProgressReturn);
 router.get('/colleagues',                  employeeAuth, taskCtrl.colleagues);
 
 // Section-scoped registration requests — same rows as the admin

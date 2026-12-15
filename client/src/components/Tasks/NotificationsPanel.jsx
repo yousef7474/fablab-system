@@ -5,7 +5,7 @@ import './Tasks.css';
 
 const ICON = {
   task_assigned: '📌', task_self: '📝', task_accepted: '✅', task_rejected: '⛔',
-  task_status: '🔄', task_day: '☑️', task_overdue: '⏰',
+  task_status: '🔄', task_progress: '📍', task_day: '☑️', task_overdue: '⏰',
   plan_submitted: '🗓', plan_pm_approved: '🗓', plan_approved: '✅', plan_returned: '↩️', plan_disruption: '⚠️', report_submitted: '📊',
   product_submitted: '🧩', product_pm_approved: '🧩', product_approved: '✅', product_returned: '↩️',
   media_submitted: '📣', media_pm_approved: '📣', media_design_ready: '🎨', media_approved: '✅', media_returned: '↩️',
@@ -16,7 +16,7 @@ const FILTERS = [
   { key: 'unread', label: 'غير المقروءة' },
   { key: 'task_rejected', label: 'الرفض' },
   { key: 'task_overdue', label: 'المتأخرة' },
-  { key: 'task_status', label: 'تحديثات الحالة' },
+  { key: 'task_status,task_progress', label: 'تحديثات الحالة' },
   { key: 'task_self', label: 'مهام أضافها الموظفون' },
   { key: 'plan_submitted,plan_pm_approved,plan_approved,plan_returned,plan_disruption,report_submitted', label: 'الخطط والتقارير' },
   { key: 'product_submitted,product_pm_approved,product_approved,product_returned', label: 'المنتجات' },

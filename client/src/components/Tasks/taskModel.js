@@ -21,6 +21,17 @@ export const PRIORITY = {
   low: { label: 'منخفضة', tone: 'green' }
 };
 export const statusLabel = (s) => STATUS[s]?.label || s || '';
+// The employee's own progress on a task only the assigner closes; their
+// «مكتملة» waits for the assigner to confirm the final completion.
+export const PROGRESS = {
+  in_progress: { label: 'قيد التنفيذ', tone: 'blue', icon: '▶' },
+  pending_review: { label: 'قيد المراجعة', tone: 'amber', icon: '⏳' },
+  overdue: { label: 'متأخرة', tone: 'red', icon: '⏰' },
+  completed: { label: 'مكتملة', tone: 'green', icon: '✓' }
+};
+export const PROGRESS_ORDER = ['in_progress', 'pending_review', 'overdue', 'completed'];
+/** Who confirms the completion, as the employee reads it. */
+export const confirmerText = (t) => (t.assignerType === 'pm' ? 'مسؤول إدارة المشاريع' : t.assignerType === 'admin' ? 'المدير' : 'من أسندها');
 
 /** Who assigned the task, as shown on a card. */
 export const assignerText = (t) => {

@@ -31,6 +31,9 @@ router.put('/:id', requireManager, taskController.updateTask);
 // Update task status only (manager or admin only)
 router.patch('/:id/status', requireManager, taskController.updateTaskStatus);
 
+// «لم تكتمل بعد» — send a completion the employee reported back (manager)
+router.patch('/:id/progress-return', requireManager, taskController.progressReturn);
+
 // Delete task (manager or admin only)
 router.delete('/:id', requireManager, taskController.deleteTask);
 
