@@ -173,7 +173,6 @@ const FabFormCertificates = ({ formId, manager, onBack }) => {
   const setOverride = (id, k, v) => setOverrides(o => ({ ...o, [id]: { ...(o[id] || {}), [k]: v } }));
 
   const usesDate = draft && /\{(تاريخ الفعالية|يوم الفعالية)\}/.test(draft.body);
-  const eventDay = draft?.date || meta?.eventDay || '';
 
   return (
     <motion.div className="ffa-resp ffa-cert" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>

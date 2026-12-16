@@ -49,7 +49,8 @@ const normalizeMediaForm = (raw) => {
 
 // What the form still misses (labels) — the same checks as the client.
 // opts.datesOptional — the form inside a training kit: its dates and times
-// are not known yet.
+// are not known yet. opts.costFromFinance — also in a kit: the cost comes
+// from the kit's finance form (the manager's registration fee).
 const mediaMissing = (raw, opts = {}) => {
   const f = normalizeMediaForm(raw);
   const dated = !opts.datesOptional;
@@ -72,7 +73,9 @@ const mediaMissing = (raw, opts = {}) => {
   need(f.images.length >= MEDIA_MIN_IMAGES, `${MEDIA_MIN_IMAGES} صور على الأقل`);
   if (dated) need(has(f.dueDate), 'تاريخ انتهاء التصميم');
   need(has(f.urgency), 'مستعجل أو غير مستعجل');
-  need(has(f.cost), 'تكلفة البرنامج');
+  // In a kit the cost is the registration fee the manager sets in the
+  // kit's finance form (set on the design request when the kit is approved).
+  if (!opts.costFromFinance) need(has(f.cost), 'تكلفة البرنامج');
   return miss;
 };
 

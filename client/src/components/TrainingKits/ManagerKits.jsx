@@ -5,7 +5,28 @@ import { KitFilters, KitGroups } from './KitList';
 import KitReview from './KitReview';
 import { useHostTheme } from './KitParts';
 import { errorText } from './kitApi';
+import FinanceRequestEditor from '../Requests/finance/FinanceRequestEditor';
+import { managerMissing } from '../Requests/finance/frModel';
 import './TrainingKits.css';
+
+// The kit's «نموذج المالية للحقيبة» is filled by the employee up to
+// «الضيافة والبنود الأخرى»: the manager fills pricing and funding (and may
+// edit the human resources fully) while reviewing the kit, then approves.
+// The registration fee becomes the design request's «تكلفة البرنامج».
+const kitFinancePart = (theme) => ({
+  title: '✏️ بنود المدير في «نموذج المالية للحقيبة»',
+  note: 'عبّأ الموظف نموذج المالية حتى «الضيافة والبنود الأخرى». حدد نسبة الدخل وقيمة تسجيل المستفيد، ومصدر التمويل وطريقة الصرف ومبرراته — ولك تعديل الموارد البشرية بالكامل (الأدوار والعدد وأجر الساعة والساعات والأيام) — ثم اعتمد الحقيبة. قيمة التسجيل تصبح «تكلفة البرنامج» في طلب التصميم.',
+  applies: (data) => !!data?.forms?.finance?.header,
+  missing: (data) => (data?.forms?.finance?.header ? managerMissing(data.forms.finance, { datesOptional: true }).map(x => x.text) : []),
+  render: ({ doc, data, onDone }) => (
+    <FinanceRequestEditor api={api} theme={theme} doc={{ ...doc, data: data?.forms?.finance }} onClose={onDone}
+      review={{
+        kit: { number: doc.number != null ? doc.number : doc.kitNumber, name: data?.card?.name || doc.title },
+        save: (d) => api.put(`/training-kits/admin/kits/${doc.id || doc.kitId}/data`, { data: d }),
+        onDone
+      }} />
+  )
+});
 
 // Manager board: training kits waiting for the final approval (Approvals
 // hub) and the archive of every kit (approved ones kept for future use),
@@ -33,7 +54,7 @@ export const TrainingKitApprovals = () => {
         </div>
       </div>
       <KitGroups kits={kits} waiting={MATCH.pending} onOpen={(k) => setOpen(k.kitId)} empty={{ title: 'لا توجد حقائب بانتظار الاعتماد' }} />
-      {open && <KitReview api={api} scope="admin" kitId={open} theme={theme} onClose={() => { setOpen(null); load(); }} onChanged={load} />}
+      {open && <KitReview api={api} scope="admin" kitId={open} theme={theme} onClose={() => { setOpen(null); load(); }} onChanged={load} managerPart={kitFinancePart(theme)} />}
     </div>
   );
 };
@@ -121,7 +142,7 @@ export const ManagerKitsTab = () => {
         { key: 'all', label: 'الكل', count: counts.all }
       ]} />
       <KitGroups kits={shown} waiting={MATCH.pending} onOpen={(k) => setOpen(k.kitId)} empty={{ title: filter === 'approved' ? 'لا توجد حقائب معتمدة بعد' : 'لا توجد حقائب هنا' }} />
-      {open && <KitReview api={api} scope="admin" kitId={open} theme={theme} onClose={() => { setOpen(null); load(); }} onChanged={load} />}
+      {open && <KitReview api={api} scope="admin" kitId={open} theme={theme} onClose={() => { setOpen(null); load(); }} onChanged={load} managerPart={kitFinancePart(theme)} />}
     </div>
   );
 };

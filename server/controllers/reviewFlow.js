@@ -38,12 +38,15 @@
 //                          stage. A sent document goes straight to the
 //                          manager (manager_review); older ones still at
 //                          pm_review are the manager's too.
-//   managerEdit          — optional { keys, check(data) }: during review the
-//                          manager fills / edits these top-level parts of
-//                          the data (PUT …/admin/…/:id/data) — written to
-//                          the draft and the version under review — and
+//   managerEdit          — optional { keys, check(data), at? }: during review
+//                          the manager fills / edits these parts of the
+//                          data (PUT …/admin/…/:id/data) — written to the
+//                          draft and the version under review — and
 //                          check(data) lists what is still missing before
-//                          the manager may approve.
+//                          the manager may approve. `at` ('forms.finance')
+//                          puts the parts in a nested object of the data
+//                          (the training kit's finance form); the body's
+//                          data is then that object.
 //   w                    — the wording; w.m = masculine noun (الطلب)
 const path = require('path');
 const sgMail = require('@sendgrid/mail');
@@ -719,14 +722,19 @@ const createReviewFlow = (cfg) => {
       if (JSON.stringify(incoming).length > MAX_DATA_CHARS) return bad(res, 413, 'Too large', 'البيانات كبيرة جدًا');
       const d = await reviewDoc(req.params.id);
       if (!d) return notFound(res);
-      if (!MGR_STATUSES.includes(d.status) || (direct && d.status === 'pm_review')) {
+      // The manager's: waiting for them, or (direct) held by them at the PM stage.
+      const held = direct && d.status === 'pm_review' && d.reviewLockBy === 'manager';
+      if (!held && (!MGR_STATUSES.includes(d.status) || (direct && d.status === 'pm_review'))) {
         return bad(res, 409, 'Not under your review', `${w.the} ${g('ليست', 'ليس')} بانتظار اعتمادك — لا يمكن تعديلها الآن`);
       }
       const name = req.admin.fullName || req.admin.username || 'المدير';
+      const at = cfg.managerEdit.at ? cfg.managerEdit.at.split('.') : [];
       const merge = (base) => {
         const next = { ...(base || {}) };
-        cfg.managerEdit.keys.forEach(k => { if (incoming[k] !== undefined) next[k] = incoming[k]; });
-        next.managerEdit = { by: name, at: new Date().toISOString() };
+        let target = next;
+        at.forEach(k => { target[k] = { ...(target[k] && typeof target[k] === 'object' ? target[k] : {}) }; target = target[k]; });
+        cfg.managerEdit.keys.forEach(k => { if (incoming[k] !== undefined) target[k] = incoming[k]; });
+        target.managerEdit = { by: name, at: new Date().toISOString() };
         return next;
       };
       await sequelize.transaction(async (transaction) => {

@@ -47,6 +47,8 @@ router.get('/admin/kits',                  adminAuth, requireManager, ctrl.admin
 router.get('/admin/files/:fileId',         adminAuth, requireManager, ctrl.adminFile);
 router.get('/admin/kits/:id',              adminAuth, requireManager, ctrl.adminGet);
 router.post('/admin/kits/:id/decide',      adminAuth, requireManager, ctrl.adminDecide);
+// The manager fills the kit finance form's pricing / funding (and may edit its human resources) while reviewing.
+router.put('/admin/kits/:id/data',         adminAuth, requireManager, ctrl.adminEdit);
 router.post('/admin/kits/:id/claim',       adminAuth, requireManager, ctrl.adminClaim);
 router.post('/admin/kits/:id/release',     adminAuth, requireManager, ctrl.adminRelease);
 router.get('/admin/kits/:id/document',     adminAuth, requireManager, ctrl.reviewDocument);

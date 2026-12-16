@@ -86,21 +86,20 @@ const started = (key, f) => {
 };
 
 // What the required finance form still misses — a subset of the client's
-// checks (Requests/finance/frModel.js analyze), so a form the editor calls
-// complete always passes here. [] = complete. Only the kit's form uses it,
-// so the dates (not known yet in a reusable kit) are optional.
+// checks (Requests/finance/frModel.js analyze, the employee's part), so a
+// form the editor calls complete always passes here. [] = complete. Only
+// the kit's form uses it, so the dates (not known yet in a reusable kit)
+// are optional. The employee fills it up to «الضيافة والبنود الأخرى»;
+// pricing and funding are the manager's, filled while reviewing the kit
+// (trainingKitController managerEdit).
 const financeMissing = (raw) => {
-  const f = obj(raw); const h = obj(f.header); const fu = obj(f.funding); const pr = obj(f.pricing);
+  const f = obj(raw); const h = obj(f.header);
   const miss = [];
   const need = (ok, label) => { if (!ok) miss.push(label); };
   need(has(h.title), 'اسم البرنامج');
   need((num(h.days) || 0) > 0, 'عدد الأيام');
   need((num(h.beneficiaries) || 0) > 0, 'عدد المستفيدين');
   need(arr(f.projects).some(p => arr(p.items).some(x => has(x.item) && (num(x.qty) || 0) > 0 && has(x.unit))), 'بنود الاحتياجات');
-  need(has(pr.fee), 'قيمة التسجيل');
-  need(has(fu.source), 'مصدر التمويل');
-  need(has(fu.method), 'طريقة الصرف');
-  need(has(fu.justification), 'مبررات الطلب');
   return miss;
 };
 

@@ -267,7 +267,8 @@ export const diffData = (prev, next) => {
 export const fmtReqNo = (n) => (n == null ? 'FR-—' : `FR-${String(n).padStart(3, '0')}`);
 
 /** What the manager still has to fill before approving (pricing / funding). */
-export const managerMissing = (raw) => analyze(normalize(raw)).issues.filter(x => MANAGER_SECS.includes(x.sec));
+// opts.datesOptional — the training kit's form.
+export const managerMissing = (raw, opts = {}) => analyze(normalize(raw), opts).issues.filter(x => MANAGER_SECS.includes(x.sec));
 
 /**
  * What a design request takes from an approved financial request: the

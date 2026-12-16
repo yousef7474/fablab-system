@@ -6,6 +6,7 @@
 const { sequelize } = require('../config/database');
 const { TrainingKit, TrainingKitVersion, TrainingKitFile, MediaRequest, MediaRequestEvent, MediaRequestFile } = require('../models');
 const { renderKitDocument, renderKitPart, fmtKitNo } = require('../utils/trainingKitDoc');
+const { computeFinance, managerMissing, feeText } = require('../utils/financialRequestDoc');
 const { financeMissing } = require('../utils/trainingKitForms');
 const { mediaMissing } = require('../utils/mediaFormDoc');
 const { createReviewFlow, pmStatus, requirePM, adminSettings, adminSaveSettings } = require('./reviewFlow');
@@ -15,12 +16,24 @@ const titleOf = (data) => String(data?.card?.name || '').trim().slice(0, 250) ||
 const FIN_LABEL = 'نموذج المالية للحقيبة';
 const MEDIA_LABEL = 'نموذج التصميم الإعلامي للحقيبة';
 
+// The media form in a kit: dates optional, the cost from the finance form.
+const KIT_MEDIA = { datesOptional: true, costFromFinance: true };
+
+// The kit's finance form is filled by the employee up to «الضيافة والبنود
+// الأخرى»; the manager fills pricing and funding (and may edit the human
+// resources) while reviewing the kit, before approving it. Kits without
+// the form (older ones) have nothing to fill.
+const kitManagerMissing = (data) => {
+  const fin = data?.forms?.finance;
+  return fin && fin.header ? managerMissing(fin, { datesOptional: true }) : [];
+};
+
 // Both forms are required before a kit is sent (they are approved with it).
 const checkSubmit = async (d) => {
   const forms = d.data?.forms || {};
   const miss = [];
   if (financeMissing(forms.finance).length) miss.push(`«${FIN_LABEL}»`);
-  if (mediaMissing(forms.media, { datesOptional: true }).length) miss.push(`«${MEDIA_LABEL}»`);
+  if (mediaMissing(forms.media, KIT_MEDIA).length) miss.push(`«${MEDIA_LABEL}»`);
   if (!miss.length) return null;
   return { status: 400, message: 'Required forms are incomplete', messageAr: `أكمل ${miss.join(' و')} قبل إرسال الحقيبة — يُعتمدان معها` };
 };
@@ -35,8 +48,13 @@ const checkSubmit = async (d) => {
 // send it, and it goes straight to the admin page (mySubmit, kitApproved).
 const onApproved = async ({ doc, version, reviewer, transaction }) => {
   const data = version?.data || doc.data || {};
-  const raw = data.forms?.media;
-  if (!raw || mediaMissing(raw, { datesOptional: true }).length) return; // older kits without the form
+  const media = data.forms?.media;
+  if (!media || mediaMissing(media, KIT_MEDIA).length) return; // older kits without the form
+  // The program's cost: the registration fee the manager approved in the
+  // kit's finance form.
+  const fin = data.forms?.finance;
+  const fee = fin && fin.header ? computeFinance(fin).fee : null;
+  const raw = fee != null ? { ...media, cost: feeText(fee) } : media;
   const dated = !mediaMissing(raw).length;
   const form = { ...raw, images: [] };
   const kitNo = fmtKitNo(doc.kitNumber);
@@ -106,6 +124,7 @@ const flow = createReviewFlow({
   readyToSend: (data) => !!titleOf(data),
   checkSubmit,
   onApproved,
+  managerEdit: { at: 'forms.finance', keys: ['staff', 'pricing', 'funding'], check: kitManagerMissing },
   render: (o) => (o.part ? renderKitPart({ ...o, kit: o.doc }) : renderKitDocument({ ...o, kit: o.doc })),
   zip: ({ data, byId, add, safeName, renderPart }) => {
     (data.attachments || []).forEach(a => (a.files || []).forEach(f => {

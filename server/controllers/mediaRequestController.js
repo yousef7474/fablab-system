@@ -24,7 +24,7 @@ const { Op } = require('sequelize');
 const { sequelize } = require('../config/database');
 const models = require('../models');
 const { MediaRequest, MediaRequestEvent, MediaRequestFile, Employee, Settings, ExecutionPlan, ExecutionPlanFile, FinancialRequest, FinancialRequestVersion } = models;
-const { computeFinance, fmtReqNo } = require('../utils/financialRequestDoc');
+const { computeFinance, fmtReqNo, feeText } = require('../utils/financialRequestDoc');
 const { pmStatus, requirePM } = require('./reviewFlow');
 const { renderMediaRequestDocument, fmtMediaNo } = require('../utils/mediaRequestDoc');
 const { mediaMissing, normalizeMediaForm } = require('../utils/mediaFormDoc');
@@ -377,7 +377,6 @@ exports.myFile = async (req, res) => {
 // «تكلفة البرنامج» from the employee's approved financial request (the
 // fee the manager set; «مجاني» when 0) — re-read on submit, so the cost in
 // the design request is the approved one.
-const feeText = (fee) => (fee == null ? '' : fee === 0 ? 'مجاني' : `${Number(fee).toLocaleString('en-US', { maximumFractionDigits: 2 })} ريال`);
 const applyFinance = async (d, employeeId) => {
   const src = d.data?.source || {};
   if (!src.financeId) return null;

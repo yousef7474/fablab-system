@@ -5,25 +5,10 @@
 // human resources fully, then approves, prints and signs it. See
 // reviewFlow.js (managerOnly, managerEdit).
 const { FinancialRequest, FinancialRequestVersion, FinancialRequestFile } = require('../models');
-const { renderFinanceDocument, fmtReqNo } = require('../utils/financialRequestDoc');
+const { renderFinanceDocument, fmtReqNo, managerMissing } = require('../utils/financialRequestDoc');
 const { createReviewFlow } = require('./reviewFlow');
 
 const titleOf = (data) => String(data?.header?.title || '').trim().slice(0, 250) || null;
-
-const filled = (v) => v != null && String(v).trim() !== '';
-// The manager's part, before approving (frModel.analyze's pricing / funding).
-const managerMissing = (data) => {
-  const p = data?.pricing || {}; const f = data?.funding || {};
-  const out = [];
-  if (!filled(p.incomeRate)) out.push('نسبة الدخل');
-  if (!filled(p.fee)) out.push('قيمة تسجيل المستفيد بعد الخصم');
-  if (!filled(f.source) || (f.source === 'أخرى' && !filled(f.sourceOther))) out.push('مصدر التمويل');
-  if (!filled(f.method) || (f.method === 'أخرى' && !filled(f.methodOther))) out.push('طريقة الصرف');
-  if (f.method === 'تحويل للمورد' && !filled(f.payee)) out.push('المستفيد من الصرف');
-  if (!filled(f.neededBy)) out.push('تاريخ الحاجة للصرف');
-  if (!filled(f.justification)) out.push('مبررات الطلب');
-  return out;
-};
 
 // Every fileId the request refers to (quotations and other documents).
 const fileIdsOf = (data) => {

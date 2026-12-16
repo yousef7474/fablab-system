@@ -39,12 +39,20 @@ const planNo = (p) => `EP-${String(p.number != null ? p.number : p.planNumber).p
  * { data, update(fn), kit, kitData, locked, save: { state, text }, focus,
  *   onClose, onPrint }. The data lives in kit.data.forms.finance, so it
  * saves, versions and is approved with the kit; files are the kit's files.
+ * There too the employee fills it up to «الضيافة والبنود الأخرى»; the
+ * manager fills the rest while reviewing the kit: `review` with
+ * review.kit = { number, name } and `doc` = { ...kit, data: the form }.
  */
 const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', onClose, onSubmitted, embed = null, review = null }) => {
   useBodyLock();
   const embedded = !!embed;
   const managerMode = !!review;
-  const employeeMode = !embedded && !managerMode;
+  // The employee's side (their own request or the kit's form): pricing and
+  // funding are the manager's. ownRequest — the stand-alone request.
+  const employeeMode = !managerMode;
+  const ownRequest = !embedded && !managerMode;
+  const kitReview = managerMode && review.kit ? review.kit : null;
+  const inKit = embedded || !!kitReview;
   const reviewRef = useRef(review);
   reviewRef.current = review;
   const embedRef = useRef(embed);
@@ -72,7 +80,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   const id = embedded ? embed.kit.kitId : (doc.id || doc.requestId);
   const kitId = embedded ? embed.kit.kitId : null;
 
-  const A = useMemo(() => analyze(data, { datesOptional: embedded, employee: employeeMode }), [data, embedded, employeeMode]);
+  const A = useMemo(() => analyze(data, { datesOptional: inKit, employee: employeeMode }), [data, inKit, employeeMode]);
   const C = A.C;
   const locked = embedded ? !!embed.locked : !['draft', 'returned'].includes(doc.status);
   // Who edits which part: the employee all but pricing / funding (the
@@ -80,7 +88,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   const MGR_EDIT = ['staff', 'pricing', 'funding'];
   // The notes the person can act on: the manager sees only their part's.
   const ISS = managerMode ? A.issues.filter(x => MGR_EDIT.includes(x.sec)) : A.issues;
-  const canEdit = (sec) => (managerMode ? MGR_EDIT.includes(sec) : employeeMode ? !locked && !MANAGER_SECS.includes(sec) : !locked);
+  const canEdit = (sec) => (managerMode ? MGR_EDIT.includes(sec) : !locked && !MANAGER_SECS.includes(sec));
   const secOf = (path) => { const k = String(path).split('.')[0]; return k === 'hospitality' ? 'hosp' : k === 'quotes' || k === 'notes' ? 'quotes' : k; };
   const off = (path) => !canEdit(secOf(path));
   const h = data.header;
@@ -270,7 +278,8 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
     if (q) api.delete(embedded ? KIT_ROUTES.mine.dropFile(kitId, q.fileId) : R.dropFile(id, q.fileId)).catch(() => {});
     removeAt('quotes', j);
   };
-  const download = (q) => downloadFile(api, embedded ? KIT_ROUTES.mine.file(q.fileId) : R.file(q.fileId), q.name).catch(err => toast.error(errorText(err, 'تعذّر التنزيل')));
+  const fileRoute = (fid) => (managerMode ? (kitReview ? KIT_ROUTES : FR_KIND.routes).admin.file(fid) : embedded ? KIT_ROUTES.mine.file(fid) : R.file(fid));
+  const download = (q) => downloadFile(api, fileRoute(q.fileId), q.name).catch(err => toast.error(errorText(err, 'تعذّر التنزيل')));
 
   const preview = async () => {
     if (embedded) { embed.onPrint?.(); return; }
@@ -349,7 +358,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
         <span className="tk-sec-num">{n}</span>
         <div><h2>{title}</h2>{desc && <p className="tk-sec-desc">{desc}</p>}</div>
         {employeeMode && MANAGER_SECS.includes(key)
-          ? <span className="tk-pill">🔒 {doc.data?.managerEdit || has(data.pricing.fee) ? 'حدده المدير' : 'يعبّئه المدير'}</span>
+          ? <span className="tk-pill">🔒 {data.managerEdit || has(data.pricing.fee) ? 'حدده المدير' : 'يعبّئه المدير'}</span>
           : managerMode && !MGR_EDIT.includes(key) && key !== 'done'
           ? <span className="tk-pill">للاطلاع</span>
           : <span className={`tk-pill ${c ? 'amber' : 'mint'}`}>{c ? ar(c, NOTES) : 'مكتمل'}</span>}
@@ -367,7 +376,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
           {field({ key: 'k', label: 'نوع النشاط', req: 1, wide: 1, labelId: 'frl-kind', control: seg('header.kind', KINDS, 'frl-kind') })}
           {field({ key: 's', label: 'القسم', req: 1, for: idOf('header.section'), control: text('header.section', { list: 'fr-dl-sections' }) })}
           {field({ key: 'r', label: 'مقدم الطلب', req: 1, for: idOf('header.requester'), control: text('header.requester') })}
-          {field({ key: 'd', label: 'تاريخ التنفيذ', req: !embedded, for: idOf('header.startDate'), hint: embedded ? 'من — إلى (اختياري في الحقيبة)' : 'من — إلى', control: <div className="tk-pair">{dateIn('header.startDate', 'تاريخ البداية')}<span className="sep">إلى</span>{dateIn('header.endDate', 'تاريخ النهاية')}</div> })}
+          {field({ key: 'd', label: 'تاريخ التنفيذ', req: !inKit, for: idOf('header.startDate'), hint: inKit ? 'من — إلى (اختياري في الحقيبة)' : 'من — إلى', control: <div className="tk-pair">{dateIn('header.startDate', 'تاريخ البداية')}<span className="sep">إلى</span>{dateIn('header.endDate', 'تاريخ النهاية')}</div> })}
           {field({ key: 'n', label: 'عدد الأيام والمستفيدين', req: 1, for: idOf('header.days'), hint: 'تُحسب منها أجور الموارد البشرية والضيافة وقيمة التسجيل.', control: (
             <div className="tk-pair">{numIn('header.days', { sfx: 'أيام', min: 1, step: '1', ph: '6', label: 'عدد الأيام' })}<span className="sep">·</span>{numIn('header.beneficiaries', { sfx: 'مستفيد', sfxW: 54, min: 1, step: '1', ph: '15', label: 'عدد المستفيدين' })}</div>
           ) })}
@@ -546,7 +555,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   const renderPricing = () => (
     <section className="tk-sec" id="fr-s-pricing">
       {secHead('4', 'التكلفة الإجمالية والتسعير', employeeMode ? 'تُحسب التكلفة آليًا من البنود أعلاه، ويحدد المدير نسبة الدخل وقيمة التسجيل عند المراجعة.' : 'تُحسب آليًا من البنود أعلاه. حدد نسبة الدخل وقيمة التسجيل المقترحة بعد الخصم.', 'pricing')}
-      {employeeMode && <div className="tk-note cyan fr-mgr-note"><span className="tk-note-ico">🔒</span><div><b>يعبّئه المدير</b>تنتهي تعبئتك عند «الضيافة والبنود الأخرى». يحدد المدير نسبة الدخل وقيمة تسجيل المستفيد عند مراجعة الطلب{has(data.pricing.fee) ? ' — وهذه القيم التي حددها:' : '.'}</div></div>}
+      {employeeMode && <div className="tk-note cyan fr-mgr-note"><span className="tk-note-ico">🔒</span><div><b>يعبّئه المدير</b>تنتهي تعبئتك عند «الضيافة والبنود الأخرى». يحدد المدير نسبة الدخل وقيمة تسجيل المستفيد عند مراجعة {inKit ? 'الحقيبة' : 'الطلب'}{has(data.pricing.fee) ? ' — وهذه القيم التي حددها:' : '.'}</div></div>}
       <div className="tk-panel">
         <div className="fr-sum">
           <div className="fr-sum-rows">
@@ -577,7 +586,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
           {field({ key: 'src', label: 'مصدر التمويل', req: 1, wide: 1, labelId: 'frl-src', control: <>{seg('funding.source', SOURCES, 'frl-src')}{f.source === 'أخرى' && text('funding.sourceOther', { ph: 'اذكر مصدر التمويل', label: 'مصدر التمويل (أخرى)' })}</> })}
           {field({ key: 'mt', label: 'طريقة الصرف', req: 1, wide: 1, labelId: 'frl-method', control: <>{seg('funding.method', METHODS, 'frl-method')}{f.method === 'أخرى' && text('funding.methodOther', { ph: 'اذكر طريقة الصرف', label: 'طريقة الصرف (أخرى)' })}</> })}
           {field({ key: 'bl', label: 'بند الميزانية / مركز التكلفة', for: idOf('funding.budgetLine'), hint: 'إن وُجد في ميزانية القسم أو المؤسسة.', control: text('funding.budgetLine') })}
-          {field({ key: 'nb', label: 'تاريخ الحاجة للصرف', req: !embedded, for: idOf('funding.neededBy'), control: dateIn('funding.neededBy', 'تاريخ الحاجة للصرف') })}
+          {field({ key: 'nb', label: 'تاريخ الحاجة للصرف', req: !inKit, for: idOf('funding.neededBy'), control: dateIn('funding.neededBy', 'تاريخ الحاجة للصرف') })}
           {field({ key: 'py', label: 'المستفيد من الصرف (المورد / المستلم)', req: f.method === 'تحويل للمورد', for: idOf('funding.payee'), control: text('funding.payee', { ph: 'اسم المورد أو مستلم العهدة' }) })}
           {field({ key: 'bk', label: 'البنك ورقم الآيبان', for: idOf('funding.bank'), hint: 'عند التحويل فقط.', control: (
             <div className="tk-pair">{text('funding.bank', { ph: 'اسم البنك', label: 'البنك' })}{text('funding.iban', { ph: 'SA0000000000000000000000', label: 'رقم الآيبان', dir: 'ltr', cls: 'mono', transform: cleanIban })}</div>
@@ -659,20 +668,21 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   const saveText = embedded ? embed.save?.text : save.state === 'pending' ? 'جارٍ الحفظ…' : save.state === 'error' ? (save.msg || 'تعذّر الحفظ') : save.state === 'ok' ? `محفوظ · ${save.at?.toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' })}` : 'التعديلات تُحفظ تلقائيًا';
   const saveState = embedded ? embed.save?.state : save.state;
   const chips = [h.kind, h.section, C.days ? ar(C.days, ['يوم واحد', 'يومان', 'أيام', 'يومًا']) : '', C.ben ? `${C.ben} مستفيد` : '', has(h.targetId) ? `🗓 ${h.planNo}` : '', has(h.kitId) ? `🎒 ${h.kitNo}` : ''].filter(Boolean);
-  const kitNoText = embedded ? fmtKitNo(embed.kit.kitNumber) : '';
+  const kitNoText = embedded ? fmtKitNo(embed.kit.kitNumber) : kitReview ? fmtKitNo(kitReview.number) : '';
+  const noText = inKit ? kitNoText : docNo(doc);
 
   const shell = (
       <div ref={scrollRef} className={`tk tk-overlay fr ${hints ? '' : 'no-hints'}`} data-theme={theme} dir="rtl" lang="ar" {...(embedded ? { role: 'dialog', 'aria-label': 'نموذج المالية للحقيبة' } : {})}>
         <header className="tk-top">
           <button type="button" className="tk-btn ghost" onClick={close}>→ <span className="hide-sm">{embedded ? 'مرفقات الحقيبة' : managerMode ? 'المراجعة' : 'الطلبات'}</span></button>
           {managerMode
-            ? <div className="tk-top-title"><b>✏️ بنود المدير — {h.title || 'طلب صرف'}</b><span className="mono">{docNo(doc)}</span></div>
+            ? <div className="tk-top-title"><b>✏️ بنود المدير — {kitReview ? 'نموذج المالية للحقيبة' : h.title || 'طلب صرف'}</b><span className="mono">{noText}</span></div>
             : embedded
             ? <div className="tk-top-title"><b>💰 نموذج المالية للحقيبة</b><span>{embed.kitData?.card?.name || 'حقيبة تدريبية'} · <span className="mono">{kitNoText}</span></span></div>
             : <div className="tk-top-title"><b>{h.title || 'طلب صرف مالي جديد'}</b><span className="mono">{docNo(doc)}</span></div>}
           <span className="tk-sp" />
           <span className={`tk-save ${saveState === 'pending' ? 'pending' : saveState === 'error' ? 'err' : ''}`} role="status"><i aria-hidden="true" /><span className="hide-sm">{saveText}</span></span>
-          {employeeMode && (doc.versions || []).length > 0 && <button type="button" className="tk-btn" onClick={() => setHistoryOpen(true)}>🕘 <span className="hide-sm">السجل</span></button>}
+          {ownRequest && (doc.versions || []).length > 0 && <button type="button" className="tk-btn" onClick={() => setHistoryOpen(true)}>🕘 <span className="hide-sm">السجل</span></button>}
           {!managerMode && <button type="button" className="tk-btn" onClick={preview} title="معاينة النموذج كما يُطبع">🖨 <span className="hide-sm">معاينة</span></button>}
           {managerMode
             ? <button type="button" className="tk-btn primary" onClick={close}>✓ <span className="hide-sm">تم — العودة للمراجعة</span></button>
@@ -684,15 +694,17 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
         <section className="tk-band" aria-label="ملخص الطلب">
           <div className="tk-band-in">
             <div>
-              <p className="tk-eyebrow"><span>{embedded ? `نموذج المالية للحقيبة · ${kitNoText}` : `طلب صرف مالي · ${docNo(doc)}`}</span></p>
+              <p className="tk-eyebrow"><span>{inKit ? `نموذج المالية للحقيبة · ${noText}` : `طلب صرف مالي · ${noText}`}</span></p>
               <h1 className={h.title ? '' : 'empty'}>{h.title || 'برنامج بلا اسم'}</h1>
-              <p className="tk-band-desc">{embedded ? 'الملف المالي للحقيبة: الاحتياجات، والموارد البشرية، والضيافة، والتسعير، والتمويل — يُحفظ مع الحقيبة ويُعتمد معها.' : 'الملف المالي التفصيلي: احتياجات كل مشروع، والموارد البشرية، والضيافة، والتسعير، والتمويل.'}</p>
+              <p className="tk-band-desc">{inKit ? 'الملف المالي للحقيبة: الاحتياجات، والموارد البشرية، والضيافة، والتسعير، والتمويل — يُحفظ مع الحقيبة ويُعتمد معها.' : 'الملف المالي التفصيلي: احتياجات كل مشروع، والموارد البشرية، والضيافة، والتسعير، والتمويل.'}</p>
               {chips.length > 0 && <ul className="tk-chips">{chips.map(c => <li key={c}>{c}</li>)}</ul>}
             </div>
             <dl className="tk-tblock">
               <div className="span"><dt>المبلغ المطلوب صرفه</dt><dd className="mono fr-amount">{money(C.amount)} <small>ر.س</small></dd></div>
               {embedded
                 ? <div className="span"><dt>الحالة</dt><dd>{statusOf(embed.kit).label} — مع الحقيبة</dd></div>
+                : kitReview
+                ? <div className="span"><dt>الحقيبة</dt><dd>{kitReview.name || 'حقيبة تدريبية'} — {statusOf(doc).label}</dd></div>
                 : <>
                   <div><dt>الحالة</dt><dd>{statusOf(doc, true).label}</dd></div>
                   <div><dt>الإصدارات</dt><dd>{doc.currentVersion ? `${doc.currentVersion} — ${fmtDay(doc.submittedAt)}` : 'لم يُرسل'}</dd></div>
@@ -715,7 +727,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
           </div>
         )}
         {embedded && locked && <div className="tk-wrap"><div className="tk-note cyan"><span className="tk-note-ico">🔒</span><div><b>الحقيبة قيد المراجعة</b>النموذج للاطلاع فقط.</div></div></div>}
-        {employeeMode && (returnedFrom || locked) && (
+        {ownRequest && (returnedFrom || locked) && (
           <div className="tk-wrap" style={{ display: 'grid', gap: 10 }}>
             {returnedFrom && (
               <div className="tk-note red">

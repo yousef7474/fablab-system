@@ -44,6 +44,8 @@ export const weekdayOf = (d) => { const x = has(d) ? parseDay(d) : null; return 
 // sits in the document ('media.form' in a plan target, 'form' in a request).
 // opts.datesOptional — the form inside a training kit: its dates and times
 // (activity time, dates, design due date) are not known yet.
+// opts.costFromFinance — also in a kit: the cost is the registration fee
+// the manager sets in the kit's finance form (not the employee's).
 export const mediaMissing = (f, base = 'media.form', opts = {}) => {
   const dated = !opts.datesOptional;
   const miss = [];
@@ -65,7 +67,7 @@ export const mediaMissing = (f, base = 'media.form', opts = {}) => {
   need(f.images.length >= MEDIA_MIN_IMAGES, `${MEDIA_MIN_IMAGES} صور على الأقل`, 'images');
   if (dated) need(has(f.dueDate), 'تاريخ انتهاء التصميم', 'dueDate');
   need(has(f.urgency), 'مستعجل أو غير مستعجل', 'urgency');
-  need(has(f.cost), 'تكلفة البرنامج', 'cost');
+  if (!opts.costFromFinance) need(has(f.cost), 'تكلفة البرنامج', 'cost');
   return miss;
 };
 

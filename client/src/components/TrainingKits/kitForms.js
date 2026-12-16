@@ -364,18 +364,22 @@ export const formStarted = (key, f) => {
 };
 
 // The media request's 14 checks, less the 4 about dates and times that
-// are optional in a kit (its completion scale).
-const MEDIA_CHECKS = 10;
+// are optional in a kit and the cost (the manager's, from the finance
+// form) — its completion scale.
+const MEDIA_CHECKS = 9;
+export const KIT_MEDIA = { datesOptional: true, costFromFinance: true };
 
 /** { issues: [{ text, target }], done, total, pct, started } for one form. */
 export const analyzeForm = (key, s) => {
   const f = s.forms[key];
   if (key === 'finance') {
-    const r = analyzeFinance(f, { datesOptional: true });
+    // The employee's part only: pricing and funding are the manager's,
+    // filled while reviewing the kit.
+    const r = analyzeFinance(f, { datesOptional: true, employee: true });
     return { issues: r.issues.map(x => ({ text: x.text, target: x.target })), done: 0, total: 0, pct: r.pct, started: formStarted(key, f) };
   }
   if (key === 'media') {
-    const miss = mediaMissing(f, 'forms.media', { datesOptional: true });
+    const miss = mediaMissing(f, 'forms.media', KIT_MEDIA);
     return {
       issues: miss.map(m => ({ text: `أكمل «${m.label}»`, target: mediaFid(m.path) })),
       done: 0, total: 0, pct: Math.floor(((MEDIA_CHECKS - Math.min(MEDIA_CHECKS, miss.length)) / MEDIA_CHECKS) * 100), started: formStarted(key, f)

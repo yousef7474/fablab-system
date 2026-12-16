@@ -345,4 +345,25 @@ const renderFinanceDocument = ({ req, version, data, author, files = {}, asKit =
 </div></body></html>`;
 };
 
-module.exports = { renderFinanceDocument, computeFinance, fmtReqNo, VAT_RATE };
+// What the manager still has to fill before approving (frModel.analyze's
+// pricing / funding checks): the financial request and the training kit's
+// finance form. [] = done. opts.datesOptional — the kit's form (its
+// dates are not known yet in a reusable kit).
+const filledV = (v) => v != null && String(v).trim() !== '';
+const managerMissing = (data, opts = {}) => {
+  const p = data?.pricing || {}; const f = data?.funding || {};
+  const out = [];
+  if (!filledV(p.incomeRate)) out.push('نسبة الدخل');
+  if (!filledV(p.fee)) out.push('قيمة تسجيل المستفيد بعد الخصم');
+  if (!filledV(f.source) || (f.source === 'أخرى' && !filledV(f.sourceOther))) out.push('مصدر التمويل');
+  if (!filledV(f.method) || (f.method === 'أخرى' && !filledV(f.methodOther))) out.push('طريقة الصرف');
+  if (f.method === 'تحويل للمورد' && !filledV(f.payee)) out.push('المستفيد من الصرف');
+  if (!opts.datesOptional && !filledV(f.neededBy)) out.push('تاريخ الحاجة للصرف');
+  if (!filledV(f.justification)) out.push('مبررات الطلب');
+  return out;
+};
+
+// The registration fee as the design request shows it.
+const feeText = (fee) => (fee == null ? '' : fee === 0 ? 'مجاني' : `${Number(fee).toLocaleString('en-US', { maximumFractionDigits: 2 })} ريال`);
+
+module.exports = { renderFinanceDocument, computeFinance, fmtReqNo, VAT_RATE, managerMissing, feeText };

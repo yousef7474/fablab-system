@@ -17,7 +17,9 @@ import './TrainingKits.css';
 // approved kit).
 // managerPart — the manager fills part of the document while reviewing it
 // (the financial request's pricing / funding / human resources):
-// { title, note, missing(data) → [text], render({ doc, data, onDone }) }.
+// { title, note, missing(data) → [text], render({ doc, data, onDone }),
+//   applies?(data) → false when the document has no such part (older kits
+//   without the finance form) }.
 const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, onChanged, onEdit, extraActions, kind = KIT_KIND, managerPart }) => {
   useBodyLock();
   const R = kind.routes[scope];
@@ -81,7 +83,8 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
     || (scope === 'admin' && (kit.status === 'manager_review' || (kind.managerOnly && kit.status === 'pm_review') || (isDirect && kit.lockMine))));
   // The manager's part is checked on the version under review (not the one being viewed).
   const reviewed = kit ? (kit.versions || []).find(v => v.versionNumber === kit.currentVersion)?.data : null;
-  const partLeft = myTurn && scope === 'admin' && managerPart && reviewed ? managerPart.missing(reviewed) : [];
+  const hasPart = !!(myTurn && scope === 'admin' && managerPart && reviewed && (!managerPart.applies || managerPart.applies(reviewed)));
+  const partLeft = hasPart ? managerPart.missing(reviewed) : [];
   const otherName = scope === 'admin' ? 'إدارة المشاريع' : 'المدير';
   const [claiming, setClaiming] = useState('');
   const claim = async (to) => {
@@ -239,7 +242,7 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
                 </button>
               </div>
             )}
-            {myTurn && scope === 'admin' && managerPart && (
+            {hasPart && (
               <section className={`tk-decision tk-mgr-part ${partLeft.length ? 'todo' : 'done'}`} aria-labelledby="tk-part-title">
                 <h3 id="tk-part-title">{managerPart.title}</h3>
                 <p className="tk-muted-s" style={{ margin: 0 }}>{managerPart.note}</p>
