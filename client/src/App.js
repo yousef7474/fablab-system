@@ -42,6 +42,8 @@ const PaymentPage = lazy(() => import('./components/PaymentPage/PaymentPage'));
 const FabFormPage = lazy(() => import('./components/FabForm/FabFormPage'));
 const FabFormAttend = lazy(() => import('./components/FabForm/FabFormAttend'));
 const MeetPage = lazy(() => import('./components/OnlineMeetings/MeetPage'));
+const ConsultationBooking = lazy(() => import('./components/Consultation/ConsultationBooking'));
+const ConsultationStatus = lazy(() => import('./components/Consultation/ConsultationStatus'));
 const WorkspaceRegistration = lazy(() => import('./components/WorkspaceRegistration/WorkspaceRegistration'));
 // Public website (replaces the old main.fablabsahsa.com)
 const SiteHome = lazy(() => import('./components/Site/SiteHome'));
@@ -109,7 +111,7 @@ const RouteFallback = () => {
 const ConditionalLanguageSelector = () => {
   const location = useLocation();
   if (isSitePath(location.pathname)) return null;
-  if (location.pathname === '/login' || location.pathname.startsWith('/register') || location.pathname.startsWith('/borrow') || location.pathname.startsWith('/educate') || location.pathname === '/admin/login' || location.pathname.startsWith('/manager') || location.pathname.startsWith('/elite') || location.pathname.startsWith('/employee') || location.pathname.startsWith('/projects') || location.pathname.startsWith('/workshop') || location.pathname.startsWith('/public/') || location.pathname.startsWith('/fablab-visit') || location.pathname.startsWith('/project-support') || location.pathname.startsWith('/store') || location.pathname.startsWith('/print-service') || location.pathname.startsWith('/print-quote') || location.pathname.startsWith('/pay/') || location.pathname.startsWith('/forms/') || location.pathname.startsWith('/meet/') || location.pathname.startsWith('/workspace')) return null;
+  if (location.pathname === '/login' || location.pathname.startsWith('/register') || location.pathname.startsWith('/borrow') || location.pathname.startsWith('/educate') || location.pathname === '/admin/login' || location.pathname.startsWith('/manager') || location.pathname.startsWith('/elite') || location.pathname.startsWith('/employee') || location.pathname.startsWith('/projects') || location.pathname.startsWith('/workshop') || location.pathname.startsWith('/public/') || location.pathname.startsWith('/fablab-visit') || location.pathname.startsWith('/project-support') || location.pathname.startsWith('/store') || location.pathname.startsWith('/print-service') || location.pathname.startsWith('/print-quote') || location.pathname.startsWith('/pay/') || location.pathname.startsWith('/forms/') || location.pathname.startsWith('/meet/') || location.pathname.startsWith('/consultation') || location.pathname.startsWith('/workspace')) return null;
   return <LanguageSelector />;
 };
 
@@ -177,6 +179,8 @@ const AppContent = () => {
           <Route path="/pay/:slug" element={<PaymentPage />} />
           <Route path="/forms/attend/:token" element={<FabFormAttend />} />
           <Route path="/meet/:token" element={<MeetPage />} />
+          <Route path="/consultation" element={<ConsultationBooking />} />
+          <Route path="/consultation/:token" element={<ConsultationStatus />} />
           <Route path="/forms/:slug" element={<FabFormPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

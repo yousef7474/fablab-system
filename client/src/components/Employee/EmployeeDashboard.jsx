@@ -16,6 +16,7 @@ import EmployeePlansTab from '../ExecutionPlans/EmployeePlansTab';
 import EmployeeRequestsTab from '../Requests/EmployeeRequestsTab';
 import EmployeeProductRequests from '../Products/EmployeeProductRequests';
 import OnlineMeetings from '../OnlineMeetings/OnlineMeetings';
+import ConsultantDesk from '../Consultation/ConsultantDesk';
 import Print3DTab from '../Admin/Print3DTab';
 import './Employee.css';
 import './Employee.fx.css';
@@ -83,6 +84,8 @@ const TAB_ICON_PATHS = {
   'execution-plan': ['M4 22V4', 'M4 4h12l-2 4 2 4H4'],
   products: ['M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z', 'M3.27 6.96L12 12.01l8.73-5.05', 'M12 22.08V12'],
   requests: ['M22 12h-6l-2 3h-4l-2-3H2', 'M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z'],
+  'online-meetings': ['M23 7l-7 5 7 5V7z', 'M3 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z'],
+  consultations: ['M9 18h6', 'M10 22h4', 'M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z'],
   print3d: ['M6 9V2h12v7', 'M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2', 'M6 14h12v8H6z'],
   profile: ['M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2', 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z']
 };
@@ -208,6 +211,12 @@ const EmployeeDashboard = () => {
   useEffect(() => {
     employeeApi.get('/training-kits/pm/status').then(({ data }) => setIsProjectManager(!!data?.isPM)).catch(() => {});
   }, []);
+  // مهندس الاستشارات (براءات الاختراع وأصالة الفكرة) gets his desk tab.
+  const [consultDesk, setConsultDesk] = useState({ isConsultant: false, pending: 0 });
+  const loadConsultDesk = useCallback(() => {
+    employeeApi.get('/consultations/consultant/status').then(({ data }) => setConsultDesk({ isConsultant: !!data?.isConsultant, pending: data?.pending || 0 })).catch(() => {});
+  }, []);
+  useEffect(() => { loadConsultDesk(); }, [loadConsultDesk]);
   // The 3D printing staff (admin 3D Printing tab → موظفو الخدمة) run the
   // service from here with the same access as the admins.
   const [isPrint3dStaff, setIsPrint3dStaff] = useState(false);
@@ -1012,6 +1021,7 @@ const EmployeeDashboard = () => {
     { key: 'execution-plan', label: isRTL ? 'الخطة التنفيذية' : 'Execution Plan', icon: '🗓' },
     { key: 'products',      label: isRTL ? 'إنشاء منتج' : 'Products',       icon: '🧩' },
     { key: 'online-meetings', label: isRTL ? 'الاجتماعات الأونلاين' : 'Online Meetings', icon: '🎥' },
+    ...(consultDesk.isConsultant ? [{ key: 'consultations', label: isRTL ? 'استشارات براءات الاختراع' : 'Patent Consultations', icon: '💡', badge: consultDesk.pending, badgeLabel: 'بانتظار القرار' }] : []),
     { key: 'requests',      label: isRTL ? 'الطلبات' : 'Requests',          icon: '📨' },
     ...(isPrint3dStaff ? [{ key: 'print3d', label: isRTL ? 'الطباعة ثلاثية الأبعاد' : '3D Printing', icon: '🖨' }] : []),
     { key: 'profile',       label: isRTL ? 'الملف الشخصي' : 'Profile',      icon: '◉' },
@@ -1062,7 +1072,7 @@ const EmployeeDashboard = () => {
             >
               <span className="emp-tab-icon"><TabIcon name={tab.key} /></span>
               <span className="emp-tab-label">{tab.label}</span>
-              {tab.badge > 0 && <span className="emp-tab-badge" aria-label={`${tab.badge} غير مقروءة`}>{tab.badge > 99 ? '99+' : tab.badge}</span>}
+              {tab.badge > 0 && <span className="emp-tab-badge" aria-label={`${tab.badge} ${tab.badgeLabel || 'غير مقروءة'}`}>{tab.badge > 99 ? '99+' : tab.badge}</span>}
             </button>
           ))}
         </nav>
@@ -2895,6 +2905,18 @@ const EmployeeDashboard = () => {
               transition={{ type: 'spring', stiffness: 260, damping: 24 }}
             >
               <OnlineMeetings api={employeeApi} scope="mine" theme={theme} />
+            </motion.div>
+          )}
+
+          {activeTab === 'consultations' && consultDesk.isConsultant && (
+            <motion.div
+              key="consultations"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+            >
+              <ConsultantDesk api={employeeApi} scope="desk" theme={theme} onChanged={loadConsultDesk} />
             </motion.div>
           )}
 

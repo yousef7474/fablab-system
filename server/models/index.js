@@ -113,6 +113,7 @@ const MeetingRequestVersion = require('./MeetingRequestVersion');
 const MeetingRequestFile = require('./MeetingRequestFile');
 const OnlineMeeting = require('./OnlineMeeting');
 const OnlineMeetingGuest = require('./OnlineMeetingGuest');
+const Consultation = require('./Consultation');
 const CustodyRecord = require('./CustodyRecord');
 const CustodyFile = require('./CustodyFile');
 const StaffMessage = require('./StaffMessage');
@@ -473,6 +474,8 @@ MeetingRequest.hasMany(MeetingRequestFile, { foreignKey: 'requestId', as: 'files
 OnlineMeeting.belongsTo(Employee, { foreignKey: 'hostEmployeeId', as: 'host', constraints: false });
 OnlineMeeting.hasMany(OnlineMeetingGuest, { foreignKey: 'meetingId', as: 'guests', onDelete: 'CASCADE' });
 OnlineMeetingGuest.belongsTo(OnlineMeeting, { foreignKey: 'meetingId', as: 'meeting' });
+Consultation.belongsTo(Employee, { foreignKey: 'consultantEmployeeId', as: 'consultant', constraints: false });
+Consultation.belongsTo(OnlineMeeting, { foreignKey: 'onlineMeetingId', as: 'meeting', constraints: false });
 CustodyRecord.hasMany(CustodyFile, { foreignKey: 'recordId', as: 'files', onDelete: 'CASCADE' });
 
 // Employee chat
@@ -1717,6 +1720,7 @@ module.exports = {
   MeetingRequestFile,
   OnlineMeeting,
   OnlineMeetingGuest,
+  Consultation,
   CustodyRecord,
   CustodyFile,
   StaffMessage,

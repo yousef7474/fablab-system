@@ -44,6 +44,10 @@ const hhmm = (t) => (t ? String(t).slice(0, 5) : '');
 const ltr = (s) => (s ? `⁦${s}⁩` : '');
 // Beneficiary member ID as printed on the card QR: U#00001
 const BEN_CODE_RE = /^u#?\d{1,7}$/i;
+// Consultation cards (استشارة مع مهندس الاستشارات) carry «#» + 10 digits —
+// digits only, so a USB scanner on an Arabic keyboard layout still reads it.
+const CONSULT_CODE_RE = /^#\d{10}$/;
+const CONSULT_COLOR = '#0f766e';
 
 // "Opportunity title 09:00–13:00" for one volunteering opportunity.
 const oppLabel = (o) => {
@@ -182,7 +186,7 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
 
   const hydrate = useCallback(async () => {
     try {
-      const [m, v, s, i, su, tr, ws, wsp, ben] = await Promise.allSettled([
+      const [m, v, s, i, su, tr, ws, wsp, ben, cs] = await Promise.allSettled([
         api.get('/mawhba/attendance/today'),
         api.get('/volunteers/attendance/today'),
         api.get('/fablab-staff/attendance/today'),
@@ -191,7 +195,8 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
         api.get('/trainer-assistants/attendance/today'),
         api.get('/workshops/students/attendance/today'),
         api.get('/workspace-requests/attendance/today'),
-        api.get('/beneficiaries/attendance/today')
+        api.get('/beneficiaries/attendance/today'),
+        api.get('/consultations/attendance/today')
       ]);
       const mData  = m.status  === 'fulfilled' ? m.value.data  : null;
       const vData  = v.status  === 'fulfilled' ? v.value.data  : null;
@@ -202,8 +207,19 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
       const wsData = ws.status === 'fulfilled' ? ws.value.data : null;
       const wspData = wsp.status === 'fulfilled' ? wsp.value.data : null;
       const benData = ben.status === 'fulfilled' ? ben.value.data : null;
+      const csList = cs.status === 'fulfilled' && Array.isArray(cs.value.data?.consultations) ? cs.value.data.consultations : [];
 
       const combined = [];
+      // In-person consultations — one group per engineer, each row with its time.
+      [...new Set(csList.map(c => c.consultantName))].forEach(who => combined.push({
+        category: 'consultation',
+        course: `${isRTL ? 'استشارات' : 'Consultations'} · ${who}`,
+        color: CONSULT_COLOR,
+        students: csList.filter(c => c.consultantName === who).map(c => ({
+          attendanceId: c.id, name: c.name, checkInAt: c.checkInAt, checkOutAt: c.checkOutAt, status: c.status,
+          note: `${isRTL ? 'موعد' : 'At'} ${ltr(hhmm(c.appointmentTime))} · ${c.no}`
+        }))
+      }));
       // Beneficiaries with appointments — one group per section, each row
       // carrying the appointment time.
       if (Array.isArray(benData?.groups)) {
@@ -306,9 +322,10 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
       const wsStats = wsData?.stats || { checkins: 0, checkouts: 0 };
       const wspStats = wspData?.stats || { checkins: 0, checkouts: 0 };
       const benStats = benData?.stats || { checkins: 0, checkouts: 0 };
+      const csStats = { checkins: csList.length, checkouts: csList.filter(c => c.checkOutAt).length };
       setSessionStats(prev => ({
-        checkins:  (mStats.checkins  || 0) + (vStats.checkins  || 0) + (sStats.checkins  || 0) + (iStats.checkins  || 0) + (suStats.checkins  || 0) + (trStats.checkins  || 0) + (wsStats.checkins  || 0) + (wspStats.checkins  || 0) + (benStats.checkins  || 0),
-        checkouts: (mStats.checkouts || 0) + (vStats.checkouts || 0) + (sStats.checkouts || 0) + (iStats.checkouts || 0) + (suStats.checkouts || 0) + (trStats.checkouts || 0) + (wsStats.checkouts || 0) + (wspStats.checkouts || 0) + (benStats.checkouts || 0),
+        checkins:  (mStats.checkins  || 0) + (vStats.checkins  || 0) + (sStats.checkins  || 0) + (iStats.checkins  || 0) + (suStats.checkins  || 0) + (trStats.checkins  || 0) + (wsStats.checkins  || 0) + (wspStats.checkins  || 0) + (benStats.checkins  || 0) + csStats.checkins,
+        checkouts: (mStats.checkouts || 0) + (vStats.checkouts || 0) + (sStats.checkouts || 0) + (iStats.checkouts || 0) + (suStats.checkouts || 0) + (trStats.checkouts || 0) + (wsStats.checkouts || 0) + (wspStats.checkouts || 0) + (benStats.checkouts || 0) + csStats.checkouts,
         errors: prev.errors
       }));
     } catch (err) {
@@ -373,6 +390,7 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
     if (m) return { role: m[1], id: m[2].trim(), raw: s, prefixed: true };
     // Beneficiary cards carry the bare member ID (U#00001).
     if (BEN_CODE_RE.test(s)) return { role: 'BEN', id: s, raw: s, prefixed: false };
+    if (CONSULT_CODE_RE.test(s)) return { role: 'CONSULT', id: s, raw: s, prefixed: false };
     return { role: null, id: s, raw: s, prefixed: false };
   };
 
@@ -401,6 +419,22 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
       detailWarn: !ap,
       time: fmtTimeLong(refTime),
       color: ap ? sectionColor(ap.section) : BENEFICIARY_COLOR,
+      holdMs: 6000
+    };
+  };
+
+  // Consultation flash card: who the consultation is with and its time today.
+  const consultationPayload = (data, kind, label, refTime) => {
+    const c = data.consultation || {};
+    const slot = `${hhmm(c.startTime)}${c.endTime ? `–${hhmm(c.endTime)}` : ''}`;
+    return {
+      kind, label,
+      name: c.name || '',
+      badge: `${isRTL ? 'استشارة مع' : 'Consultation with'} ${c.consultantName || ''}`.trim(),
+      badgeType: isRTL ? 'استشارة' : 'Consultation',
+      detail: `${isRTL ? 'موعد الاستشارة اليوم' : "Today's consultation"} ${ltr(slot)} · ${c.no || ''}`,
+      time: fmtTimeLong(refTime),
+      color: CONSULT_COLOR,
       holdMs: 6000
     };
   };
@@ -485,7 +519,8 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
     SUMMER:   '/summer/attendance/scan',
     WORKSHOP: '/workshops/students/attendance/scan',
     WSM:      '/workspace-requests/attendance/scan',
-    BEN:      '/beneficiaries/attendance/scan'
+    BEN:      '/beneficiaries/attendance/scan',
+    CONSULT:  '/consultations/attendance/scan'
   };
 
   const handleScan = useCallback(async (code) => {
@@ -508,7 +543,8 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
         const richPayload = {
           BEN: beneficiaryPayload,
           VOL: volunteerPayload,
-          WSM: workspacePayload
+          WSM: workspacePayload,
+          CONSULT: consultationPayload
         }[parsed.role];
         if (richPayload) {
           const payload = richPayload(data, kind, label, refTime);
@@ -787,7 +823,7 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
       : 'This will delete ALL of today\'s attendance records across all sections. Are you sure?')) return;
     setClearingToday(true);
     try {
-      const [m, v, s, i, su, tr, ws, wsp, ben] = await Promise.allSettled([
+      const [m, v, s, i, su, tr, ws, wsp, ben, cs] = await Promise.allSettled([
         api.delete('/mawhba/attendance/today'),
         api.delete('/volunteers/attendance/today'),
         api.delete('/fablab-staff/attendance/today'),
@@ -796,7 +832,8 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
         api.delete('/trainer-assistants/attendance/today'),
         api.delete('/workshops/students/attendance/today'),
         api.delete('/workspace-requests/attendance/today'),
-        api.delete('/beneficiaries/attendance/today')
+        api.delete('/beneficiaries/attendance/today'),
+        api.delete('/consultations/attendance/today')
       ]);
       const mCount  = m.status  === 'fulfilled' ? (m.value.data?.count  || 0) : 0;
       const vCount  = v.status  === 'fulfilled' ? (v.value.data?.count  || 0) : 0;
@@ -807,7 +844,8 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
       const wsCount = ws.status === 'fulfilled' ? (ws.value.data?.count || 0) : 0;
       const wspCount = wsp.status === 'fulfilled' ? (wsp.value.data?.count || 0) : 0;
       const benCount = ben.status === 'fulfilled' ? (ben.value.data?.count || 0) : 0;
-      const total   = mCount + vCount + sCount + iCount + suCount + trCount + wsCount + wspCount + benCount;
+      const csCount = cs.status === 'fulfilled' ? (cs.value.data?.count || 0) : 0;
+      const total   = mCount + vCount + sCount + iCount + suCount + trCount + wsCount + wspCount + benCount + csCount;
       setGroups([]);
       setRecentScans([]);
       setSessionStats({ checkins: 0, checkouts: 0, errors: 0 });
@@ -849,7 +887,8 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
     mawhba: '📚',
     workshop: '🛠',
     workspace: '💼',
-    beneficiary: '🪪'
+    beneficiary: '🪪',
+    consultation: '💡'
   })[cat] || '👤';
 
   const scanIcon = (kind) => ({

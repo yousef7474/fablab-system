@@ -81,4 +81,4 @@ async function sendMeetingEmail(kind, { to, name, meeting, link }) {
   return 'sent';
 }
 
-module.exports = { sendMeetingEmail, canMail, whenAr, durAr };
+module.exports = { sendMeetingEmail, canMail, whenAr, durAr, arCount, esc, shell, button };

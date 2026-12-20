@@ -5480,3 +5480,23 @@
 }
 .registration-page[data-theme="light"] .form-card .rs-card-note { color: #64748b; }
 .registration-page[data-theme="light"] .form-card .rs-consult-hint { color: #475569; }
+
+/* Patents & originality consultation — amber accent, the engineer's photo in the icon */
+.service-card--expert {
+  --sc-accent: #d97706;
+}
+.registration-page .form-card .service-card.service-card--expert .service-card-icon {
+  color: var(--sc-accent) !important;
+  background: color-mix(in oklab, var(--sc-accent) 18%, transparent) !important;
+  overflow: hidden;
+  padding: 0;
+}
+.registration-page .form-card .service-card.service-card--expert .service-card-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.registration-page .form-card .service-card.service-card--expert:hover {
+  border-color: color-mix(in oklab, var(--sc-accent) 55%, rgba(255,255,255,0.1)) !important;
+  box-shadow: 0 22px 48px -22px color-mix(in oklab, var(--sc-accent) 45%, transparent) !important;
+}

@@ -41,6 +41,7 @@ import PaymentPagesTab from './PaymentPagesTab';
 import FabFormsTab from './FabFormsTab';
 import CertificatesTab from './Certificates/CertificatesTab';
 import OnlineMeetings from '../OnlineMeetings/OnlineMeetings';
+import ConsultantDesk from '../Consultation/ConsultantDesk';
 import WorkspaceRequests from '../shared/WorkspaceRequests';
 import MediaDesignQueue from '../Requests/media/MediaDesignQueue';
 import CustodyBoard from '../Custody/CustodyBoard';
@@ -111,7 +112,7 @@ const AdminDashboard = () => {
   const isRTL = i18n.language === 'ar';
 
   // Valid tabs for URL persistence
-  const validTabs = ['dashboard', 'registrations', 'users', 'employees', 'schedule', 'analytics', 'borrowing', 'education', 'workshops', 'workspaces', 'volunteers', 'workers', 'fablab-staff', 'summer', 'mawhba', 'overtime', 'trainer-assistants', 'contracts', 'customers', 'fablab-visits', 'project-support', 'store', 'print3d', 'institution-support', 'year-calendar', 'attendance-station', 'quick-messages', 'quick-forms', 'fablab-forms', 'certificates', 'online-meetings', 'payment-pages', 'media-design', 'custody', 'site', 'settings'];
+  const validTabs = ['dashboard', 'registrations', 'users', 'employees', 'schedule', 'analytics', 'borrowing', 'education', 'workshops', 'workspaces', 'volunteers', 'workers', 'fablab-staff', 'summer', 'mawhba', 'overtime', 'trainer-assistants', 'contracts', 'customers', 'fablab-visits', 'project-support', 'store', 'print3d', 'institution-support', 'year-calendar', 'attendance-station', 'quick-messages', 'quick-forms', 'fablab-forms', 'certificates', 'online-meetings', 'consultations', 'payment-pages', 'media-design', 'custody', 'site', 'settings'];
 
   // Get initial tab from URL, localStorage, or default to 'dashboard'
   const getInitialTab = () => {
@@ -3977,6 +3978,7 @@ const AdminDashboard = () => {
     { id: 'fablab-forms', icon: 'fablab-forms', labelEn: 'FabLab Forms', labelAr: 'نماذج فاب لاب' },
     { id: 'certificates', icon: 'certificates', labelEn: 'Certificates', labelAr: 'الشهادات' },
     { id: 'online-meetings', icon: 'online-meetings', labelEn: 'Online Meetings', labelAr: 'الاجتماعات الأونلاين' },
+    { id: 'consultations', icon: 'consultations', labelEn: 'Patent Consultations', labelAr: 'استشارات براءات الاختراع' },
     { id: 'payment-pages', icon: 'payment-pages', labelEn: 'Payment Pages', labelAr: 'صفحات الدفع' },
     { id: 'media-design', icon: 'media-design', labelEn: 'Design Requests', labelAr: 'طلبات التصميم' },
     { id: 'custody', icon: 'custody', labelEn: 'Custody', labelAr: 'العهد' },
@@ -4007,6 +4009,7 @@ const AdminDashboard = () => {
       'custody': <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 14l2 2 4-4"/></svg>,
       certificates: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><line x1="7" y1="8.5" x2="17" y2="8.5"/><line x1="9" y1="12" x2="15" y2="12"/><circle cx="12" cy="18.5" r="2.5"/><path d="m10.5 20.5-1 2.5M13.5 20.5l1 2.5"/></svg>,
       'online-meetings': <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3"/></svg>,
+      consultations: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></svg>,
       'media-design': <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>,
       'fablab-forms': <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="3" width="16" height="18" rx="2.5"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><polyline points="8 16 9.5 17.5 12 15"/></svg>,
       'payment-pages': <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><line x1="2.5" y1="10" x2="21.5" y2="10"/><line x1="6.5" y1="15" x2="10.5" y2="15"/></svg>,
@@ -8795,6 +8798,7 @@ const AdminDashboard = () => {
             {activeTab === 'fablab-forms' && <FabFormsTab isRTL={isRTL} />}
             {activeTab === 'certificates' && <CertificatesTab />}
             {activeTab === 'online-meetings' && <OnlineMeetings api={api} scope="admin" theme={theme} />}
+            {activeTab === 'consultations' && <ConsultantDesk api={api} scope="admin" theme={theme} />}
             {activeTab === 'payment-pages' && <PaymentPagesTab isRTL={isRTL} />}
             {activeTab === 'media-design' && <MediaDesignQueue />}
             {activeTab === 'custody' && <AdminCustody />}

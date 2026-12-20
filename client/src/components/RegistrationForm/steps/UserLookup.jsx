@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -8,6 +8,7 @@ import welcomeAnimation from '../../../lottie/welcome.json';
 import api from '../../../config/api';
 import RegistrationGuide from '../RegistrationGuide';
 import { SECTION_BY_VALUE, SERVICE_LABELS } from '../sectionCatalog';
+import { photoUrl } from '../../Consultation/consultShared';
 
 const ELITE_PASSWORD = 'fabstar123';
 const EDUCATION_PASSWORD = 'education123';
@@ -26,6 +27,15 @@ const UserLookup = ({ onUserFound, onNewUser, theme, guidedChoice, onGuideApply,
   const [showEducationModal, setShowEducationModal] = useState(false);
   const [educationPassword, setEducationPassword] = useState('');
   const [pendingEducationPath, setPendingEducationPath] = useState('');
+  // The consultation engineer (براءات الاختراع) — his card shows only when one is set.
+  const [expert, setExpert] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    api.get('/consultations/public/info', { params: { brief: 1 } })
+      .then(({ data }) => { if (alive && data?.available) setExpert(data.consultant); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   const handleEducationAccess = () => {
     if (educationPassword === EDUCATION_PASSWORD) {
@@ -288,6 +298,37 @@ const UserLookup = ({ onUserFound, onNewUser, theme, guidedChoice, onGuideApply,
           </div>
           <div className="service-card-arrow" aria-hidden="true">{isRTL ? '←' : '→'}</div>
         </button>
+
+        {/* Patents & originality — consultation with the consultation engineer
+            (his own booking page with his schedule). */}
+        {expert && (
+          <button
+            type="button"
+            className="service-card service-card--expert"
+            onClick={() => navigate('/consultation')}
+          >
+            <div className="service-card-icon">
+              {expert.photo
+                ? <img src={photoUrl(expert.photo)} alt="" />
+                : (
+                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M9 18h6M10 22h4"/>
+                    <path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/>
+                  </svg>
+                )}
+            </div>
+            <div className="service-card-body">
+              <span className="service-card-badge">{isRTL ? 'براءات الاختراع' : 'Patents'}</span>
+              <div className="service-card-title">{isRTL ? `استشارة مع ${expert.name}` : `Consultation with ${expert.name}`}</div>
+              <div className="service-card-description">
+                {isRTL
+                  ? 'لأصحاب براءات الاختراع والراغبين في التقديم عليها، ولمناقشة أصالة الفكرة والابتكار — حضورياً أو عن بعد'
+                  : 'For patent holders and applicants, and to discuss the originality of an idea — in person or online'}
+              </div>
+            </div>
+            <div className="service-card-arrow" aria-hidden="true">{isRTL ? '←' : '→'}</div>
+          </button>
+        )}
 
         {/* Borrow Components */}
         <button

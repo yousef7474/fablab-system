@@ -717,4 +717,41 @@ exports.guestRecording = async (req, res) => {
   }
 };
 
+// ─────────── used by other features ───────────
+
+// An accepted remote consultation gets its own meeting: the engineer hosts
+// it, the beneficiary is its only guest (personal /meet/ link, then the
+// rating like any meeting). Returns { meeting, guest, guestLink, hostUrl }.
+exports.createLinkedMeeting = async ({ title, description, startsAt, durationMin, host, guest, source, sourceId, createdBy }) => {
+  const { meeting, g } = await sequelize.transaction(async (transaction) => {
+    const n = await nextNumber(transaction);
+    const meeting = await OnlineMeeting.create({
+      title: str(title, 200), description: str(description, 4000) || null, startsAt, durationMin,
+      hostEmployeeId: host?.employeeId || null, hostName: host?.name || 'فاب لاب الأحساء',
+      meetingNumber: n, room: newRoom(n),
+      createdByType: createdBy?.type === 'admin' ? 'admin' : 'employee', createdById: createdBy?.id || host?.employeeId || null,
+      source: { kind: source, id: sourceId }
+    }, { transaction });
+    const g = await OnlineMeetingGuest.create({
+      meetingId: meeting.meetingId, name: str(guest.name, 200), email: guest.email || null, phone: cleanPhone(guest.phone) || null,
+      token: newToken(), source, sourceId
+    }, { transaction });
+    return { meeting, g };
+  });
+  return { meeting, guest: g, guestLink: guestLink(g), hostUrl: meetUrl(meeting, host?.name) };
+};
+// The meeting's links for a consultation already accepted.
+exports.linkedMeetingLinks = async (meetingId, guestId) => {
+  const meeting = meetingId ? await OnlineMeeting.findByPk(meetingId) : null;
+  const g = guestId ? await OnlineMeetingGuest.findByPk(guestId) : null;
+  if (!meeting) return null;
+  return { meeting, guestLink: g ? guestLink(g) : null, hostUrl: meetUrl(meeting, meeting.hostName), phase: phaseOf(meeting) };
+};
+exports.guestLink = guestLink;
+exports.meetUrl = meetUrl;
+exports.cancelLinkedMeeting = async (meetingId) => {
+  if (!meetingId) return;
+  await OnlineMeeting.update({ status: 'cancelled' }, { where: { meetingId } });
+};
+
 exports._test = { phaseOf, canRate, meetUrl, cleanPhone, fmtNo, CHUNK_MAX, sweepParts, STORE };
