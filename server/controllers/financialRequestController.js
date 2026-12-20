@@ -36,7 +36,7 @@ const flow = createReviewFlow({
   fileIdsOf,
   validData: (data) => !!data.header && Array.isArray(data.projects),
   managerOnly: true,
-  managerEdit: { keys: ['staff', 'pricing', 'funding'], check: managerMissing },
+  managerEdit: { keys: ['staff', 'hospitality', 'pricing', 'funding'], check: managerMissing },
   readyToSend: (data) => !!titleOf(data),
   // The requested amount, for lists (kept in step with the data).
   meta: (d) => ({ amount: d.totalAmount != null ? Number(d.totalAmount) : null }),

@@ -19,8 +19,8 @@ import './ProjectSupport.css';
 // request is a priority one, listed in its own section; without it the
 // request joins the normal ones. The code buys a short-lived token kept
 // for this tab; submit sends it.
-const PATH_KEY = 'psr_path';
-const readPath = () => { try { return sessionStorage.getItem(PATH_KEY) || ''; } catch { return ''; } };
+// Older sessions kept the chosen path here (the removed question screen).
+try { sessionStorage.removeItem('psr_path'); } catch { /* ignore */ }
 
 const API_URL = process.env.NODE_ENV === 'production'
   ? '/api'
@@ -137,9 +137,10 @@ const ProjectSupportForm = () => {
   const fileInputRef = useRef(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const [accessToken, setAccessToken] = useState(readToken);
-  // '' → the question; 'code' → typing the code; 'nocode' → the form without one.
-  const [path, setPathState] = useState(readPath);
-  const setPath = (p) => { setPathState(p); try { if (p) sessionStorage.setItem(PATH_KEY, p); else sessionStorage.removeItem(PATH_KEY); } catch {} };
+  // The registration code is optional: the form opens straight away; a
+  // code typed in it (or carried by the admin's share link) gives the
+  // request priority.
+  const [codeOpen, setCodeOpen] = useState(false);
   const [codeInput, setCodeInput] = useState('');
   const [codeError, setCodeError] = useState('');
   const [checking, setChecking] = useState(false);
@@ -151,7 +152,7 @@ const ProjectSupportForm = () => {
       const { data } = await axios.post(`${API_URL}/public/project-support/access`, { code });
       try { sessionStorage.setItem(TOKEN_KEY, data.token); } catch {}
       setAccessToken(data.token);
-      setPath('code');
+      setCodeOpen(false);
     } catch (err) {
       const d = err?.response?.data;
       setCodeError((isRTL ? d?.messageAr : d?.message) || (isRTL ? 'تعذّر التحقق — حاول مجدداً' : 'Could not verify — please retry'));
@@ -168,7 +169,7 @@ const ProjectSupportForm = () => {
     searchParams.delete('code');
     setSearchParams(searchParams, { replace: true });
     setCodeInput(c.toUpperCase());
-    setPath('code');
+    setCodeOpen(true);
     unlock(c);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -210,6 +211,12 @@ const ProjectSupportForm = () => {
   };
 
   const removeFile = (i) => setFiles(prev => prev.filter((_, idx) => idx !== i));
+  const dropCode = () => {
+    try { sessionStorage.removeItem(TOKEN_KEY); } catch {}
+    setAccessToken('');
+    setCodeInput('');
+    setCodeError('');
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -232,13 +239,14 @@ const ProjectSupportForm = () => {
       setResult({ requestNumber: data.requestNumber || 'PSR-—', withCode: !!data.withCode });
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      // Code changed or the token expired — back to the code screen;
-      // what was typed in the form stays.
+      // Code changed or the token expired — enter it again or send
+      // without it; what was typed in the form stays.
       if (err?.response?.data?.code === 'PSR_ACCESS_REQUIRED') {
         try { sessionStorage.removeItem(TOKEN_KEY); } catch {}
         setAccessToken('');
-        setPath('code');
+        setCodeOpen(true);
         setCodeError(isRTL ? err.response.data.messageAr : err.response.data.message);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
       const msg = err?.response?.data?.messageAr || err?.response?.data?.message;
@@ -284,93 +292,6 @@ const ProjectSupportForm = () => {
     </header>
   );
   const req = <span className="required">*</span>;
-
-  // ─────────────── Do you have a registration code? ───────────────
-  if (!accessToken && !result && !path) {
-    return (
-      <StudioShell {...shellProps}>
-        {hero(isRTL ? <>طلب دعم للمشروع — <em>هل لديك رمز للتسجيل؟</em></> : <>Project support — <em>do you have a registration code?</em></>)}
-        <motion.section
-          className="rgx-card psr-gate psr-ask"
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }}
-        >
-          <h2>{isRTL ? 'هل لديك رمز للتسجيل؟' : 'Do you have a registration code?'}</h2>
-          <p className="psr-gate-text">
-            {isRTL
-              ? 'الرمز تزوّدك به إدارة فاب لاب الأحساء. الطلبات المقدَّمة بالرمز لها الأولوية في المراجعة، ويمكنك التقديم بدونه أيضاً.'
-              : 'The code comes from the FabLab Al-Ahsa team. Requests sent with it are reviewed first — you can also apply without one.'}
-          </p>
-          <div className="psr-ask-opts" role="group" aria-label={isRTL ? 'هل لديك رمز للتسجيل؟' : 'Do you have a registration code?'}>
-            <button type="button" className="psr-ask-opt is-code" onClick={() => { setCodeError(''); setPath('code'); }}>
-              <span className="psr-ask-ico"><Icon d={IC.key} /></span>
-              <b>{isRTL ? 'نعم، لدي رمز' : 'Yes, I have a code'}</b>
-              <small>{isRTL ? 'طلبك له الأولوية في المراجعة' : 'Your request is reviewed first'}</small>
-            </button>
-            <button type="button" className="psr-ask-opt" onClick={() => setPath('nocode')}>
-              <span className="psr-ask-ico"><Icon d={IC.inbox} /></span>
-              <b>{isRTL ? 'لا، ليس لدي رمز' : "No, I don't have one"}</b>
-              <small>{isRTL ? 'يُراجع ضمن الطلبات العادية' : 'Reviewed with the regular requests'}</small>
-            </button>
-          </div>
-        </motion.section>
-      </StudioShell>
-    );
-  }
-
-  // ─────────────── Access code screen ───────────────
-  if (!accessToken && !result && path === 'code') {
-    return (
-      <StudioShell {...shellProps}>
-        {hero(isRTL ? <>طلب دعم للمشروع — <em>برمز التسجيل</em></> : <>Project support — <em>with a registration code</em></>)}
-        <motion.form
-          className="rgx-card psr-gate"
-          onSubmit={(e) => { e.preventDefault(); unlock(codeInput); }}
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }}
-        >
-          <span className="psr-gate-ico"><Icon d={IC.lock} /></span>
-          <h2>{isRTL ? 'أدخل رمز التسجيل' : 'Enter your registration code'}</h2>
-          <p className="psr-gate-text">
-            {isRTL
-              ? 'أدخل الرمز الذي زوّدتك به إدارة فاب لاب الأحساء، ليصل طلبك ضمن الطلبات ذات الأولوية.'
-              : 'Enter the code the FabLab Al-Ahsa team gave you, so your request is reviewed first.'}
-          </p>
-          <input
-            className={`form-input psr-code ${codeError ? 'has-error' : ''}`}
-            value={codeInput}
-            onChange={(e) => { setCodeInput(e.target.value.toUpperCase()); setCodeError(''); }}
-            placeholder={isRTL ? 'رمز الدخول' : 'Access code'}
-            aria-label={isRTL ? 'رمز الدخول' : 'Access code'}
-            aria-invalid={!!codeError}
-            autoComplete="off"
-            spellCheck={false}
-            maxLength={20}
-            dir="ltr"
-            autoFocus
-          />
-          {codeError && <div className="psr-gate-error" role="alert">{codeError}</div>}
-          <button type="submit" className="btn btn-primary psr-gate-btn" disabled={!codeInput.trim() || checking}>
-            {checking
-              ? <><span className="loading-spinner" />{isRTL ? 'جارٍ التحقق…' : 'Checking…'}</>
-              : <>{isRTL ? 'متابعة' : 'Continue'}<Icon d={IC.arrow} /></>}
-          </button>
-          <p className="psr-gate-note">
-            {isRTL ? 'ليس لديك رمز؟' : "Don't have a code?"}{' '}
-            <button type="button" className="psr-link" onClick={() => { setCodeError(''); setPath('nocode'); }}>
-              {isRTL ? 'قدّم بدون رمز' : 'Apply without one'}
-            </button>
-            {' · '}
-            <button type="button" className="psr-link" onClick={() => { setCodeError(''); setPath(''); }}>
-              {isRTL ? 'رجوع' : 'Back'}
-            </button>
-          </p>
-        </motion.form>
-      </StudioShell>
-    );
-  }
 
   // ─────────────── Success screen ───────────────
   if (result) {
@@ -453,15 +374,42 @@ const ProjectSupportForm = () => {
           <div>
             <b>{accessToken
               ? (isRTL ? 'تقدّم برمز التسجيل — طلبك له الأولوية' : 'Applying with the registration code — priority')
-              : (isRTL ? 'تقدّم بدون رمز — يُراجع ضمن الطلبات العادية' : 'Applying without a code — reviewed with the regular requests')}</b>
-            <small>{isRTL ? 'لا حد لعدد المشاريع التي تقدّمها — قدّم طلباً لكل مشروع.' : 'No limit on how many projects you submit — one request per project.'}</small>
+              : (isRTL ? 'رمز التسجيل اختياري — يمكنك إكمال الطلب بدونه' : 'The registration code is optional — you can apply without it')}</b>
+            <small>{accessToken
+              ? (isRTL ? 'لا حد لعدد المشاريع التي تقدّمها — قدّم طلباً لكل مشروع.' : 'No limit on how many projects you submit — one request per project.')
+              : (isRTL ? 'إن كان لديك رمز من إدارة فاب لاب الأحساء أدخله ليُراجع طلبك ضمن الطلبات ذات الأولوية.' : 'If the FabLab Al-Ahsa team gave you a code, enter it so your request is reviewed first.')}</small>
           </div>
-          {!accessToken && (
-            <button type="button" className="psr-link" onClick={() => { setCodeError(''); setPath('code'); }}>
-              {isRTL ? 'لدي رمز' : 'I have a code'}
-            </button>
-          )}
+          {accessToken
+            ? <button type="button" className="psr-link" onClick={dropCode}>{isRTL ? 'إزالة الرمز' : 'Remove the code'}</button>
+            : !codeOpen && <button type="button" className="psr-link" onClick={() => { setCodeError(''); setCodeOpen(true); }}>{isRTL ? 'لدي رمز' : 'I have a code'}</button>}
         </div>
+        {!accessToken && codeOpen && (
+          <div className="psr-code-row">
+            <label className="form-label" htmlFor="psr-code">{isRTL ? 'رمز التسجيل (اختياري)' : 'Registration code (optional)'}</label>
+            <div className="psr-code-line">
+              <input
+                id="psr-code"
+                className={`form-input psr-code ${codeError ? 'has-error' : ''}`}
+                value={codeInput}
+                onChange={(e) => { setCodeInput(e.target.value.toUpperCase()); setCodeError(''); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (codeInput.trim()) unlock(codeInput); } }}
+                placeholder={isRTL ? 'رمز التسجيل' : 'Registration code'}
+                aria-invalid={!!codeError}
+                aria-describedby={codeError ? 'psr-code-err' : undefined}
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={20}
+                dir="ltr"
+                autoFocus
+              />
+              <button type="button" className="btn btn-primary psr-code-btn" disabled={!codeInput.trim() || checking} onClick={() => unlock(codeInput)}>
+                {checking ? <><span className="loading-spinner" />{isRTL ? 'جارٍ التحقق…' : 'Checking…'}</> : (isRTL ? 'تطبيق الرمز' : 'Apply')}
+              </button>
+              <button type="button" className="psr-link" onClick={() => { setCodeOpen(false); setCodeError(''); setCodeInput(''); }}>{isRTL ? 'المتابعة بدون رمز' : 'Continue without'}</button>
+            </div>
+            {codeError && <div className="psr-gate-error" id="psr-code-err" role="alert">{codeError}</div>}
+          </div>
+        )}
 
         {/* Personal info */}
         <section className="psr-sec">

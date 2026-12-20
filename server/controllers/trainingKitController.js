@@ -124,7 +124,7 @@ const flow = createReviewFlow({
   readyToSend: (data) => !!titleOf(data),
   checkSubmit,
   onApproved,
-  managerEdit: { at: 'forms.finance', keys: ['staff', 'pricing', 'funding'], check: kitManagerMissing },
+  managerEdit: { at: 'forms.finance', keys: ['staff', 'hospitality', 'pricing', 'funding'], check: kitManagerMissing },
   render: (o) => (o.part ? renderKitPart({ ...o, kit: o.doc }) : renderKitDocument({ ...o, kit: o.doc })),
   zip: ({ data, byId, add, safeName, renderPart }) => {
     (data.attachments || []).forEach(a => (a.files || []).forEach(f => {

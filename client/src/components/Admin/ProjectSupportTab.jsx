@@ -65,9 +65,9 @@ const STATUS_META = {
   rejected:  { ar: 'مرفوض',        en: 'Rejected',  bg: '#fee2e2', color: '#991b1b' }
 };
 
-// The public form is closed: people need the access code the admin
-// shares (or the link that carries it). Managers see, copy and change
-// it here; a new code stops the old one at once.
+// The registration code is optional on the public form: requests sent
+// with it (typed in, or carried by the share link) get priority.
+// Managers see, copy and change it here; a new code stops the old one at once.
 const AccessCodePanel = ({ isRTL }) => {
   const [access, setAccess] = useState(null);
   const [editing, setEditing] = useState(false);

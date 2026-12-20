@@ -1,43 +1,15 @@
 /* =============================================================
-   /project-support — support request (behind an access code), in the
+   /project-support — support request (the registration code optional), in the
    registration "studio" frame (StudioShell + RegisterStudio.css).
    Page-only pieces here, scoped to .rgx[data-theme] and --r-* tokens.
    ============================================================= */
 
-/* ---------- access code gate ---------- */
-.rgx[data-theme] .psr-gate {
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-  padding-block: 40px;
-  text-align: center;
-}
-.rgx[data-theme] .psr-gate-ico {
-  display: grid;
-  place-items: center;
-  width: 72px;
-  height: 72px;
-  border-radius: 22px;
-  color: #fff;
-  background: var(--r-grad-navy);
-  box-shadow: 0 14px 28px -14px #2A4F7C;
-}
-.rgx[data-theme] .psr-gate-ico svg { width: 32px; height: 32px; }
-.rgx[data-theme] .psr-gate h2 { margin: 6px 0 0; font-size: clamp(20px, 2.2vw, 24px); font-weight: 700; color: var(--r-ink); }
-.rgx[data-theme] .psr-gate-text { max-width: 440px; margin: 0; color: var(--r-ink-2); font-size: 14.5px; line-height: 1.8; }
-.rgx[data-theme] .psr-gate .psr-code {
-  width: min(320px, 100%);
-  min-height: 58px;
-  margin-top: 6px;
-  text-align: center;
-  font: 600 20px/1 var(--r-display);
-  letter-spacing: .18em;
-}
-.rgx[data-theme] .psr-gate .psr-code::placeholder { font: 400 15px var(--r-font); letter-spacing: 0; }
+/* ---------- the optional registration code ---------- */
+.rgx[data-theme] .psr-code { font: 600 17px/1 var(--r-display); }
+.rgx[data-theme] .psr-code::placeholder { font: 400 14px var(--r-font); letter-spacing: 0; }
 .rgx[data-theme] .psr-code.has-error,
 .rgx[data-theme] .psr-code.has-error:hover { border-color: var(--r-red); box-shadow: 0 0 0 3px var(--r-red-soft); }
 .rgx[data-theme] .psr-gate-error {
-  width: min(320px, 100%);
   padding: 9px 12px;
   border-radius: 12px;
   background: var(--r-red-soft);
@@ -45,36 +17,7 @@
   font-size: 13.5px;
   font-weight: 600;
 }
-.rgx[data-theme] .psr-gate-btn { width: min(320px, 100%); }
-.rgx[dir="rtl"][data-theme] .psr-gate-btn svg { transform: scaleX(-1); }
-.rgx[data-theme] .psr-gate-note { margin: 2px 0 0; color: var(--r-ink-3); font-size: 13px; }
-
-/* ---------- «هل لديك رمز للتسجيل؟» ---------- */
-.rgx[data-theme] .psr-ask-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: min(560px, 100%); margin-top: 8px; }
-.rgx[data-theme] .psr-ask-opt {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  padding: 22px 16px;
-  border-radius: 18px;
-  border: 1.5px solid var(--r-line-2);
-  background: var(--r-surface-2);
-  color: var(--r-ink);
-  font: inherit;
-  cursor: pointer;
-  transition: border-color .15s, transform .15s, box-shadow .15s;
-}
-.rgx[data-theme] .psr-ask-opt:hover,
-.rgx[data-theme] .psr-ask-opt:focus-visible { border-color: #2A4F7C; transform: translateY(-2px); box-shadow: 0 14px 26px -18px #2A4F7C; outline: none; }
-.rgx[data-theme] .psr-ask-opt.is-code:hover,
-.rgx[data-theme] .psr-ask-opt.is-code:focus-visible { border-color: #d97706; box-shadow: 0 14px 26px -18px #d97706; }
-.rgx[data-theme] .psr-ask-opt b { font-size: 16px; font-weight: 700; }
-.rgx[data-theme] .psr-ask-opt small { color: var(--r-ink-3); font-size: 13px; }
-.rgx[data-theme] .psr-ask-ico { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; color: #fff; background: var(--r-grad-navy); }
-.rgx[data-theme] .psr-ask-opt.is-code .psr-ask-ico { background: linear-gradient(135deg, #f59e0b, #b45309); }
-.rgx[data-theme] .psr-ask-ico svg { width: 24px; height: 24px; }
 .rgx[data-theme] .psr-link { padding: 0; border: 0; background: none; color: var(--r-navy); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
-@media (max-width: 520px) { .rgx[data-theme] .psr-ask-opts { grid-template-columns: 1fr; } }
 
 /* which list the request joins */
 .rgx[data-theme] .psr-path {
@@ -94,6 +37,11 @@
 .rgx[data-theme] .psr-path-ico svg { width: 18px; height: 18px; }
 .rgx[data-theme] .psr-path.is-code { border-color: var(--r-amber); background: var(--r-amber-soft); }
 .rgx[data-theme] .psr-path.is-code .psr-path-ico { background: linear-gradient(135deg, #f59e0b, #b45309); }
+/* The optional registration code, inside the form. */
+.rgx[data-theme] .psr-code-row { display: grid; gap: 8px; margin: -6px 0 18px; padding: 14px 16px; border-radius: 14px; border: 1px dashed var(--r-line-2, #cbd5e1); background: var(--r-surface-2, #f8fafc); }
+.rgx[data-theme] .psr-code-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rgx[data-theme] .psr-code-line .psr-code { flex: 1 1 200px; min-width: 0; max-width: 280px; margin: 0; letter-spacing: .12em; text-align: center; }
+.rgx[data-theme] .psr-code-btn { flex: none; }
 .rgx[data-theme] .psr-path-tag { display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--r-ink-2); background: var(--r-surface-3); }
 .rgx[data-theme] .psr-path-tag.is-code { color: var(--r-amber-ink); background: var(--r-amber-soft); }
 

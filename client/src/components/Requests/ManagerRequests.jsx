@@ -38,7 +38,7 @@ const extraFor = (kind) => (kind === WR_KIND ? madeWorkshop : undefined);
 // funding (and may edit the human resources) before approving.
 const financePart = (theme) => ({
   title: '✏️ بنود المدير — التكلفة والتسعير، والتمويل والصرف',
-  note: 'عبّأ الموظف الطلب حتى «الضيافة والبنود الأخرى». حدد نسبة الدخل وقيمة تسجيل المستفيد، ومصدر التمويل وطريقة الصرف ومبرراته — ولك تعديل بنود الموارد البشرية بالكامل (العدد والتكلفة والمتطلبات) — ثم اعتمد الطلب.',
+  note: 'عبّأ الموظف الطلب حتى «الضيافة والبنود الأخرى». حدد نسبة الدخل وقيمة تسجيل المستفيد، ومصدر التمويل وطريقة الصرف ومبرراته — ولك تعديل بنود الموارد البشرية والضيافة (الحفل الختامي والهدايا والسناكات) بالكامل — ثم اعتمد الطلب.',
   missing: (data) => managerMissing(data).map(x => x.text),
   render: ({ doc, data, onDone }) => (
     <FinanceRequestEditor api={api} theme={theme} doc={{ ...doc, data }} onClose={onDone}

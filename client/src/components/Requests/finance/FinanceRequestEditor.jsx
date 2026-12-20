@@ -84,8 +84,9 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   const C = A.C;
   const locked = embedded ? !!embed.locked : !['draft', 'returned'].includes(doc.status);
   // Who edits which part: the employee all but pricing / funding (the
-  // manager's); the manager only human resources, pricing and funding.
-  const MGR_EDIT = ['staff', 'pricing', 'funding'];
+  // manager's); the manager human resources, hospitality (the closing
+  // ceremony, gifts, snacks…), pricing and funding.
+  const MGR_EDIT = ['staff', 'hosp', 'pricing', 'funding'];
   // The notes the person can act on: the manager sees only their part's.
   const ISS = managerMode ? A.issues.filter(x => MGR_EDIT.includes(x.sec)) : A.issues;
   const canEdit = (sec) => (managerMode ? MGR_EDIT.includes(sec) : !locked && !MANAGER_SECS.includes(sec));
@@ -520,6 +521,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   const renderHosp = () => (
     <section className="tk-sec" id="fr-s-hosp">
       {secHead('3', 'الضيافة والبنود الأخرى', 'الحفل الختامي والهدايا (لكل مستفيد)، والسناكات (لكل مستفيد يوميًا)، وأي بند آخر بالعدد.', 'hosp')}
+      {managerMode && <div className="tk-note cyan fr-mgr-note"><span className="tk-note-ico">✏️</span><div><b>صلاحية المدير</b>يمكنك تعديل الضيافة والبنود الأخرى بالكامل: الحفل الختامي والهدايا، والسناكات، وأي بند — المسمى، وأساس الحساب، والعدد، والتكلفة، والأيام — أو حذف بند أو إضافة غيره.</div></div>}
       <div className="tk-panel">
         <div style={{ '--cols': 'minmax(0,1.3fr) 150px 84px 118px 76px 118px minmax(0,1fr) 36px' }}>
           <div className="tk-rt-head"><span>البند</span><span>أساس الحساب</span><span>العدد</span><span>التكلفة للفرد / للوحدة</span><span>الأيام</span><span>التكلفة الإجمالية</span><span>ملاحظات</span><span /></div>
@@ -530,14 +532,14 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
               const byPerson = x.basis !== 'unit';
               return (
                 <div className="tk-rt-row" key={x.id}>
-                  <div className="tk-cell"><span className="tk-cell-lbl">البند</span>{x.fixed ? <span className="tk-role">{x.item}</span> : text(`${q}item`, { ph: 'مثال: نقل المشاركين', label: 'البند' })}</div>
+                  <div className="tk-cell"><span className="tk-cell-lbl">البند</span>{x.fixed && !managerMode ? <span className="tk-role">{x.item}</span> : text(`${q}item`, { ph: 'مثال: نقل المشاركين', label: 'البند' })}</div>
                   <div className="tk-cell half"><span className="tk-cell-lbl">أساس الحساب</span>{select(`${q}basis`, BASES, { ph: null, label: `أساس حساب ${x.item || 'البند'}` })}</div>
                   <div className="tk-cell half"><span className="tk-cell-lbl">العدد</span>{byPerson ? <output className="tk-total fr-auto" title="= عدد المستفيدين">{C.ben || '—'}</output> : numIn(`${q}count`, { label: `عدد ${x.item || 'البند'}`, step: '1' })}</div>
                   <div className="tk-cell half"><span className="tk-cell-lbl">التكلفة للفرد / للوحدة</span>{numIn(`${q}unit`, { label: `تكلفة ${x.item || 'البند'}`, sfx: 'ر.س', sfxW: 30, ph: x.fixed ? (x.basis === 'person' ? '40' : '5') : '' })}</div>
                   <div className="tk-cell half"><span className="tk-cell-lbl">الأيام</span>{x.basis === 'unit' ? numIn(`${q}days`, { label: `أيام ${x.item || 'البند'}`, step: '1', ph: '1' }) : <output className="tk-total fr-auto" title={x.basis === 'personDay' ? '= أيام البرنامج' : 'مرة واحدة'}>{H.usedDays || '—'}</output>}</div>
                   <div className="tk-cell half"><span className="tk-cell-lbl">التكلفة الإجمالية</span><output className="tk-total">{H.total ? <>{money(H.total)}<small>ر.س</small></> : <span className="dim">—</span>}</output></div>
                   <div className="tk-cell"><span className="tk-cell-lbl">ملاحظات</span>{area(`${q}notes`, { label: `ملاحظات ${x.item || 'البند'}` })}</div>
-                  <div className="tk-cell act">{!x.fixed && rm('hospitality', i, 'حذف البند')}</div>
+                  <div className="tk-cell act">{(!x.fixed || managerMode) && rm('hospitality', i, 'حذف البند')}</div>
                 </div>
               );
             })}
@@ -720,7 +722,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
               <span className="tk-note-ico">✏️</span>
               <div>
                 <b>أنت تعبّئ بنود المدير</b>
-                «التكلفة والتسعير» و«التمويل والصرف»، ولك تعديل «الموارد البشرية» بالكامل. باقي الطلب كما أرسله الموظف — للاطلاع. التعديلات تُحفظ تلقائيًا في الإصدار قيد المراجعة.
+                «التكلفة والتسعير» و«التمويل والصرف»، ولك تعديل «الموارد البشرية» و«الضيافة والبنود الأخرى» بالكامل. باقي الطلب كما أرسله الموظف — للاطلاع. التعديلات تُحفظ تلقائيًا في الإصدار قيد المراجعة.
                 {(() => { const left = A.issues.filter(x => MANAGER_SECS.includes(x.sec)); return left.length ? <div className="tk-muted-s" style={{ marginTop: 6 }}>متبقٍ قبل الاعتماد: {left.map(x => x.text).join(' · ')}</div> : <div className="tk-muted-s" style={{ marginTop: 6 }}>✓ اكتملت بنود المدير — يمكنك الاعتماد من شاشة المراجعة.</div>; })()}
               </div>
             </div>

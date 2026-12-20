@@ -2,24 +2,76 @@ const fs = require('fs');
 const path = require('path');
 const { answerText } = require('./fabForms');
 
-// Certificates for a FabLab form's people (admin «نماذج فاب لاب» →
-// «الشهادات»): the FabLab Al-Ahsa certificate designed in Canva, A4
-// landscape, one page per person, with the person's name and the form's
-// details. The design's artwork (side decoration, logo, faded emblem,
-// separator, signature) is client/public/certificates/fablab-certificate-bg.jpg;
-// the text is laid over it at the design's own positions and sizes (the
-// Canva page is 1491 × 1055 px).
+// Certificates (admin «الشهادات», and a FabLab form's «الشهادات»): A4,
+// one page per person, with the person's name and the event's details,
+// laid over a certificate design («تصميم»):
 //
-// The design's typeface is Avenir Next Arabic (a licensed Monotype font).
-// It is used when the licensed files are in server/assets/fonts
+//   - the built-in FabLab Al-Ahsa design from Canva (BUILTIN below): its
+//     artwork (side decoration, logo, faded emblem, separator, signature)
+//     is client/public/certificates/fablab-certificate-bg.jpg and the text
+//     sits at the design's own positions and sizes (the Canva page is
+//     1491 × 1055 px);
+//   - designs the admin adds (CertificateTemplate): a background image and
+//     where each text goes on it, in the image's own pixels.
+//
+// Every position is computed at the printed page's size (not drawn large
+// and scaled down): Chrome splits pages by the unscaled layout, so a
+// scaled-down page lost whatever sat below the page height on every page
+// but the last (the signatures, with «طباعة الكل»).
+//
+// The built-in design's typeface is Avenir Next Arabic (a licensed Monotype
+// font). It is used when the licensed files are in server/assets/fonts
 // (AvenirNextArabic-Medium / -Bold, .woff2 / .woff / .ttf / .otf) or
 // installed on the printing computer; otherwise Readex Pro, the closest
-// free match, takes its place.
+// free match, takes its place. An added design picks a font from FONTS or
+// carries its own font files.
 
-const W = 1491;
-const H = 1055;
-const A4_W_PX = (297 * 96) / 25.4; // 297mm in CSS px
-const SCALE = A4_W_PX / W;
+const PX_PER_MM = 96 / 25.4;
+const PAGE_MM = { landscape: [297, 210], portrait: [210, 297] };
+
+// The pieces of text on a certificate, in the order the editor lists them.
+const FIELDS = {
+  title: { label: 'عنوان الشهادة', fit: 'line' },
+  intro: { label: 'سطر التمهيد', fit: 'line' },
+  name: { label: 'اسم المستفيد', fit: 'line' },
+  body: { label: 'نص الشهادة', fit: 'box' },
+  signer1: { label: 'الموقّع الأول (يمين)', fit: 'lines' },
+  signer2: { label: 'الموقّع الثاني (يسار)', fit: 'lines' },
+  stamp: { label: 'الختم', fit: 'line' }
+};
+// Free fonts offered for added designs (Google Fonts), with the weights asked for.
+const FONTS = {
+  'Readex Pro': '500;700',
+  Tajawal: '500;700',
+  Cairo: '500;700',
+  Almarai: '400;700',
+  'IBM Plex Sans Arabic': '500;700',
+  'Noto Kufi Arabic': '500;700',
+  'Noto Naskh Arabic': '500;700',
+  Amiri: '400;700',
+  'El Messiri': '500;700',
+  Changa: '500;700'
+};
+
+// The FabLab Al-Ahsa certificate from Canva (px on the 1491 × 1055 page).
+const BUILTIN = {
+  templateId: 'fablab',
+  name: 'شهادة فاب لاب الأحساء (التصميم الأساسي)',
+  builtIn: true,
+  orientation: 'landscape',
+  width: 1491,
+  height: 1055,
+  font: 'FabCert',
+  layout: {
+    title: { x: 438.8, y: 166.5, w: 749.4, h: 82, size: 80, lh: 1, weight: 700, color: '#092859' },
+    intro: { x: 458.8, y: 309, w: 709.4, h: 58.3, size: 38.86, lh: 1.5, weight: 500, color: '#373941' },
+    name: { x: 330, y: 398.5, w: 966, h: 64, size: 53.33, lh: 1.2, weight: 700, color: '#fa136e' },
+    body: { x: 158.5, y: 492, w: 1298.4, h: 306, size: 38.86, lh: 1.5, weight: 500, color: '#373941' },
+    signer1: { x: 1008.6, y: 840.2, w: 448.2, h: 94.1, size: 31.38, lh: 1.5, weight: 500, color: '#373941' },
+    signer2: { x: 228, y: 842.2, w: 385.7, h: 94.1, size: 31.38, lh: 1.5, weight: 500, color: '#373941' },
+    stamp: { x: 610.7, y: 843.2, w: 421.3, h: 33.1, size: 22.04, lh: 1.5, weight: 500, color: '#373941' }
+  }
+};
 
 const INTRO = 'يشهد فاب لاب الأحساء بأن';
 // Body text: {…} is replaced from the form (see TOKENS / a question's
@@ -40,6 +92,11 @@ const KINDS = {
     title: 'شهادة حضور',
     body: '[حضر/حضرت] {اسم النموذج} الذي أقامه فاب لاب الأحساء يوم {يوم الفعالية} الموافق {تاريخ الفعالية}.\n\nوتقديرًا [لحرصه/لحرصها] على التعلّم والمشاركة، يسر فاب لاب الأحساء [منحه/منحها] هذه الشهادة، مع خالص التمنيات بدوام التوفيق.'
   },
+  completion: {
+    label: 'شهادة إتمام',
+    title: 'شهادة إتمام',
+    body: '[أتمّ/أتمّت] بنجاح {اسم النموذج} الذي أقامه فاب لاب الأحساء يوم {يوم الفعالية} الموافق {تاريخ الفعالية}.\n\nوتقديرًا [لجهده/لجهدها] [وحرصه/وحرصها]، يسر فاب لاب الأحساء [منحه/منحها] هذه الشهادة، مع خالص التمنيات بدوام التوفيق.'
+  },
   participation: {
     label: 'شهادة مشاركة',
     title: 'شهادة مشاركة',
@@ -52,6 +109,10 @@ const DEFAULT_SIGNERS = [
   { title: 'المسؤول التنفيذي للفاب لاب', name: 'زكي بن إبراهيم اللويم' }
 ];
 const TOKENS = ['اسم النموذج', 'تاريخ الفعالية', 'يوم الفعالية', 'أيام الحضور', 'الاسم'];
+// A certificate batch (any workshop, meeting or event) names the event,
+// not a form.
+const EVENT_TOKENS = ['اسم الفعالية', 'تاريخ الفعالية', 'يوم الفعالية', 'الاسم'];
+const asEvent = (text) => String(text || '').replace(/\{اسم النموذج\}/g, '{اسم الفعالية}');
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const str = (v, max) => String(v == null ? '' : v).replace(/\r/g, '').trim().slice(0, max);
@@ -70,13 +131,18 @@ const guessKind = (title) => {
 const guessGenderField = (fields) => (fields || []).find(f => /الجنس|النوع|gender/i.test(f.label || ''))
   || (fields || []).find(f => ['radio', 'dropdown'].includes(f.type) && (f.options || []).some(o => /أنث|انث|female/i.test(o)));
 
-/** A form's certificate settings, cleaned; defaults for a form without any. */
-function normalizeCertificate(input, form) {
+/**
+ * Certificate settings, cleaned; defaults when there are none.
+ * form: the FabLab form (its questions), or null for a certificate batch —
+ * then opts.event { title } and the event wording.
+ */
+function normalizeCertificate(input, form, opts = {}) {
   const c = input && typeof input === 'object' ? input : {};
   const fields = Array.isArray(form?.fields) ? form.fields : [];
   const ids = new Set(fields.map(f => f.id));
-  const kind = (KINDS[c.kind] || c.kind === 'custom') ? c.kind : guessKind(form?.title);
+  const kind = (KINDS[c.kind] || c.kind === 'custom') ? c.kind : guessKind(opts.event ? opts.event.title : form?.title);
   const base = KINDS[kind] || KINDS.attendance;
+  const baseBody = opts.event ? asEvent(base.body) : base.body;
   const field = (id) => (ids.has(id) ? id : '');
   const signers = Array.isArray(c.signers) ? c.signers : DEFAULT_SIGNERS;
   const g = guessGenderField(fields);
@@ -84,7 +150,8 @@ function normalizeCertificate(input, form) {
     kind,
     title: str(c.title, 60) || base.title,
     intro: c.intro == null ? INTRO : str(c.intro, 120),
-    body: str(c.body, 1500) || base.body,
+    body: str(c.body, 1500) || baseBody,
+    templateId: str(c.templateId, 64) || BUILTIN.templateId,
     nameFieldId: field(c.nameFieldId),
     honorific: ['none', 'gender', 'field'].includes(c.honorific) ? c.honorific : 'gender',
     honorificM: c.honorificM == null ? 'الأستاذ' : str(c.honorificM, 30),
@@ -142,26 +209,57 @@ function personLines(cert, form, person, override = {}, eventDay = '') {
   const values = {
     'اسم النموذج': form.title || '',
     'النموذج': form.title || '',
+    'اسم الفعالية': form.title || '',
     'تاريخ الفعالية': fmtDay(day),
     'يوم الفعالية': weekday(day),
     'أيام الحضور': daysText((person.attended || []).length),
     'الاسم': plain
   };
   const byLabel = new Map(fields.filter(f => f.label).map(f => [String(f.label).trim(), f]));
-  const body = String(cert.body || '')
+  const body = fillBody(cert.body, gender, values, (k) => {
+    const f = byLabel.get(k);
+    return f ? answerText(f, person.answers?.[f.id]) : null;
+  });
+  return { name, gender, body };
+}
+
+// [masculine/feminine] by gender, then {token} from values (or more()).
+function fillBody(text, gender, values, more = () => null) {
+  return String(text || '')
     .replace(/\[([^[\]/]*)\/([^[\]]*)\]/g, (m, a, b) => (gender === 'f' ? b : a))
     .replace(/\{([^{}]{1,120})\}/g, (m, key) => {
       const k = key.trim();
       if (Object.prototype.hasOwnProperty.call(values, k)) return values[k];
-      const f = byLabel.get(k);
-      return f ? answerText(f, person.answers?.[f.id]) : m;
+      const v = more(k);
+      return v == null ? m : v;
     });
-  return { name, gender, body };
+}
+
+/**
+ * One person of a certificate batch: { name, gender, body }.
+ * event: { title, day }; person: { name, gender } as typed or imported.
+ */
+function eventPersonLines(cert, event, person) {
+  const gender = ['m', 'f'].includes(person.gender) ? person.gender : cert.defaultGender;
+  const plain = str(person.name, 120);
+  const title = cert.honorific === 'gender' ? (gender === 'f' ? cert.honorificF : cert.honorificM) : '';
+  const name = title && plain && !plain.startsWith(title) ? `${title} ${plain}` : plain;
+  const day = cert.date || event.day || '';
+  const values = {
+    'اسم الفعالية': event.title || '',
+    'اسم النموذج': event.title || '',
+    'النموذج': event.title || '',
+    'تاريخ الفعالية': fmtDay(day),
+    'يوم الفعالية': weekday(day),
+    'أيام الحضور': '',
+    'الاسم': plain
+  };
+  return { name, gender, body: fillBody(cert.body, gender, values) };
 }
 
 // ── assets ──
 let bgCache;
-const background = () => {
+const builtinArt = () => {
   if (bgCache !== undefined) return bgCache;
   try {
     const file = path.join(__dirname, '..', '..', 'client', 'public', 'certificates', 'fablab-certificate-bg.jpg');
@@ -191,64 +289,130 @@ const licensedFonts = () => {
 };
 const hasLicensedFont = () => Object.keys(licensedFonts()).length > 0;
 
-const fontFaces = () => {
+const fabCertFaces = () => {
   const lic = licensedFonts();
   const face = (weight, names) => `@font-face{font-family:'FabCert';font-weight:${weight};font-style:normal;font-display:block;src:${[...names.map(n => `local('${n}')`), lic[weight]].filter(Boolean).join(',')}}`;
   return face(500, ['Avenir Next Arabic Medium', 'AvenirNextArabic-Medium', 'Avenir Next Arabic'])
     + face(700, ['Avenir Next Arabic Bold', 'AvenirNextArabic-Bold']);
 };
 
+const fontUrl = (f) => (f && f.data && FONT_MIME[f.ext] ? `url(data:${FONT_MIME[f.ext]};base64,${f.data}) format('${FONT_FMT[f.ext]}')` : '');
+
+// The font stack of a design and what loads it.
+// tpl.font: 'FabCert' | a FONTS name | 'custom' (tpl.fonts { regular, bold }: { ext, data(base64) }).
+function fontSetup(tpl) {
+  const font = tpl.font || 'FabCert';
+  if (font === 'custom' && tpl.fonts && (tpl.fonts.regular || tpl.fonts.bold)) {
+    const reg = fontUrl(tpl.fonts.regular) || fontUrl(tpl.fonts.bold);
+    const bold = fontUrl(tpl.fonts.bold) || reg;
+    return {
+      css: `@font-face{font-family:'CertFont';font-weight:500;font-style:normal;font-display:block;src:${reg}}@font-face{font-family:'CertFont';font-weight:700;font-style:normal;font-display:block;src:${bold}}`,
+      link: FONTS['Readex Pro'] ? 'Readex+Pro:wght@500;700' : '',
+      stack: "'CertFont', 'Readex Pro', 'Segoe UI', Tahoma, sans-serif"
+    };
+  }
+  if (FONTS[font]) {
+    return {
+      css: '',
+      link: `${font.replace(/ /g, '+')}:wght@${FONTS[font]}`,
+      stack: `'${font}', 'Segoe UI', Tahoma, sans-serif`
+    };
+  }
+  return { css: fabCertFaces(), link: 'Readex+Pro:wght@500;700', stack: "'FabCert', 'Readex Pro', 'Segoe UI', Tahoma, sans-serif" };
+}
+
+const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
+const COLOR_RE = /^#[0-9a-f]{3,8}$/i;
+
+// A design's layout entry, cleaned (positions in the design's pixels).
+function cleanBox(b, d) {
+  const o = b && typeof b === 'object' ? b : {};
+  const base = d || { x: 0, y: 0, w: 100, h: 40, size: 24, lh: 1.5, weight: 500, color: '#373941' };
+  return {
+    x: num(o.x, base.x), y: num(o.y, base.y), w: Math.max(4, num(o.w, base.w)), h: Math.max(4, num(o.h, base.h)),
+    size: Math.min(400, Math.max(4, num(o.size, base.size))),
+    lh: Math.min(3, Math.max(0.8, num(o.lh, base.lh || 1.5))),
+    weight: num(o.weight, base.weight) >= 600 ? 700 : 500,
+    color: COLOR_RE.test(String(o.color || '')) ? o.color : base.color,
+    align: ['right', 'left', 'center'].includes(o.align) ? o.align : (base.align || 'center'),
+    hidden: !!o.hidden
+  };
+}
+
+// A default layout for a new design of w × h (a centred column), scaled
+// from the built-in one.
+function defaultLayout(w, h, orientation) {
+  const land = orientation !== 'portrait';
+  const sx = w / BUILTIN.width;
+  const sy = h / BUILTIN.height;
+  const out = {};
+  for (const [k, b] of Object.entries(BUILTIN.layout)) {
+    out[k] = cleanBox({ ...b, x: b.x * sx, y: b.y * sy, w: b.w * sx, h: b.h * sy, size: b.size * Math.min(sx, sy) * (land ? 1 : 0.9) });
+  }
+  return out;
+}
+
 /**
- * The printable document: one A4-landscape page per person.
- * people: [{ name, body }] (from personLines).
+ * The printable document: one A4 page per person.
+ * people: [{ name, body }] (from personLines / eventPersonLines).
+ * tpl: the design (BUILTIN or an added one: { orientation, width, height,
+ *   art (data URL | null), font, fonts, layout }).
+ * embed — the live preview inside the admin page: no margins, fits its frame.
  */
-// embed — the live preview inside the admin page: no margins, fits its frame.
-function renderCertificates({ cert, people, autoPrint = false, embed = false, docTitle = 'الشهادات' }) {
-  const bg = background();
+function renderCertificates({ cert, people, tpl = BUILTIN, autoPrint = false, embed = false, docTitle = 'الشهادات' }) {
+  const t = tpl || BUILTIN;
+  const orientation = t.orientation === 'portrait' ? 'portrait' : 'landscape';
+  const [mmW, mmH] = PAGE_MM[orientation];
+  const pageW = mmW * PX_PER_MM;
+  const k = pageW / (num(t.width) || BUILTIN.width);
+  const art = t.builtIn ? builtinArt() : (t.art || null);
+  const layout = {};
+  for (const key of Object.keys(FIELDS)) {
+    const fallback = t.builtIn ? BUILTIN.layout[key] : defaultLayout(t.width, t.height, orientation)[key];
+    layout[key] = cleanBox((t.layout || {})[key], fallback);
+  }
+  const font = fontSetup(t);
+  const p = (v) => `${(v * k).toFixed(3)}px`;
+  const fieldCss = Object.entries(layout).map(([key, b]) => {
+    const kind = FIELDS[key].fit;
+    const common = `left:${p(b.x)};top:${p(b.y)};width:${p(b.w)};font-size:${p(b.size)};font-weight:${b.weight};color:${b.color};text-align:${b.align};`;
+    if (kind === 'line') return `.f-${key}{${common}height:${p(b.h)};line-height:${p(b.h)};white-space:nowrap}`;
+    if (kind === 'box') return `.f-${key}{${common}height:${p(b.h)};display:flex;flex-direction:column;justify-content:center;overflow:hidden}.f-${key} > div{line-height:${b.lh}}`;
+    return `.f-${key}{${common}line-height:${b.lh}}.f-${key} > div{white-space:nowrap;overflow:hidden}`;
+  }).join('\n');
+  const show = (key) => !layout[key].hidden;
   // Each signatory line stays on one line, as in the design.
   const sigBlock = (s) => [s.title, s.name].filter(Boolean).map(x => `<div class="fit-line">${esc(x)}</div>`).join('');
-  const pages = people.map(p => `
+  const pages = people.map(pp => `
 <section class="cert">
-  <div class="cv">
-    ${bg ? `<img class="bg" src="${bg}" alt="">` : ''}
-    <div class="t fit-line">${esc(cert.title)}</div>
-    ${cert.intro ? `<div class="i">${esc(cert.intro)}</div>` : ''}
-    <div class="n fit-line">${esc(p.name) || '&nbsp;'}</div>
-    <div class="b fit-box"><div class="bt">${esc(p.body).replace(/\n/g, '<br>')}</div></div>
-    <div class="s s1">${sigBlock(cert.signers[0])}</div>
-    ${cert.stamp ? `<div class="stamp">${esc(cert.stamp)}</div>` : ''}
-    <div class="s s2">${sigBlock(cert.signers[1])}</div>
-  </div>
+  ${art ? '<img class="bg" alt="">' : ''}
+  ${show('title') ? `<div class="f f-title fit-line">${esc(cert.title)}</div>` : ''}
+  ${show('intro') && cert.intro ? `<div class="f f-intro fit-line">${esc(cert.intro)}</div>` : ''}
+  ${show('name') ? `<div class="f f-name fit-line">${esc(pp.name) || '&nbsp;'}</div>` : ''}
+  ${show('body') ? `<div class="f f-body fit-box"><div>${esc(pp.body).replace(/\n/g, '<br>')}</div></div>` : ''}
+  ${show('signer1') ? `<div class="f f-signer1">${sigBlock(cert.signers[0])}</div>` : ''}
+  ${show('stamp') && cert.stamp ? `<div class="f f-stamp fit-line">${esc(cert.stamp)}</div>` : ''}
+  ${show('signer2') ? `<div class="f f-signer2">${sigBlock(cert.signers[1])}</div>` : ''}
 </section>`).join('');
-  // When the art reuses one data URL per page the document stays one image
-  // in memory: browsers share decoded data URLs.
+  // The artwork is sent once and given to every page by the script below:
+  // the pages share one decoded image, and the document stays small.
+  const minScale = 0.4;
   return `<!DOCTYPE html>
 <html dir="rtl" lang="ar"${embed ? ' class="embed"' : ''}><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(docTitle)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@500;700&display=block" rel="stylesheet">
+${font.link ? `<link href="https://fonts.googleapis.com/css2?family=${font.link}&display=block" rel="stylesheet">` : ''}
 <style>
-${fontFaces()}
-@page { size: A4 landscape; margin: 0; }
+${font.css}
+@page { size: A4 ${orientation}; margin: 0; }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
-body { font-family: 'FabCert', 'Readex Pro', 'Segoe UI', Tahoma, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.cert { position: relative; width: 297mm; height: 210mm; overflow: hidden; background: #fff; break-after: page; page-break-after: always; }
+body { font-family: ${font.stack}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.cert { position: relative; width: ${mmW}mm; height: ${mmH}mm; overflow: hidden; background: #fff; break-inside: avoid; page-break-inside: avoid; break-after: page; page-break-after: always; }
 .cert:last-child { break-after: auto; page-break-after: auto; }
-.cv { position: absolute; top: 0; right: 0; width: ${W}px; height: ${H}px; transform: scale(${SCALE.toFixed(6)}); transform-origin: top right; }
-.bg { position: absolute; inset: 0; width: ${W}px; height: ${H}px; display: block; }
-.cv > div { position: absolute; text-align: center; color: #373941; font-weight: 500; }
-/* Positions and sizes from the Canva design (px on the 1491 × 1055 page). */
-.t { top: 166.5px; left: 438.8px; width: 749.4px; height: 82px; font-size: 80px; line-height: 1; font-weight: 700 !important; color: #092859 !important; white-space: nowrap; }
-.i { top: 309px; left: 458.8px; width: 709.4px; font-size: 38.86px; line-height: 1.5; }
-.n { top: 398.5px; left: 330px; width: 966px; height: 64px; font-size: 53.33px; line-height: 1.2; font-weight: 700 !important; color: #fa136e !important; white-space: nowrap; }
-.b { top: 492px; left: 158.5px; width: 1298.4px; height: 306px; display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
-.bt { font-size: 38.86px; line-height: 1.5; }
-.s { font-size: 31.38px; line-height: 1.5; }
-.s > div { white-space: nowrap; overflow: hidden; }
-.s1 { top: 840.2px; left: 1008.6px; width: 448.2px; }
-.s2 { top: 842.2px; left: 228px; width: 385.7px; }
-.stamp { top: 843.2px; left: 610.7px; width: 421.3px; font-size: 22.04px; line-height: 1.5; }
+.bg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.f { position: absolute; }
+${fieldCss}
 @media screen {
   html { background: #e8eaf0; }
   body { padding: 18px 0; }
@@ -261,16 +425,18 @@ body { font-family: 'FabCert', 'Readex Pro', 'Segoe UI', Tahoma, sans-serif; -we
 <main class="sheet">${pages}</main>
 <script>
 (function () {
+  var ART = ${JSON.stringify(art || '')};
+  if (ART) Array.prototype.forEach.call(document.querySelectorAll('img.bg'), function (im) { im.src = ART; });
   var embed = document.documentElement.classList.contains('embed');
-  var fitScreen = function () { document.documentElement.style.setProperty('--z', embed ? window.innerWidth / ${A4_W_PX.toFixed(2)} : Math.min(1, (window.innerWidth - 24) / ${A4_W_PX.toFixed(2)})); };
+  var fitScreen = function () { document.documentElement.style.setProperty('--z', embed ? window.innerWidth / ${pageW.toFixed(2)} : Math.min(1, (window.innerWidth - 24) / ${pageW.toFixed(2)})); };
   fitScreen(); window.addEventListener('resize', fitScreen);
   // Long names / titles / texts shrink to fit their place in the design.
-  var shrink = function (el, min, fits) { var s = parseFloat(getComputedStyle(el).fontSize); var n = 0; while (!fits() && s > min && n++ < 80) { s -= 1; el.style.fontSize = s + 'px'; } };
+  var shrink = function (el, fits) { var s0 = parseFloat(getComputedStyle(el).fontSize); var s = s0; var min = s0 * ${minScale}; var n = 0; while (!fits() && s > min && n++ < 200) { s -= 0.5; el.style.fontSize = s + 'px'; } };
   var fit = function () {
-    document.querySelectorAll('.fit-line').forEach(function (el) { shrink(el, 24, function () { return el.scrollWidth <= el.clientWidth + 1; }); });
-    document.querySelectorAll('.fit-box').forEach(function (box) { var t = box.firstElementChild; shrink(t, 22, function () { return t.offsetHeight <= box.clientHeight + 1; }); });
+    document.querySelectorAll('.fit-line').forEach(function (el) { shrink(el, function () { return el.scrollWidth <= el.clientWidth + 1; }); });
+    document.querySelectorAll('.fit-box').forEach(function (box) { var t = box.firstElementChild; shrink(t, function () { return t.offsetHeight <= box.clientHeight + 1; }); });
   };
-  var imgs = Array.prototype.map.call(document.images, function (im) { return im.complete ? Promise.resolve() : new Promise(function (r) { im.onload = im.onerror = r; }); });
+  var imgs = Array.prototype.map.call(document.images, function (im) { return im.complete && im.naturalWidth ? Promise.resolve() : new Promise(function (r) { im.onload = im.onerror = r; }); });
   var fonts = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
   Promise.all([fonts].concat(imgs)).then(function () {
     fit();
@@ -282,4 +448,8 @@ body { font-family: 'FabCert', 'Readex Pro', 'Segoe UI', Tahoma, sans-serif; -we
 </body></html>`;
 }
 
-module.exports = { KINDS, TOKENS, DEFAULT_SIGNERS, normalizeCertificate, personLines, renderCertificates, genderOf, fmtDay, hasLicensedFont };
+module.exports = {
+  KINDS, TOKENS, EVENT_TOKENS, DEFAULT_SIGNERS, FIELDS, FONTS, BUILTIN, PAGE_MM,
+  normalizeCertificate, personLines, eventPersonLines, renderCertificates, cleanBox, defaultLayout,
+  genderOf, fmtDay, hasLicensedFont, asEvent
+};
