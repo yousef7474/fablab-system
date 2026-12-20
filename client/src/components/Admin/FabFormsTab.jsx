@@ -10,6 +10,7 @@ import '../FabForm/FabFormPage.css';
 import './FabFormsTab.css';
 import FabFormAttendance from './FabFormAttendance';
 import FabFormCertificates from './FabFormCertificates';
+import FabFormWhatsApp, { WA_ICON, phoneOf, waDigits } from './FabFormWhatsApp';
 
 // Admin "نماذج فاب لاب": our own forms instead of Google Forms. Build a
 // form (questions + settings), share /forms/:slug, switch it on / off or
@@ -1087,6 +1088,7 @@ const Responses = ({ isRTL, formId, manager, onBack, onAttendance, onCertificate
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(null);
   const [show, setShow] = useState('summary'); // surveys: summary | table
+  const [wa, setWa] = useState(null); // the response being messaged on WhatsApp
 
   const load = useCallback(async () => {
     try { const { data: d } = await api.get(`/fablab-forms/${formId}/responses`); setData(d); }
@@ -1124,6 +1126,9 @@ const Responses = ({ isRTL, formId, manager, onBack, onAttendance, onCertificate
   }, [data, q, columns]);
 
   const isSurvey = data?.form?.kind === 'survey';
+  // A WhatsApp column once anyone left a phone number.
+  const showWa = !isSurvey && (data?.responses || []).some(r => phoneOf(r, columns));
+  const waLogged = (id, contacts) => setData(d => ({ ...d, responses: d.responses.map(x => (x.responseId === id ? { ...x, contacts } : x)) }));
   const stats = useMemo(() => (isSurvey ? surveyStats(data.form.fields || [], data.responses || []) : []), [isSurvey, data]);
 
   const exportXlsx = () => {
@@ -1230,6 +1235,7 @@ const Responses = ({ isRTL, formId, manager, onBack, onAttendance, onCertificate
               <thead>
                 <tr>
                   <th>{isRTL ? 'الرقم' : 'Ref'}</th>
+                  {showWa && <th>{isRTL ? 'واتساب' : 'WhatsApp'}</th>}
                   <th>{isRTL ? 'التاريخ' : 'Date'}</th>
                   {showPay && <th>{isRTL ? 'الدفع' : 'Payment'}</th>}
                   {showAttend && <th>{isRTL ? 'الحضور' : 'Attendance'}</th>}
@@ -1241,6 +1247,18 @@ const Responses = ({ isRTL, formId, manager, onBack, onAttendance, onCertificate
                 {rows.map(r => (
                   <tr key={r.responseId} onClick={() => setOpen(r)}>
                     <td><b className="ffa-ref" dir="ltr">{r.reference}</b></td>
+                    {showWa && (
+                      <td className="nowrap">
+                        {waDigits(phoneOf(r, columns)) ? (
+                          <button type="button" className={`ffa-wa-btn ${(r.contacts || []).length ? 'sent' : ''}`}
+                            onClick={(e) => { e.stopPropagation(); setWa(r); }}
+                            title={(r.contacts || []).length ? (isRTL ? `أُرسلت ${(r.contacts || []).length} رسالة — آخرها ${fmtDateTime(r.contacts[r.contacts.length - 1].at, isRTL)}` : 'Messaged') : (isRTL ? 'مراسلة على واتساب' : 'Message on WhatsApp')}
+                            aria-label={isRTL ? `واتساب ${r.respondentName || r.reference}` : `WhatsApp ${r.reference}`}>
+                            {WA_ICON}{(r.contacts || []).length ? <i>✓ {(r.contacts || []).length}</i> : null}
+                          </button>
+                        ) : <span className="ffa-dash" title={isRTL ? 'لا يوجد رقم جوال صالح' : 'No valid phone'}>—</span>}
+                      </td>
+                    )}
                     <td className="nowrap">{fmtDateTime(r.createdAt, isRTL)}</td>
                     {showPay && (
                       <td className="nowrap">
@@ -1305,11 +1323,20 @@ const Responses = ({ isRTL, formId, manager, onBack, onAttendance, onCertificate
                 <div className="ffa-modal-foot">
                   {manager && <button type="button" className="ffa-btn danger" onClick={() => removeResponse(open)}>{isRTL ? 'حذف الرد' : 'Delete response'}</button>}
                   <span className="ffa-grow" />
+                  {showWa && waDigits(phoneOf(open, columns)) && (
+                    <button type="button" className="ffa-btn ffa-wa-send" onClick={() => { setWa(open); setOpen(null); }}>{WA_ICON}{isRTL ? 'واتساب' : 'WhatsApp'}</button>
+                  )}
                   <button type="button" className="ffa-btn ghost" onClick={() => setOpen(null)}>{isRTL ? 'إغلاق' : 'Close'}</button>
                 </div>
               </motion.div>
             </motion.div>
           </Portal>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {wa && data?.form && (
+          <FabFormWhatsApp form={data.form} response={(data.responses || []).find(x => x.responseId === wa.responseId) || wa} list={rows} columns={columns}
+            onClose={() => setWa(null)} onLogged={waLogged} onMove={setWa} />
         )}
       </AnimatePresence>
     </motion.div>

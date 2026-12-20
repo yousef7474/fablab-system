@@ -21,7 +21,10 @@ const FabFormResponse = sequelize.define('FabFormResponse', {
   remindersSent: { type: DataTypes.JSON, allowNull: false, defaultValue: [] },
   attendance: { type: DataTypes.STRING(10), allowNull: true },
   attendanceAt: { type: DataTypes.DATE, allowNull: true },
-  attendToken: { type: DataTypes.UUID, allowNull: true }
+  attendToken: { type: DataTypes.UUID, allowNull: true },
+  // Messages the admin sent this person by hand (WhatsApp from «الردود»):
+  // [{ channel: 'whatsapp', kind: 'confirm' | 'remind' | 'custom', at, by }].
+  contacts: { type: DataTypes.JSON, allowNull: false, defaultValue: [] }
 }, {
   tableName: 'fab_form_responses',
   timestamps: true,

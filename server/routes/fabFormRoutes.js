@@ -19,6 +19,8 @@ adminRouter.use(adminAuth);
 adminRouter.get('/', ctrl.listForms);
 adminRouter.post('/', requireManager, ctrl.createForm);
 adminRouter.delete('/responses/:responseId', requireManager, ctrl.deleteResponse);
+adminRouter.get('/responses/:responseId/contact', ctrl.contactInfo);
+adminRouter.post('/responses/:responseId/contacts', ctrl.logContact);
 adminRouter.get('/:id', ctrl.getForm);
 adminRouter.get('/:id/responses', ctrl.listResponses);
 // Attendance at the event («التحضير»): any admin ticks; the manager sets the days.

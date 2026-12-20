@@ -767,6 +767,37 @@ exports.setAttendance = async (req, res) => {
   } catch (e) { _fail(res, e); }
 };
 
+// ---------- contacting one person on WhatsApp (admin «الردود») ----------
+// The admin's own WhatsApp opens with a ready message (wa.me); the platform
+// gives the person's attendance link (/forms/attend/:token, the same as the
+// reminder email's) and keeps a log of who was contacted, when and by whom.
+
+const CONTACT_KINDS = ['confirm', 'remind', 'custom'];
+
+// GET /api/fablab-forms/responses/:responseId/contact
+exports.contactInfo = async (req, res) => {
+  try {
+    const r = await FabFormResponse.findByPk(req.params.responseId);
+    if (!r) return res.status(404).json({ message: 'Response not found', messageAr: 'الرد غير موجود' });
+    if (!r.attendToken) await r.update({ attendToken: crypto.randomUUID() });
+    res.json({ attendUrl: `${_origin()}/forms/attend/${r.attendToken}`, contacts: r.contacts || [] });
+  } catch (e) { _fail(res, e); }
+};
+
+// POST /api/fablab-forms/responses/:responseId/contacts { kind }
+exports.logContact = async (req, res) => {
+  try {
+    const kind = req.body?.kind;
+    if (!CONTACT_KINDS.includes(kind)) return res.status(400).json({ message: 'Unknown message kind', messageAr: 'نوع الرسالة غير معروف' });
+    const r = await FabFormResponse.findByPk(req.params.responseId);
+    if (!r) return res.status(404).json({ message: 'Response not found', messageAr: 'الرد غير موجود' });
+    const entry = { channel: 'whatsapp', kind, at: new Date().toISOString(), by: _who(req) };
+    const contacts = [...(Array.isArray(r.contacts) ? r.contacts : []), entry].slice(-30);
+    await r.update({ contacts });
+    res.json({ contacts });
+  } catch (e) { _fail(res, e); }
+};
+
 // ---------- startup ----------
 
 // Startup: make sure the payment, reminder and English columns exist (older databases), create
@@ -787,6 +818,7 @@ exports.seedFabForms = async () => {
     ['fab_form_responses', 'attendance', 'VARCHAR(10)'],
     ['fab_form_responses', 'attendanceAt', 'TIMESTAMP WITH TIME ZONE'],
     ['fab_form_responses', 'attendToken', 'UUID'],
+    ['fab_form_responses', 'contacts', `JSON NOT NULL DEFAULT '[]'::json`],
     ['payment_submissions', 'formResponseId', 'UUID']
   ]) {
     try {
