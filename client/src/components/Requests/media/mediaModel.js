@@ -90,6 +90,7 @@ export const eventInfo = (e) => {
     case 'brief_pm_returned':
     case 'brief_manager_returned': return { label: `${e.type === 'brief_pm_returned' ? 'إعادة من مسؤول إدارة المشاريع' : 'إعادة من المدير'} إلى منفذ الطلب قبل التصميم`, icon: '↩', tone: 'red' };
     case 'forwarded': return { label: 'حوّلت صفحة الإدارة الطلب إلى المشرف العام على الإعلام', icon: '📤', tone: 'violet' };
+    case 'auto_forwarded': return { label: 'حُوّل مباشرة إلى المشرف العام على الإعلام — معتمد مع مصدره', icon: '📤', tone: 'violet' };
     case 'admin_returned': return { label: 'أعادت صفحة الإدارة الطلب لمنفذ الطلب لاستكمال بياناته', icon: '↩', tone: 'red' };
     case 'design_delivered': return { label: `سلّم التصميم النهائي — الإصدار ${e.designVersion}`, icon: '🎨', tone: 'violet' };
     case 'design_approved': return { label: `اعتمدت صفحة الإدارة التصميم (الإصدار ${e.designVersion}) — أُرسل لمسؤول إدارة المشاريع`, icon: '✓', tone: 'mint' };

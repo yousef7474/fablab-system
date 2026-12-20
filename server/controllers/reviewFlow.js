@@ -696,7 +696,7 @@ const createReviewFlow = (cfg) => {
       const how = isDirect ? ' مباشرةً دون المرور بإدارة المشاريع' : '';
       if (dec.decision === 'approved') {
         sendMail(w.mailTag, to, `${g('اعتُمدت', 'اعتُمد')} ${w.the_} — ${name}`,
-          `<p>اعتمد <b>${esc(reviewer.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])} — الإصدار ${d.currentVersion}) اعتمادًا نهائيًا${how}.</p>${commentBox('ملاحظة:', dec.comment)}${w.approvedNote || ''}`);
+          `<p>اعتمد <b>${esc(reviewer.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])} — الإصدار ${d.currentVersion}) اعتمادًا نهائيًا${how}.</p>${commentBox('ملاحظة:', dec.comment)}${typeof w.approvedNote === 'function' ? w.approvedNote(d) : (w.approvedNote || '')}`);
       } else {
         sendMail(w.mailTag, to, `مطلوب تعديل على ${w.the} — ${name}`,
           `<p>أعاد <b>${esc(reviewer.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (الإصدار ${d.currentVersion}) مع ملاحظات للتعديل:</p>${commentBox('الملاحظات:', dec.comment)}<p>${direct

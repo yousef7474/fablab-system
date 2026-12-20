@@ -2,12 +2,15 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'react-toastify';
 import {
   KINDS, SECTIONS, SOURCES, METHODS, BASES, MAKE, VAT_RATE,
-  normalize, analyze, idOf, getPath, setPath, has, num, money, pct, cleanIban, fmtReqNo, diffData, MANAGER_SECS
+  normalize, analyze, idOf, getPath, setPath, has, num, money, pct, cleanIban, fmtReqNo, diffData, MANAGER_SECS,
+  adPrefill, mediaFromFinance
 } from './frModel';
+import MediaFormFields from '../media/MediaFormFields';
+import '../media/Media.css';
 import { FR_KIND } from './frKind';
 import { normalize as normalizeKit, derive as deriveKit, fmtKitNo, fmtDay, humanSize, statusOf, ar, NOTES } from '../../TrainingKits/kitModel';
 import { AutoArea, Seg, Portal, useBodyLock, Modal, KitHistory } from '../../TrainingKits/KitParts';
-import { uploadFile, downloadFile, printDocument, errorText, KIT_ROUTES } from '../../TrainingKits/kitApi';
+import { uploadFile, downloadFile, printDocument, errorText, KIT_ROUTES, compressImage } from '../../TrainingKits/kitApi';
 import '../../TrainingKits/TrainingKits.css';
 import './Finance.css';
 
@@ -80,7 +83,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   const id = embedded ? embed.kit.kitId : (doc.id || doc.requestId);
   const kitId = embedded ? embed.kit.kitId : null;
 
-  const A = useMemo(() => analyze(data, { datesOptional: inKit, employee: employeeMode }), [data, inKit, employeeMode]);
+  const A = useMemo(() => analyze(data, { datesOptional: inKit, employee: employeeMode, ad: !inKit }), [data, inKit, employeeMode]);
   const C = A.C;
   const locked = embedded ? !!embed.locked : !['draft', 'returned'].includes(doc.status);
   // Who edits which part: the employee all but pricing / funding (the
@@ -91,6 +94,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   const ISS = managerMode ? A.issues.filter(x => MGR_EDIT.includes(x.sec)) : A.issues;
   const canEdit = (sec) => (managerMode ? MGR_EDIT.includes(sec) : !locked && !MANAGER_SECS.includes(sec));
   const secOf = (path) => { const k = String(path).split('.')[0]; return k === 'hospitality' ? 'hosp' : k === 'quotes' || k === 'notes' ? 'quotes' : k; };
+  const [adBusy, setAdBusy] = useState([]);
   const off = (path) => !canEdit(secOf(path));
   const h = data.header;
   const f = data.funding;
@@ -119,7 +123,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
     setSave(s => ({ ...s, state: 'pending' }));
     try {
       if (reviewRef.current) await reviewRef.current.save(latest.current);
-      else await api.put(R.kit(id), { data: latest.current, completion: analyze(latest.current, { employee: true }).pct });
+      else await api.put(R.kit(id), { data: latest.current, completion: analyze(latest.current, { employee: true, ad: true }).pct });
       setSave({ state: 'ok', at: new Date() });
       return true;
     } catch (err) {
@@ -279,6 +283,32 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
     if (q) api.delete(embedded ? KIT_ROUTES.mine.dropFile(kitId, q.fileId) : R.dropFile(id, q.fileId)).catch(() => {});
     removeAt('quotes', j);
   };
+  // ── «طلب تصميم الإعلان»: its images are the request's files ──
+  const addAdImages = async (files) => {
+    const list = Array.from(files || []).filter(x => /^image\//.test(x.type));
+    if (!list.length) { toast.error('اختر صورة بصيغة PNG أو JPG'); return; }
+    for (const file of list) {
+      setAdBusy(b => [...b, file.name]);
+      try {
+        const up = await uploadFile(api, id, await compressImage(file), 'image', R.upload(id));
+        update(n => { n.ad.form.images.push({ fileId: up.fileId, name: up.name, size: up.size, mime: up.mime, caption: '' }); });
+      } catch (err) {
+        toast.error(errorText(err, `تعذّر رفع الصورة ${file.name}`));
+      } finally {
+        setAdBusy(b => b.filter(x => x !== file.name));
+      }
+    }
+  };
+  const removeAdImage = (j) => {
+    const im = data.ad.form.images[j];
+    update(n => { n.ad.form.images.splice(j, 1); });
+    if (im?.fileId) api.delete(R.dropFile(id, im.fileId)).catch(() => {});
+  };
+  const chooseAd = (v) => {
+    if (!canEdit('ad')) return;
+    update(n => { n.ad.wanted = v; if (v === 'yes') adPrefill(n); });
+  };
+
   const fileRoute = (fid) => (managerMode ? (kitReview ? KIT_ROUTES : FR_KIND.routes).admin.file(fid) : embedded ? KIT_ROUTES.mine.file(fid) : R.file(fid));
   const download = (q) => downloadFile(api, fileRoute(q.fileId), q.name).catch(err => toast.error(errorText(err, 'تعذّر التنزيل')));
 
@@ -292,6 +322,8 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   const resubmission = doc.currentVersion > 0;
   const openSubmit = () => {
     if (!has(h.title)) { toast.error('اكتب اسم البرنامج أو النشاط قبل الإرسال'); goto(idOf('header.title')); return; }
+    const adLeft = A.issues.filter(x => x.sec === 'ad');
+    if (adLeft.length) { toast.error(`أكمل «طلب تصميم الإعلان» قبل الإرسال: ${adLeft[0].text}`); goto(adLeft[0].target); return; }
     setSubmitOpen(true);
   };
   const submit = async () => {
@@ -328,6 +360,9 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   };
   const dateIn = (path, label) => (
     <input className="tk-in" type="date" id={idOf(path)} value={val(path)} aria-label={label} disabled={off(path)} onChange={(e) => set(path, e.target.value)} />
+  );
+  const timeIn = (path, label) => (
+    <input className="tk-in ep-time" type="time" id={idOf(path)} value={val(path)} aria-label={label} disabled={off(path)} onChange={(e) => set(path, e.target.value)} />
   );
   const select = (path, opts, o = {}) => (
     <select className="tk-in" id={idOf(path)} value={val(path)} aria-label={o.label} disabled={off(path)} onChange={(e) => set(path, e.target.value)}>
@@ -626,6 +661,42 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
     </section>
   );
 
+  // ── 6. the advertisement's design request (stand-alone request) ──
+  const renderAd = () => {
+    const ad = data.ad;
+    const lockedAd = !canEdit('ad');
+    const C2 = { field, text, area, num: numIn, date: dateIn, time: timeIn, seg, id: idOf, update, get: getPath };
+    const imgs = { api, url: (fid) => fileRoute(fid), add: addAdImages, remove: removeAdImage, busy: adBusy };
+    const fee = mediaFromFinance(data).cost;
+    return (
+      <section className="tk-sec" id="fr-s-ad">
+        {secHead('6', 'طلب تصميم الإعلان', 'هل يحتاج البرنامج إعلانًا؟ إن احتاج، عبّئ طلب التصميم هنا — عند اعتماد المدير لطلب الصرف يُرسل مباشرة إلى المشرف العام على الإعلام لتنفيذ التصميم، بتكلفة البرنامج المعتمدة.', 'ad')}
+        <div className="tk-panel">
+          <span className="tk-lbl" id="fr-ad-wanted-lbl">هل يحتاج البرنامج إعلانًا؟ <span className="tk-req" aria-hidden="true">*</span></span>
+          <div className="fr-ad-pick" id="fr-ad-wanted" role="radiogroup" aria-labelledby="fr-ad-wanted-lbl">
+            {[['yes', '📣', 'نعم، يحتاج إعلانًا', 'أعبّئ طلب التصميم الآن، ويُرسل للإعلام عند الاعتماد'], ['no', '🔕', 'لا يحتاج إعلانًا', 'لا يُنشأ طلب تصميم']].map(([v, ico, t, s]) => (
+              <button key={v} type="button" role="radio" aria-checked={ad.wanted === v} className={`fr-ad-opt ${ad.wanted === v ? 'on' : ''}`} disabled={lockedAd} onClick={() => chooseAd(v)}>
+                <span className="ico" aria-hidden="true">{ico}</span><b>{t}</b><small>{s}</small>
+              </button>
+            ))}
+          </div>
+          {ad.wanted === 'yes' && (
+            <div className="tk-note cyan fr-ad-path">
+              <span className="tk-note-ico">🧭</span>
+              <div><b>مسار الطلب</b>اعتماد المدير لطلب الصرف ← المشرف العام على الإعلام (التصميم) ← صفحة الإدارة ← مسؤول إدارة المشاريع ← المدير. تتابعه من «الطلبات ← طلبات التصميم».</div>
+            </div>
+          )}
+        </div>
+        {ad.wanted === 'yes' && (
+          <div className="tk-panel">
+            {panelHead('بيانات الإعلان', 'نموذج اعتماد طلب تصميم إعلان — الحقول المعلَّمة بـ * مطلوبة قبل الإرسال.')}
+            <MediaFormFields f={ad.form} base="ad.form" c={C2} locked={lockedAd} images={imgs} costKit={{ value: fee }} />
+          </div>
+        )}
+      </section>
+    );
+  };
+
   // ── 7. completion ──
   const renderDone = () => {
     const list = showAll ? ISS : ISS.slice(0, 8);
@@ -661,6 +732,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
     { id: 'fr-s-hosp', n: '3', t: 'الضيافة والبنود الأخرى', key: 'hosp' },
     { id: 'fr-s-pricing', n: employeeMode ? '🔒' : '4', t: employeeMode ? 'التكلفة والتسعير — المدير' : 'التكلفة والتسعير', key: 'pricing' },
     { id: 'fr-s-funding', n: employeeMode ? '🔒' : '5', t: employeeMode ? 'التمويل والصرف — المدير' : 'التمويل والصرف', key: 'funding' },
+    ...(inKit ? [] : [{ id: 'fr-s-ad', n: '6', t: 'طلب تصميم الإعلان', key: 'ad' }]),
     { id: 'fr-done', n: '✓', t: 'اكتمال الطلب', key: 'done' }
   ];
   const lastV = (doc.versions || [])[(doc.versions || []).length - 1];
@@ -742,7 +814,9 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
               </div>
             )}
             {locked && doc.status !== 'approved' && <div className="tk-note cyan"><span className="tk-note-ico">🔒</span><div><b>الطلب عند المدير للمراجعة</b>يكمل المدير التسعير والتمويل والصرف ثم يعتمده. لا يمكن تعديله حتى يصدر القرار.</div></div>}
-            {doc.status === 'approved' && <div className="tk-note mint"><span className="tk-note-ico">✓</span><div><b>اعتمد المدير الطلب</b>يمكنك الآن ربطه بطلب التصميم: عند تعبئة طلب التصميم اختر «طلب صرف معتمد» فتُؤخذ منه تكلفة البرنامج وبياناته.</div></div>}
+            {doc.status === 'approved' && <div className="tk-note mint"><span className="tk-note-ico">✓</span><div><b>اعتمد المدير الطلب</b>{data.ad.wanted === 'yes'
+              ? 'وأُرسل «طلب تصميم الإعلان» المرفق به مباشرة إلى المشرف العام على الإعلام — تابعه من «الطلبات ← طلبات التصميم».'
+              : 'يمكنك ربطه بطلب تصميم: عند تعبئة طلب التصميم اختر «طلب صرف معتمد» فتُؤخذ منه تكلفة البرنامج وبياناته.'}</div></div>}
           </div>
         )}
 
@@ -778,6 +852,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
             {renderHosp()}
             {renderPricing()}
             {renderFunding()}
+            {!inKit && renderAd()}
             {renderDone()}
           </main>
         </div>
@@ -787,7 +862,8 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
         {submitOpen && (
           <Modal onClose={() => !sending && setSubmitOpen(false)} labelledBy="fr-submit-title">
             <h3 id="fr-submit-title">{resubmission ? `إعادة إرسال طلب الصرف — الإصدار ${doc.currentVersion + 1}` : 'إرسال طلب الصرف للمراجعة'}</h3>
-            <p>يُرسل طلب الصرف لـ«{h.title}» (تكلفة البرنامج <b>{money(C.cost)} ر.س</b>) إلى <b>المدير مباشرة</b>: يحدد التسعير والتمويل والصرف، وله تعديل الموارد البشرية، ثم يعتمده ويطبعه ويوقّعه. لا يمكن تعديله أثناء المراجعة.</p>
+            <p>يُرسل طلب الصرف لـ«{h.title}» (تكلفة البرنامج <b>{money(C.cost)} ر.س</b>) إلى <b>المدير مباشرة</b>: يحدد التسعير والتمويل والصرف، وله تعديل الموارد البشرية والضيافة، ثم يعتمده ويطبعه ويوقّعه. لا يمكن تعديله أثناء المراجعة.</p>
+            {data.ad.wanted === 'yes' && <p>📣 ومعه <b>طلب تصميم الإعلان</b>: عند اعتماد المدير يُرسل مباشرة إلى المشرف العام على الإعلام.</p>}
             <div className="tk-stat-row">
               <b>{A.pct}%</b>
               <div>

@@ -2,7 +2,8 @@
 // line, separate from the kits' review flow.
 //
 //   draft ──employee sends──▶ brief_pm ──PM──▶ brief_manager ──manager──▶ intake
-//     (a request approved with its training kit goes straight to intake)
+//     (a request approved with its training kit or its financial request
+//     goes straight to design — createApprovedDesign below)
 //   intake (admin page, reminder email) ──forward──▶ design (the media
 //     supervisor's link /media-desk/:token, email) ──delivers vN──▶ admin_check
 //   admin_check ──admin approves──▶ pm_review ──PM──▶ manager_review ──manager──▶ approved
@@ -404,8 +405,11 @@ exports.mySubmit = async (req, res) => {
     const resend = d.status === 'returned_employee' || (await MediaRequestEvent.count({ where: { requestId: d.requestId } })) > 0;
     if (resend && !note) return bad(res, 400, 'Describe what you changed', 'اكتب ما الذي عدّلته في الطلب قبل إعادة إرساله');
     const withKit = !!d.data?.source?.kitApproved;
-    const briefOk = withKit || (await MediaRequestEvent.count({ where: { requestId: d.requestId, type: 'brief_manager_approved' } })) > 0;
-    const to = briefOk ? 'intake' : 'brief_pm';
+    // Approved with a training kit or a financial request: the brief was
+    // approved with it — straight to the media supervisor.
+    const approvedWith = withKit || !!d.data?.source?.financeApproved;
+    const briefOk = approvedWith || (await MediaRequestEvent.count({ where: { requestId: d.requestId, type: 'brief_manager_approved' } })) > 0;
+    const to = approvedWith ? 'design' : briefOk ? 'intake' : 'brief_pm';
     const pm = to === 'brief_pm' ? await pmEmployee() : null;
     if (to === 'brief_pm' && !pm) return bad(res, 409, 'No project manager is set', 'لم يُحدَّد مسؤول إدارة المشاريع بعد — تواصل مع المدير', { code: 'NO_PM' });
     const type = resend ? 'resubmitted' : 'submitted';
@@ -415,10 +419,15 @@ exports.mySubmit = async (req, res) => {
         type, actorRole: 'employee', actorName: req.employee.name, actorId: req.employee.employeeId,
         note: note || null, data: d.data, statusAfter: to
       }, transaction);
-      await d.update({ status: to, submittedAt: new Date(), lastNote: note || null, lastEventType: type }, { transaction });
+      if (to === 'design') {
+        await addEvent(d, { type: 'auto_forwarded', actorRole: 'employee', actorName: req.employee.name, actorId: req.employee.employeeId, note: approvedNote(d.data?.source), statusAfter: 'design' }, transaction);
+      }
+      await d.update({ status: to, submittedAt: new Date(), lastNote: note || null, lastEventType: to === 'design' ? 'auto_forwarded' : type, ...(to === 'design' && !d.forwardedAt ? { forwardedAt: new Date() } : {}) }, { transaction });
     });
     const name = d.title || 'طلب تصميم';
-    if (to === 'brief_pm') {
+    if (to === 'design') {
+      mailSupervisor(d, { note: [approvedNote(d.data?.source), note].filter(Boolean).join('\n') });
+    } else if (to === 'brief_pm') {
       sendMail(pm.email, `طلب تصميم إعلان للاعتماد — ${name}`,
         `<p>مرحباً ${esc(pm.name)}،</p><p>أرسل <b>${esc(req.employee.name)}</b> طلب تصميم الإعلان <b>«${esc(name)}»</b> (${fmtMediaNo(d.requestNumber)}) لاعتمادك قبل تحويله لفريق الإعلام.</p>
          ${commentBox('ملاحظة:', note)}<p>افتحي «لوحة إدارة المشاريع» ← «طلبات التصميم».</p>`);
@@ -882,6 +891,72 @@ exports.adminDelete = async (req, res) => {
     console.log(`media deleted ${fmtMediaNo(d.requestNumber)} (${d.requestId}) by admin ${req.admin?.adminId}`);
     res.json({ ok: true });
   } catch (err) { fail(res, 'adminDelete')(err); }
+};
+
+// ─────────────── A design request approved with its source ───────────────
+//
+// A training kit («نموذج التصميم الإعلامي للحقيبة») and a financial
+// request («طلب تصميم الإعلان» in it) carry their design request. When the
+// manager approves the kit / financial request, the design request is
+// created here, already approved, with «تكلفة البرنامج» from the approved
+// registration fee, and goes straight to the media supervisor (status
+// design, email with his link) — no second review of the brief, no stop at
+// the admin page. Without dates (optional in a kit) it waits as a draft:
+// the employee adds them and sends it, and it goes straight to the
+// supervisor too (mySubmit). After the design:
+// صفحة الإدارة ← مسؤول إدارة المشاريع ← المدير.
+const approvedNote = (src = {}) => (src.kitApproved
+  ? `معتمد مع الحقيبة التدريبية ${src.kitNo || ''} — حُوّل مباشرة إلى ${SUPERVISOR}.`
+  : src.financeApproved
+    ? `معتمد مع طلب الصرف ${src.financeNo || ''} — حُوّل مباشرة إلى ${SUPERVISOR}.`
+    : '').replace(/\s+—/, ' —');
+
+/**
+ * Inside the approval's transaction.
+ * form: the media form (cost set); files: [{ name, mime, size, content, caption }]
+ * (the images, copied); source: { kitApproved | financeApproved, … };
+ * via: 'الحقيبة التدريبية TK-004' | 'طلب الصرف FR-012'.
+ */
+exports.createApprovedDesign = async ({ employeeId, authorName, title, form: raw, files = [], source, via, reviewerName, transaction }) => {
+  const images = (Array.isArray(raw.images) ? raw.images : []);
+  const ready = !mediaMissing({ ...raw, images: images.length ? images : files.map((f, i) => ({ fileId: `f${i}`, name: f.name })) }).length;
+  await sequelize.query("SELECT pg_advisory_xact_lock(hashtext('media-request-number'))", { transaction });
+  const [rows] = await sequelize.query('SELECT COALESCE(MAX("requestNumber"), 0) + 1 AS next FROM media_requests', { transaction });
+  const now = new Date();
+  const form = { ...raw, images: [] };
+  const d = await MediaRequest.create({
+    requestNumber: Number(rows?.[0]?.next) || 1,
+    employeeId,
+    title: String(title || form.activity || '').trim().slice(0, 250) || null,
+    data: { v: 1, form, source },
+    completion: ready ? 100 : completionOf(raw),
+    status: ready ? 'design' : 'draft',
+    submittedAt: ready ? now : null,
+    forwardedAt: ready ? now : null,
+    lastEventType: ready ? 'auto_forwarded' : null,
+    lastNote: ready ? `من ${via} المعتمد` : `من ${via} المعتمد — أكمل التواريخ والأوقات ثم أرسله، فيصل مباشرة إلى ${SUPERVISOR}`
+  }, { transaction });
+  for (const f of files) {
+    const row = await MediaRequestFile.create({
+      requestId: d.requestId, kind: 'image', name: f.name, mime: f.mime, size: f.size, content: f.content,
+      uploadedByRole: 'employee', uploadedBy: employeeId
+    }, { transaction });
+    form.images.push({ fileId: row.fileId, name: row.name, size: row.size, mime: row.mime || '', caption: f.caption || '' });
+  }
+  const data = { v: 1, form, source };
+  await d.update({ data }, { transaction });
+  if (!ready) return d;
+  await addEvent(d, {
+    type: 'submitted', actorRole: 'employee', actorName: authorName || null, actorId: employeeId,
+    note: `أُرسل تلقائيًا من ${via} بعد اعتماده من ${reviewerName || 'المدير'} — بيانات الإعلان معتمدة معه.`,
+    data, statusAfter: 'design'
+  }, transaction);
+  await addEvent(d, { type: 'auto_forwarded', actorRole: 'manager', actorName: reviewerName || 'المدير', note: approvedNote(source), statusAfter: 'design' }, transaction);
+  // After the approval is saved: the supervisor's email, the admin page's heads-up.
+  transaction.afterCommit(() => {
+    mailSupervisor(d, { note: approvedNote(source) }).catch(err => console.error('media supervisor mail failed:', err.message));
+  });
+  return d;
 };
 
 exports.pmStatus = pmStatus;

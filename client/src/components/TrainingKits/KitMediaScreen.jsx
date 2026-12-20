@@ -113,7 +113,7 @@ const KitMediaScreen = ({ data, update, locked, api, kit, theme, focus, save, on
       <div className="tk-wrap" style={{ display: 'grid', gap: 12, paddingTop: 18 }}>
         <div className="tk-note cyan">
           <span className="tk-note-ico">📣</span>
-          <div><b>نموذج اعتماد طلب تصميم إعلان — ضمن الحقيبة</b>يُحفظ مع الحقيبة ويُراجع ويُعتمد معها. عند اعتماد المدير للحقيبة يُرسل النموذج تلقائيًا إلى فريق التصميم، ويصلك التصميم لمراجعته في «الطلبات ← طلبات التصميم».</div>
+          <div><b>نموذج اعتماد طلب تصميم إعلان — ضمن الحقيبة</b>يُحفظ مع الحقيبة ويُراجع ويُعتمد معها. عند اعتماد المدير للحقيبة يُرسل مباشرة إلى المشرف العام على الإعلام لتنفيذ التصميم، ثم يمر التصميم على صفحة الإدارة ومسؤول إدارة المشاريع والمدير. تتابعه في «الطلبات ← طلبات التصميم».</div>
         </div>
         {locked && <div className="tk-note cyan"><span className="tk-note-ico">🔒</span><div><b>{statusOf(kit).label}</b>النموذج للاطلاع فقط.</div></div>}
 

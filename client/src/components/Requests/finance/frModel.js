@@ -6,6 +6,7 @@
 // change comparison between versions. computeFinance() mirrors the server
 // (server/utils/financialRequestDoc.js).
 import { uid, has, num, getPath, setPath } from '../../TrainingKits/kitUtil';
+import { makeMedia, normalizeMedia, mediaMissing as adFormMissing, MEDIA_FIELDS } from '../media/mediaForm';
 
 export { uid, has, num, getPath, setPath };
 export const idOf = (p) => `frf-${p.replace(/\./g, '-')}`;
@@ -47,7 +48,11 @@ export const blankState = (employee = me()) => ({
   pricing: { incomeRate: 30, fee: '' },
   funding: { source: '', sourceOther: '', budgetLine: '', method: '', methodOther: '', payee: '', bank: '', iban: '', neededBy: '', amount: '', justification: '' },
   quotes: [],
-  notes: ''
+  notes: '',
+  // «طلب تصميم الإعلان» (the stand-alone request): does the programme need
+  // an advertisement ('yes' | 'no'), and its design request — sent to the
+  // media supervisor when the manager approves the financial request.
+  ad: { wanted: '', form: makeMedia() }
 });
 
 /**
@@ -86,7 +91,22 @@ export const normalize = (d) => {
   if (d.managerEdit) s.managerEdit = d.managerEdit; // { by, at } — the manager's part was filled in review
   s.funding = { ...b.funding, ...(d.funding || {}) };
   s.quotes = (Array.isArray(d.quotes) ? d.quotes : []).filter(q => q && q.fileId);
+  const ad = d.ad && typeof d.ad === 'object' ? d.ad : {};
+  s.ad = { wanted: ['yes', 'no'].includes(ad.wanted) ? ad.wanted : '', form: normalizeMedia(ad.form) };
   return s;
+};
+
+// The design request's checks (its cost is the approved registration fee).
+export const AD_OPTS = { costFromFinance: true };
+const AD_CHECKS = 13;
+export const adMissing = (s) => adFormMissing(s.ad.form, 'ad.form', AD_OPTS);
+/** The design request's form, prefilled from the request's data. */
+export const adPrefill = (s) => {
+  const m = mediaFromFinance(s);
+  const f = s.ad.form;
+  const put = (k, v) => { if (!has(f[k]) && has(v)) f[k] = v; };
+  put('activity', m.activity); put('dateFrom', m.dateFrom); put('dateTo', m.dateTo);
+  put('days', m.days); put('beneficiaries', m.beneficiaries); put('implementer', s.header.requester);
 };
 
 // ─────────────── Numbers (same rules as the Excel) ───────────────
@@ -211,6 +231,16 @@ export const analyze = (s, opts = {}) => {
     if (has(f.amount)) chk('funding', (num(f.amount) || 0) > 0, 'المبلغ المطلوب صرفه يجب أن يكون أكبر من صفر', idOf('funding.amount'));
   }
 
+  // opts.ad — the stand-alone request: «طلب تصميم الإعلان».
+  if (opts.ad) {
+    chk('ad', ['yes', 'no'].includes(s.ad.wanted), 'حدد هل يحتاج البرنامج إعلانًا', 'fr-ad-wanted');
+    if (s.ad.wanted === 'yes') {
+      const miss = adMissing(s);
+      miss.forEach(m => chk('ad', false, `طلب التصميم: أكمل «${m.label}»`, idOf(m.path)));
+      for (let i = miss.length; i < AD_CHECKS; i++) chk('ad', true);
+    }
+  }
+
   let done = 0; let total = 0;
   Object.keys(sec).forEach(k => { done += sec[k].done; total += sec[k].total; });
   return { sec, issues, pct: total ? Math.floor((done / total) * 100) : 0, C };
@@ -247,6 +277,13 @@ export const flatten = (raw) => {
   Object.entries(F).forEach(([k, l]) => put(`f.${k}`, `التمويل والصرف › ${l}`, s.funding[k]));
   put('quotes', 'التمويل والصرف › عروض الأسعار', s.quotes.map(q => q.name).join('، '));
   put('notes', 'ملاحظات', s.notes);
+  put('ad.wanted', 'طلب تصميم الإعلان › يحتاج إعلانًا', s.ad.wanted === 'yes' ? 'نعم' : s.ad.wanted === 'no' ? 'لا' : '');
+  if (s.ad.wanted === 'yes') {
+    const f = s.ad.form;
+    MEDIA_FIELDS.filter(([k]) => k !== 'cost').forEach(([k, l]) => put(`ad.${k}`, `طلب تصميم الإعلان › ${l}`, f[k]));
+    f.axes.forEach((a, i) => put(`ad.axis.${a.id}`, `طلب تصميم الإعلان › المحور ${i + 1}`, `${a.title || ''}${has(a.desc) ? ` — ${a.desc}` : ''}`.trim()));
+    put('ad.images', 'طلب تصميم الإعلان › الصور', f.images.map(im => im.caption || im.name).join('، '));
+  }
   return out;
 };
 

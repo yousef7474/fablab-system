@@ -1,12 +1,17 @@
 // Financial requests (طلب صرف مالي — the plan target's «الملف المالي
 // التفصيلي»): the employee costs a programme up to «الضيافة والبنود
-// الأخرى» and sends it straight to the manager (no project manager
-// stage), who fills «التكلفة والتسعير» and «التمويل والصرف», may edit the
-// human resources fully, then approves, prints and signs it. See
-// reviewFlow.js (managerOnly, managerEdit).
-const { FinancialRequest, FinancialRequestVersion, FinancialRequestFile } = require('../models');
-const { renderFinanceDocument, fmtReqNo, managerMissing } = require('../utils/financialRequestDoc');
+// الأخرى», says whether it needs an advertisement and fills its design
+// request («طلب تصميم الإعلان», data.ad), and sends it straight to the
+// manager (no project manager stage), who fills «التكلفة والتسعير» and
+// «التمويل والصرف», may edit the human resources and hospitality fully,
+// then approves, prints and signs it. On approval the design request goes
+// straight to the media supervisor (mediaRequestController.createApprovedDesign).
+// See reviewFlow.js (managerOnly, managerEdit).
+const { FinancialRequestVersion, FinancialRequest, FinancialRequestFile } = require('../models');
+const { renderFinanceDocument, fmtReqNo, managerMissing, computeFinance, feeText } = require('../utils/financialRequestDoc');
+const { mediaMissing } = require('../utils/mediaFormDoc');
 const { createReviewFlow } = require('./reviewFlow');
+const { createApprovedDesign } = require('./mediaRequestController');
 
 const titleOf = (data) => String(data?.header?.title || '').trim().slice(0, 250) || null;
 
@@ -23,6 +28,52 @@ const fileIdsOf = (data) => {
   return ids;
 };
 
+// «طلب تصميم الإعلان»: wanted 'yes' | 'no'; the form's cost is the
+// registration fee the manager approves.
+const AD_OPTS = { costFromFinance: true };
+const adMissing = (data) => {
+  const ad = data?.ad;
+  if (!ad || !['yes', 'no'].includes(ad.wanted)) return ['حدد هل يحتاج البرنامج إعلانًا'];
+  return ad.wanted === 'yes' ? mediaMissing(ad.form, AD_OPTS) : [];
+};
+const checkSubmit = async (d) => {
+  const miss = adMissing(d.data);
+  if (!miss.length) return null;
+  return { status: 400, message: 'The advertisement part is incomplete', messageAr: `أكمل «طلب تصميم الإعلان» قبل الإرسال: ${miss.slice(0, 4).join('، ')}${miss.length > 4 ? '…' : ''}` };
+};
+
+// On the manager's approval: the design request, approved with the
+// financial request, straight to the media supervisor.
+const onApproved = async ({ doc, version, reviewer, transaction }) => {
+  const data = version?.data || doc.data || {};
+  const ad = data.ad;
+  if (!ad || ad.wanted !== 'yes' || mediaMissing(ad.form, AD_OPTS).length) return;
+  const C = computeFinance(data);
+  const no = fmtReqNo(doc.requestNumber);
+  const files = [];
+  for (const im of (Array.isArray(ad.form.images) ? ad.form.images : [])) {
+    if (!im || !im.fileId) continue;
+    const src = await FinancialRequestFile.findOne({ where: { requestId: doc.requestId, fileId: im.fileId }, transaction });
+    if (src) files.push({ name: src.name, mime: src.mime, size: src.size, content: src.content, caption: im.caption || '' });
+  }
+  const h = data.header || {};
+  await createApprovedDesign({
+    employeeId: doc.employeeId,
+    authorName: doc.author?.name || null,
+    title: ad.form.activity || h.title || '',
+    form: { ...ad.form, cost: feeText(C.fee) || ad.form.cost || '', images: [] },
+    files,
+    source: {
+      planId: h.planId || '', planNo: h.planNo || '', planTitle: '', targetId: h.targetId || '', targetName: h.targetName || '',
+      kitId: h.kitId || '', kitNo: h.kitNo || '',
+      financeId: doc.requestId, financeNo: no, financeTitle: doc.title || h.title || '', financeFee: C.fee, financeApproved: true
+    },
+    via: `طلب الصرف ${no}`,
+    reviewerName: reviewer?.name,
+    transaction
+  });
+};
+
 const flow = createReviewFlow({
   Doc: FinancialRequest,
   Version: FinancialRequestVersion,
@@ -37,6 +88,8 @@ const flow = createReviewFlow({
   validData: (data) => !!data.header && Array.isArray(data.projects),
   managerOnly: true,
   managerEdit: { keys: ['staff', 'hospitality', 'pricing', 'funding'], check: managerMissing },
+  checkSubmit,
+  onApproved,
   readyToSend: (data) => !!titleOf(data),
   // The requested amount, for lists (kept in step with the data).
   meta: (d) => ({ amount: d.totalAmount != null ? Number(d.totalAmount) : null }),
@@ -60,8 +113,10 @@ const flow = createReviewFlow({
     logTag: 'finance',
     zipName: 'finance-request',
     notReady: 'اكتب اسم البرنامج أو النشاط قبل الإرسال',
-    managerEditNote: 'يعبّئ المدير «التكلفة والتسعير» و«التمويل والصرف»، ويمكنه تعديل بنود الموارد البشرية، ثم يعتمد الطلب.',
-    approvedNote: '<p>يطبع المدير الطلب ويوقّعه ويختمه، ثم يُحال إلى الإدارة المالية للصرف.</p><p>يمكنك الآن ربطه بطلب التصميم: عند تعبئة طلب التصميم اختر هذا الطلب، فتُؤخذ منه تكلفة البرنامج وبياناته.</p>'
+    managerEditNote: 'يعبّئ المدير «التكلفة والتسعير» و«التمويل والصرف»، ويمكنه تعديل بنود الموارد البشرية والضيافة، ثم يعتمد الطلب.',
+    approvedNote: (d) => `<p>يطبع المدير الطلب ويوقّعه ويختمه، ثم يُحال إلى الإدارة المالية للصرف.</p>${d.data?.ad?.wanted === 'yes'
+      ? '<p>وأُرسل «طلب تصميم الإعلان» المرفق به مباشرة إلى المشرف العام على الإعلام لتنفيذ التصميم، بتكلفة البرنامج المعتمدة — تابعه من «الطلبات ← طلبات التصميم».</p>'
+      : '<p>يمكنك ربطه بطلب تصميم: عند تعبئة طلب التصميم اختر هذا الطلب، فتُؤخذ منه تكلفة البرنامج وبياناته.</p>'}`
   }
 });
 

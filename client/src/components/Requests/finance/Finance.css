@@ -61,3 +61,20 @@
 
 /* The manager's part (pricing / funding) — a note above the section */
 .fr .fr-mgr-note { margin: 0 0 14px; }
+
+/* «طلب تصميم الإعلان»: does the programme need an advertisement? */
+.fr .fr-ad-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+.fr .fr-ad-opt {
+  display: grid; justify-items: start; gap: 4px; padding: 14px 16px; text-align: start;
+  border-radius: 14px; border: 1.5px solid var(--tk-line); background: var(--tk-panel-2); color: var(--tk-ink);
+  font: inherit; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s;
+}
+.fr .fr-ad-opt .ico { font-size: 20px; line-height: 1; }
+.fr .fr-ad-opt b { font-size: 15px; }
+.fr .fr-ad-opt small { color: var(--tk-ink-2); font-size: 12.5px; }
+.fr .fr-ad-opt:hover:not(:disabled) { border-color: var(--tk-border-hover); transform: translateY(-1px); }
+.fr .fr-ad-opt:focus-visible { outline: 2px solid var(--tk-cyan); outline-offset: 2px; }
+.fr .fr-ad-opt.on { border-color: var(--tk-red); background: var(--tk-red-soft); box-shadow: var(--tk-shadow-sm); }
+.fr .fr-ad-opt:disabled { cursor: default; opacity: .75; }
+.fr .fr-ad-path { margin-top: 14px; }
+@media (max-width: 560px) { .fr .fr-ad-pick { grid-template-columns: 1fr; } }

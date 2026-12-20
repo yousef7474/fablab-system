@@ -3,8 +3,8 @@
 // — project manager, then manager; or the manager directly. Whoever opens
 // a sent kit chooses who reviews it (themselves or the other). See
 // reviewFlow.js.
-const { sequelize } = require('../config/database');
-const { TrainingKit, TrainingKitVersion, TrainingKitFile, MediaRequest, MediaRequestEvent, MediaRequestFile } = require('../models');
+const { TrainingKit, TrainingKitVersion, TrainingKitFile } = require('../models');
+const { createApprovedDesign } = require('./mediaRequestController');
 const { renderKitDocument, renderKitPart, fmtKitNo } = require('../utils/trainingKitDoc');
 const { computeFinance, managerMissing, feeText } = require('../utils/financialRequestDoc');
 const { financeMissing } = require('../utils/trainingKitForms');
@@ -39,13 +39,12 @@ const checkSubmit = async (d) => {
 };
 
 // On the manager's final approval the kit's media form becomes a design
-// request that goes straight to the design team (status 'design'); its
-// images are copied from the kit. Approved with the kit, it needs no
-// second PM / manager round: when the employee accepts the delivered
-// design it is approved (mediaRequestController.myCheck, source.kitApproved).
-// The kit's dates and times are optional: without them the request waits
-// as a draft in the employee's «طلبات التصميم» — they add the dates and
-// send it, and it goes straight to the admin page (mySubmit, kitApproved).
+// request approved with the kit, that goes straight to the media
+// supervisor (mediaRequestController.createApprovedDesign); its images are
+// copied from the kit. The kit's dates and times are optional: without
+// them the request waits as a draft in the employee's «طلبات التصميم» —
+// they add the dates and send it, and it goes straight to the supervisor.
+// After the design: صفحة الإدارة ← مسؤول إدارة المشاريع ← المدير.
 const onApproved = async ({ doc, version, reviewer, transaction }) => {
   const data = version?.data || doc.data || {};
   const media = data.forms?.media;
@@ -54,41 +53,25 @@ const onApproved = async ({ doc, version, reviewer, transaction }) => {
   // kit's finance form.
   const fin = data.forms?.finance;
   const fee = fin && fin.header ? computeFinance(fin).fee : null;
-  const raw = fee != null ? { ...media, cost: feeText(fee) } : media;
-  const dated = !mediaMissing(raw).length;
-  const form = { ...raw, images: [] };
+  const form = fee != null ? { ...media, cost: feeText(fee) } : { ...media };
   const kitNo = fmtKitNo(doc.kitNumber);
-  await sequelize.query("SELECT pg_advisory_xact_lock(hashtext('media-request-number'))", { transaction });
-  const [rows] = await sequelize.query('SELECT COALESCE(MAX("requestNumber"), 0) + 1 AS next FROM media_requests', { transaction });
-  const req = await MediaRequest.create({
-    requestNumber: Number(rows?.[0]?.next) || 1,
-    employeeId: doc.employeeId,
-    title: String(form.activity || data.card?.name || '').trim().slice(0, 250) || null,
-    data: { v: 1, form, source: { planId: '', planNo: '', planTitle: '', targetId: '', targetName: '', kitId: doc.kitId, kitNo, kitTitle: data.card?.name || '', kitApproved: true } },
-    completion: dated ? 100 : Math.floor(((14 - mediaMissing(raw).length) / 14) * 100),
-    status: dated ? 'design' : 'draft',
-    submittedAt: dated ? new Date() : null,
-    lastEventType: dated ? 'submitted' : null,
-    lastNote: dated ? `من الحقيبة ${kitNo} المعتمدة` : `من الحقيبة ${kitNo} المعتمدة — أكمل التواريخ والأوقات ثم أرسله، فيصل مباشرة إلى صفحة الإدارة`
-  }, { transaction });
-  for (const im of (Array.isArray(raw.images) ? raw.images : [])) {
+  const files = [];
+  for (const im of (Array.isArray(media.images) ? media.images : [])) {
     if (!im || !im.fileId) continue;
     const src = await TrainingKitFile.findOne({ where: { kitId: doc.kitId, fileId: im.fileId }, transaction });
-    if (!src) continue;
-    const f = await MediaRequestFile.create({
-      requestId: req.requestId, kind: 'image', name: src.name, mime: src.mime, size: src.size, content: src.content,
-      uploadedByRole: 'employee', uploadedBy: doc.employeeId
-    }, { transaction });
-    form.images.push({ fileId: f.fileId, name: f.name, size: f.size, mime: f.mime || '', caption: im.caption || '' });
+    if (src) files.push({ name: src.name, mime: src.mime, size: src.size, content: src.content, caption: im.caption || '' });
   }
-  const finalData = { ...req.data, form };
-  await req.update({ data: finalData }, { transaction });
-  if (!dated) return;
-  await MediaRequestEvent.create({
-    requestId: req.requestId, seq: 1, type: 'submitted', actorRole: 'employee', actorName: doc.author?.name || null, actorId: doc.employeeId,
-    note: `أُرسل تلقائيًا من الحقيبة التدريبية ${kitNo} بعد اعتمادها من ${reviewer?.name || 'المدير'} — النموذج معتمد مع الحقيبة.`,
-    data: finalData, statusAfter: 'design'
-  }, { transaction });
+  await createApprovedDesign({
+    employeeId: doc.employeeId,
+    authorName: doc.author?.name || null,
+    title: form.activity || data.card?.name || '',
+    form: { ...form, images: [] },
+    files,
+    source: { planId: '', planNo: '', planTitle: '', targetId: '', targetName: '', kitId: doc.kitId, kitNo, kitTitle: data.card?.name || '', kitApproved: true },
+    via: `الحقيبة التدريبية ${kitNo}`,
+    reviewerName: reviewer?.name,
+    transaction
+  });
 };
 
 // Every fileId the kit data refers to — reference images, attachment
