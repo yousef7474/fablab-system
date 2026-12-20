@@ -1,0 +1,199 @@
+/* =============================================================
+   Admin «الشهادات» (Certificates/*.jsx) — in the FabForms studio look:
+   reuses .ffa / .ffa-cert (FabFormsTab.css, FabFormCertificates.css);
+   --fx-* tokens follow the light / dark theme.
+   ============================================================= */
+:root:root .fx .crt .crt-switch { justify-self: start; }
+:root:root .fx .crt .crt-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+:root:root .fx .crt .crt-bar .ffa-search { flex: 1 1 260px; }
+:root:root .fx .crt .crt-req { color: var(--fx-red); font-weight: 700; }
+:root:root .fx .crt .crt-sep { height: 1px; background: var(--fx-line); margin: 2px 0; }
+:root:root .fx .crt .crt-types { flex-wrap: wrap; }
+:root:root .fx .crt .crt-muted { font-size: 12px; color: var(--fx-ink-3); line-height: 1.7; }
+:root:root .fx .crt .crt-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--fx-ink-2); cursor: pointer; }
+:root:root .fx .crt .crt-check input { width: 17px; height: 17px; accent-color: var(--fx-red); margin: 0; }
+
+/* ---------- the list of certificate batches ---------- */
+:root:root .fx .crt-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+:root:root .fx .crt-card { padding: 0; gap: 0; }
+:root:root .fx .crt-card-main {
+  display: grid; gap: 10px; padding: 18px 20px 14px; text-align: start;
+  background: none; border: 0; color: inherit; font: inherit; cursor: pointer; border-radius: var(--fx-r) var(--fx-r) 0 0;
+}
+:root:root .fx .crt-card-main:hover h3 { color: var(--fx-red-ink); }
+:root:root .fx .crt-card-main:focus-visible { outline: 2px solid var(--fx-navy); outline-offset: -2px; }
+:root:root .fx .crt-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+:root:root .fx .crt-type { font: 600 11.5px var(--fx-font); padding: 3px 10px; border-radius: 999px; background: var(--fx-navy-soft); color: var(--fx-navy-ink); }
+:root:root .fx .crt-type.t-meeting { background: var(--fx-green-soft); color: var(--fx-green-ink); }
+:root:root .fx .crt-type.t-course { background: var(--fx-amber-soft); color: var(--fx-ink); }
+:root:root .fx .crt-type.t-visit, :root:root .fx .crt-type.t-event { background: var(--fx-red-soft); color: var(--fx-red-ink); }
+:root:root .fx .crt-day { font-size: 12px; color: var(--fx-ink-3); font-variant-numeric: tabular-nums; }
+:root:root .fx .crt-card-main h3 { font: 600 16px/1.5 var(--fx-font); transition: color .2s; }
+:root:root .fx .crt-card-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--fx-ink-2); }
+:root:root .fx .crt-card-meta b { color: var(--fx-ink); font-variant-numeric: tabular-nums; }
+:root:root .fx .crt-card-meta .crt-tpl { color: var(--fx-ink-3); }
+:root:root .fx .crt-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px 8px 20px; border-top: 1px solid var(--fx-line); }
+:root:root .fx .crt-card-foot small { font-size: 12px; color: var(--fx-ink-3); }
+
+/* ---------- one batch: people ---------- */
+:root:root .fx .crt .crt-count { font: 600 12px var(--fx-font); padding: 2px 8px; margin-inline-start: 6px; border-radius: 999px; background: var(--fx-surface-3); color: var(--fx-ink-2); }
+:root:root .fx .crt .crt-add { display: flex; gap: 8px; }
+:root:root .fx .crt .crt-add input {
+  flex: 1; min-width: 0; height: 38px; padding: 0 12px; border-radius: 10px;
+  border: 1px solid var(--fx-line-2); background: var(--fx-surface-2); color: var(--fx-ink); font: 500 14px var(--fx-font);
+}
+:root:root .fx .crt .crt-add input:focus { outline: none; border-color: var(--fx-navy); background: var(--fx-surface); box-shadow: 0 0 0 3px var(--fx-navy-soft); }
+:root:root .fx .crt .ffa-cert-g button.auto { opacity: .55; }
+:root:root .fx .crt .ffa-cert-list .crt-del:hover:not(:disabled) { color: var(--fx-red-ink); }
+:root:root .fx .ffa-cert-frame.portrait { aspect-ratio: 210 / 297; width: min(100%, calc(72vh * 210 / 297)); margin-inline: auto; }
+
+/* ---------- import ---------- */
+:root:root .fx .crt-import { width: min(860px, 100%); }
+:root:root .fx .crt-import .ffa-modal-head .ffa-seg { flex-wrap: wrap; }
+:root:root .fx .crt-imp-body { display: grid; gap: 16px; }
+:root:root .fx .crt-imp-body .ffa-field textarea { min-height: 200px; }
+:root:root .fx .crt-drop {
+  display: grid; justify-items: center; gap: 6px; width: 100%; padding: 26px 16px;
+  border: 1.5px dashed var(--fx-line-2); border-radius: 14px; background: var(--fx-surface-2); color: var(--fx-ink-2);
+  font: inherit; cursor: pointer; transition: border-color .2s, background .2s;
+}
+:root:root .fx .crt-drop svg { width: 26px; height: 26px; color: var(--fx-red); }
+:root:root .fx .crt-drop b { color: var(--fx-ink); font-size: 14.5px; }
+:root:root .fx .crt-drop small { font-size: 12px; color: var(--fx-ink-3); }
+:root:root .fx .crt-drop:hover { border-color: var(--fx-red); background: var(--fx-red-soft); }
+:root:root .fx .crt-imp-excel { display: grid; gap: 14px; }
+:root:root .fx .crt-imp-excel .ffa-cert-two { align-items: end; }
+:root:root .fx .crt-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+:root:root .fx .crt-imp-src { display: grid; gap: 12px; }
+:root:root .fx .crt-src-list { list-style: none; margin: 0; padding: 4px; display: grid; gap: 4px; max-height: 280px; overflow: auto; border: 1px solid var(--fx-line); border-radius: 12px; background: var(--fx-surface-2); }
+:root:root .fx .crt-src-list button {
+  display: grid; gap: 2px; width: 100%; padding: 9px 12px; text-align: start; border-radius: 9px;
+  border: 1px solid transparent; background: none; color: var(--fx-ink); font: inherit; cursor: pointer;
+}
+:root:root .fx .crt-src-list button b { font-size: 14px; font-weight: 600; }
+:root:root .fx .crt-src-list button small { font-size: 12px; color: var(--fx-ink-3); }
+:root:root .fx .crt-src-list button:hover { background: var(--fx-surface); }
+:root:root .fx .crt-src-list button.on { background: var(--fx-surface); border-color: var(--fx-red); box-shadow: var(--fx-shadow-sm); }
+:root:root .fx .crt-imp-preview { padding: 12px 14px; border-radius: 12px; background: var(--fx-surface-2); border: 1px solid var(--fx-line); font-size: 13.5px; }
+:root:root .fx .crt-imp-preview ol { margin: 8px 0 0; padding-inline-start: 22px; display: grid; gap: 3px; color: var(--fx-ink-2); }
+:root:root .fx .crt-imp-preview li.more { list-style: none; color: var(--fx-ink-3); }
+:root:root .fx .crt-imp-preview i { font-style: normal; font-size: 11px; margin-inline-start: 8px; padding: 1px 7px; border-radius: 999px; background: var(--fx-navy-soft); color: var(--fx-navy-ink); }
+:root:root .fx .crt-imp-preview i.g-f { background: var(--fx-red-soft); color: var(--fx-red-ink); }
+:root:root .fx .crt-imp-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+:root:root .fx .crt-imp-actions { display: flex; gap: 8px; margin-inline-start: auto; }
+
+/* ---------- designs ---------- */
+:root:root .fx .crt-designs { display: grid; gap: 18px; }
+:root:root .fx .crt-guide {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; align-items: center;
+  padding: 18px 22px; border-radius: var(--fx-r); border: 1px solid var(--fx-line);
+  background: radial-gradient(520px 200px at 0% 0%, var(--fx-navy-soft), transparent 70%), var(--fx-surface); box-shadow: var(--fx-shadow);
+}
+:root:root .fx .crt-guide h4 { font: 600 15.5px/1.4 var(--fx-font); margin-bottom: 8px; }
+:root:root .fx .crt-guide ol { margin: 0; padding-inline-start: 20px; display: grid; gap: 4px; font-size: 13.5px; line-height: 1.8; color: var(--fx-ink-2); }
+:root:root .fx .crt-guide b { color: var(--fx-ink); }
+:root:root .fx .crt-guide p { margin-top: 8px; font-size: 13px; color: var(--fx-green-ink); font-weight: 600; }
+:root:root .fx .crt-guide-act { display: grid; justify-items: center; gap: 6px; }
+:root:root .fx .crt-guide-act small { font-size: 12px; color: var(--fx-ink-3); }
+:root:root .fx .crt-design-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+:root:root .fx .crt-design {
+  display: grid; grid-template-rows: auto 1fr auto; gap: 10px; padding: 12px; min-width: 0;
+  border-radius: var(--fx-r); border: 1px solid var(--fx-line); background: var(--fx-surface); box-shadow: var(--fx-shadow);
+}
+:root:root .fx .crt-design-open { padding: 0; border: 0; background: none; cursor: pointer; border-radius: 10px; }
+:root:root .fx .crt-design-open:focus-visible { outline: 2px solid var(--fx-navy); outline-offset: 2px; }
+:root:root .fx .crt-thumb { aspect-ratio: 297 / 210; display: grid; place-items: center; border-radius: 10px; overflow: hidden; background: var(--fx-surface-2); border: 1px solid var(--fx-line); }
+:root:root .fx .crt-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; background: #fff; transition: transform .4s var(--fx-ease); }
+:root:root .fx .crt-thumb.portrait img { width: auto; height: 100%; }
+:root:root .fx .crt-design-open:hover .crt-thumb img { transform: scale(1.03); }
+:root:root .fx .crt-thumb-ph { width: 40%; height: 6px; border-radius: 4px; background: var(--fx-surface-3); }
+:root:root .fx .crt-design-info h4 { font: 600 14.5px/1.5 var(--fx-font); }
+:root:root .fx .crt-design-info small { font-size: 12px; color: var(--fx-ink-3); }
+:root:root .fx .crt-design-tools { display: flex; align-items: center; gap: 6px; }
+:root:root .fx .crt-design-tools .ffa-btn:first-child { flex: 1; }
+:root:root .fx .crt-design-add {
+  grid-template-rows: none; align-content: center; justify-items: center; gap: 6px; min-height: 220px; cursor: pointer;
+  border-style: dashed; border-width: 1.5px; background: var(--fx-surface-2); color: var(--fx-ink-2); font: inherit; box-shadow: none;
+}
+:root:root .fx .crt-design-add svg { width: 28px; height: 28px; color: var(--fx-red); }
+:root:root .fx .crt-design-add b { color: var(--fx-ink); }
+:root:root .fx .crt-design-add small { font-size: 12px; color: var(--fx-ink-3); }
+:root:root .fx .crt-design-add:hover { border-color: var(--fx-red); }
+
+/* ---------- the design editor ---------- */
+:root:root .fx .crt-dz-name { gap: 2px; }
+:root:root .fx .crt-dz-name input {
+  width: min(420px, 100%); height: 36px; padding: 0 10px; border-radius: 10px;
+  border: 1px solid transparent; background: transparent; color: var(--fx-ink); font: 600 17px var(--fx-font);
+}
+:root:root .fx .crt-dz-name input:hover { border-color: var(--fx-line-2); }
+:root:root .fx .crt-dz-name input:focus { outline: none; border-color: var(--fx-navy); background: var(--fx-surface); box-shadow: 0 0 0 3px var(--fx-navy-soft); }
+:root:root .fx .crt-dz { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 18px; align-items: start; }
+:root:root .fx .crt-dz-stage { display: grid; gap: 10px; position: sticky; top: 12px; min-width: 0; }
+:root:root .fx .crt-dz-hint { font-size: 12.5px; color: var(--fx-ink-3); }
+:root:root .fx .crt-canvas {
+  position: relative; width: 100%; background: #fff; border-radius: 6px; overflow: hidden;
+  box-shadow: 0 14px 40px rgba(15, 23, 42, .18); border: 1px solid var(--fx-line); user-select: none; touch-action: none;
+}
+:root:root .fx .crt-canvas:focus-visible { outline: 3px solid var(--fx-navy-soft); outline-offset: 3px; }
+:root:root .fx .crt-canvas > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+:root:root .fx .crt-canvas > .ffa-loading { position: absolute; inset: 0; display: grid; place-items: center; }
+:root:root .fx .crt-guide-v { position: absolute; top: 0; bottom: 0; left: 50%; width: 0; border-left: 1px dashed #fa136e; pointer-events: none; z-index: 3; }
+:root:root .fx .crt-box { position: absolute; cursor: move; outline: 1px dashed rgba(42, 79, 124, .45); outline-offset: 0; touch-action: none; direction: rtl; }
+:root:root .fx .crt-box:hover { outline-color: rgba(42, 79, 124, .9); background: rgba(42, 79, 124, .04); }
+:root:root .fx .crt-box.sel { outline: 2px solid #2a4f7c; background: rgba(42, 79, 124, .06); z-index: 2; }
+:root:root .fx .crt-box.off { opacity: .35; }
+:root:root .fx .crt-box.over { outline-color: #d97706; }
+:root:root .fx .crt-box.over.sel { outline: 2px solid #d97706; }
+:root:root .fx .crt-box-text { width: 100%; overflow: hidden; pointer-events: none; }
+:root:root .fx .crt-box.fit-line .crt-box-text { height: 100%; white-space: nowrap; }
+:root:root .fx .crt-box.fit-box .crt-box-text { height: 100%; display: flex; flex-direction: column; justify-content: center; }
+:root:root .fx .crt-box.fit-lines .crt-box-text > div { white-space: nowrap; overflow: hidden; }
+:root:root .fx .crt-box-tag {
+  position: absolute; bottom: 100%; inset-inline-start: -1px; margin-bottom: 2px; padding: 1px 7px; border-radius: 5px 5px 5px 0;
+  font: 600 10.5px/1.6 var(--fx-font); color: #fff; background: rgba(42, 79, 124, .85); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .15s;
+}
+:root:root .fx .crt-box:hover .crt-box-tag, :root:root .fx .crt-box.sel .crt-box-tag { opacity: 1; }
+:root:root .fx .crt-h { position: absolute; width: 12px; height: 12px; border-radius: 3px; background: #fff; border: 2px solid #2a4f7c; z-index: 3; touch-action: none; }
+:root:root .fx .crt-h.h-nw { top: -7px; left: -7px; cursor: nwse-resize; }
+:root:root .fx .crt-h.h-ne { top: -7px; right: -7px; cursor: nesw-resize; }
+:root:root .fx .crt-h.h-sw { bottom: -7px; left: -7px; cursor: nesw-resize; }
+:root:root .fx .crt-h.h-se { bottom: -7px; right: -7px; cursor: nwse-resize; }
+:root:root .fx .crt-dz-panel { display: grid; gap: 14px; min-width: 0; }
+:root:root .fx .crt-dz-panel .ffa-cert-card { gap: 12px; padding: 16px; }
+:root:root .fx .crt-dz-fields { display: flex; flex-wrap: wrap; gap: 6px; }
+:root:root .fx .crt-dz-fields button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--fx-line-2); background: var(--fx-surface-2); color: var(--fx-ink-2); font: 600 12.5px var(--fx-font); cursor: pointer;
+}
+:root:root .fx .crt-dz-fields button.on { background: var(--fx-navy); border-color: var(--fx-navy); color: #fff; }
+:root:root .fx .crt-dz-fields button.off { text-decoration: line-through; opacity: .7; }
+:root:root .fx .crt-dz-fields small { font-size: 10.5px; font-weight: 600; opacity: .8; }
+:root:root .fx .crt-dz-fields small.w { color: #d97706; }
+:root:root .fx .crt-dz-fields button.on small.w { color: #fde68a; }
+:root:root .fx .crt-dz-props input[type="range"] { accent-color: var(--fx-red); height: auto; padding: 0; border: 0; background: none; box-shadow: none; }
+:root:root .fx .crt-colors { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+:root:root .fx .crt-colors button { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--fx-surface); box-shadow: 0 0 0 1px var(--fx-line-2); cursor: pointer; padding: 0; }
+:root:root .fx .crt-colors button.on { box-shadow: 0 0 0 2px var(--fx-red); }
+:root:root .fx .crt-color-pick { position: relative; width: 26px; height: 26px; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 1px var(--fx-line-2); background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); cursor: pointer; }
+:root:root .fx .crt-color-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+:root:root .fx .crt-dz-pos { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+:root:root .fx .crt-dz-pos small { font-size: 11.5px; color: var(--fx-ink-3); font-variant-numeric: tabular-nums; direction: ltr; }
+:root:root .fx .crt-warn { font-size: 12.5px; line-height: 1.7; color: var(--fx-ink); padding: 8px 10px; border-radius: 10px; background: var(--fx-amber-soft); }
+:root:root .fx .crt-fonts { display: grid; gap: 8px; }
+:root:root .fx .crt-fonts > small { font-size: 12px; color: var(--fx-ink-3); line-height: 1.7; }
+:root:root .fx .crt-font-row { display: grid; grid-template-columns: 82px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; font-size: 12.5px; }
+:root:root .fx .crt-font-row > span { color: var(--fx-ink-2); font-weight: 600; }
+:root:root .fx .crt-font-row > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; direction: ltr; text-align: end; }
+:root:root .fx .crt-font-row > small { color: var(--fx-ink-3); }
+:root:root .fx .crt-preview { width: min(1040px, 100%); }
+
+@media (max-width: 1100px) {
+  :root:root .fx .crt-dz { grid-template-columns: minmax(0, 1fr); }
+  :root:root .fx .crt-dz-stage { position: static; }
+}
+@media (max-width: 720px) {
+  :root:root .fx .crt-guide { grid-template-columns: minmax(0, 1fr); }
+  :root:root .fx .crt-cols { grid-template-columns: minmax(0, 1fr); }
+  :root:root .fx .crt .crt-add { flex-wrap: wrap; }
+}

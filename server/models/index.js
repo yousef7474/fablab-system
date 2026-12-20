@@ -83,6 +83,8 @@ const PaymentCoupon = require('./PaymentCoupon');
 const FabForm = require('./FabForm');
 const FabFormResponse = require('./FabFormResponse');
 const FabFormCheckin = require('./FabFormCheckin');
+const CertificateTemplate = require('./CertificateTemplate');
+const CertificateBatch = require('./CertificateBatch');
 const WorkspaceRequest = require('./WorkspaceRequest');
 const WorkspaceDayLog = require('./WorkspaceDayLog');
 const WorkspaceAttendance = require('./WorkspaceAttendance');
@@ -1669,6 +1671,8 @@ module.exports = {
   FabForm,
   FabFormResponse,
   FabFormCheckin,
+  CertificateTemplate,
+  CertificateBatch,
   WorkspaceRequest,
   WorkspaceDayLog,
   WorkspaceAttendance,

@@ -6,6 +6,7 @@ const { rateLimited } = require('../utils/siteContent');
 const { FormError, validateFields, cleanAnswers, respondentOf, LIQAA_FORM, LIQAA_SURVEY } = require('../utils/fabForms');
 const { sendFormConfirmation } = require('../utils/fabFormEmail');
 const { KINDS: CERT_KINDS, TOKENS: CERT_TOKENS, normalizeCertificate, personLines, renderCertificates, hasLicensedFont } = require('../utils/fabFormCertificate');
+const { templateFor, templateChoices } = require('./certificateController');
 const { _closedReason: payClosedReason, createPayment, afterPayment, paymentResult, publicPageInfo } = require('./paymentPageController');
 
 // FabLab forms (admin "نماذج فاب لاب"): the admin builds a form, shares
@@ -406,7 +407,8 @@ exports.getCertificate = async (req, res) => {
       kinds: Object.entries(CERT_KINDS).map(([key, k]) => ({ key, label: k.label, title: k.title, body: k.body })),
       tokens: CERT_TOKENS,
       eventDay: _attendDays(form)[0] || '',
-      licensedFont: hasLicensedFont()
+      licensedFont: hasLicensedFont(),
+      templates: await templateChoices()
     });
   } catch (e) { _fail(res, e); }
 };
@@ -458,7 +460,8 @@ exports.certificates = async (req, res) => {
       }
       people = list.map(r => personLines(cert, form, { ...r.toJSON(), attended: daysOf[r.responseId] || [] }, overrides[r.responseId] || {}, eventDay));
     }
-    const html = renderCertificates({ cert, people, autoPrint: !!b.autoPrint, embed: !!b.sample, docTitle: `${cert.title} — ${form.title}` });
+    const tpl = await templateFor(cert.templateId);
+    const html = renderCertificates({ cert, people, tpl, autoPrint: !!b.autoPrint, embed: !!b.sample, docTitle: `${cert.title} — ${form.title}` });
     res.set('Content-Type', 'text/html; charset=utf-8').set('Cache-Control', 'no-store').send(html);
   } catch (e) { _fail(res, e); }
 };

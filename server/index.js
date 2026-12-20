@@ -107,6 +107,8 @@ app.use('/api/payment-pages', paymentPageAdminRoutes);
 // FabLab forms: public /forms/:slug + the admin "نماذج فاب لاب" tab.
 app.use('/api/forms', fabFormPublicRoutes);
 app.use('/api/fablab-forms', fabFormAdminRoutes);
+// Admin «الشهادات»: certificates for any workshop or meeting + the certificate designs.
+app.use('/api/certificates', require('./routes/certificateRoutes'));
 // Workspace registration: public /workspace page + admin/manager review.
 app.use('/api/public/workspace', workspacePublicRoutes);
 app.use('/api/workspace-requests', workspaceRequestRoutes);

@@ -339,16 +339,27 @@ function cleanBox(b, d) {
   };
 }
 
-// A default layout for a new design of w × h (a centred column), scaled
-// from the built-in one.
+// A default layout for a new design of w × h: a centred column, with the
+// built-in design's type sizes (relative to the page's short side) and
+// the two signatories at the bottom corners.
 function defaultLayout(w, h, orientation) {
   const land = orientation !== 'portrait';
-  const sx = w / BUILTIN.width;
-  const sy = h / BUILTIN.height;
+  const m = Math.min(w, h) / BUILTIN.height; // the built-in sizes are on its 1055 px short side
+  const L = BUILTIN.layout;
+  const size = (k) => L[k].size * m;
+  const box = (k, bw, y, bh, extra = {}) => cleanBox({ ...L[k], x: (w - bw) / 2, y, w: bw, h: bh, size: size(k), align: 'center', ...extra });
   const out = {};
-  for (const [k, b] of Object.entries(BUILTIN.layout)) {
-    out[k] = cleanBox({ ...b, x: b.x * sx, y: b.y * sy, w: b.w * sx, h: b.h * sy, size: b.size * Math.min(sx, sy) * (land ? 1 : 0.9) });
-  }
+  let y = h * (land ? 0.15 : 0.13);
+  out.title = box('title', w * 0.62, y, size('title') * 1.05); y += out.title.h + h * (land ? 0.06 : 0.05);
+  out.intro = box('intro', w * 0.6, y, size('intro') * 1.5); y += out.intro.h + h * 0.02;
+  out.name = box('name', w * 0.72, y, size('name') * 1.2); y += out.name.h + h * 0.025;
+  const sigH = size('signer1') * 1.5 * 2 + 6 * m;
+  const sigY = h * (land ? 0.8 : 0.83);
+  out.body = box('body', w * 0.8, y, Math.max(size('body') * 3, sigY - y - h * 0.04));
+  const sw = w * (land ? 0.34 : 0.4);
+  out.signer1 = cleanBox({ ...L.signer1, x: w - w * 0.06 - sw, y: sigY, w: sw, h: sigH, size: size('signer1'), align: 'center' });
+  out.signer2 = cleanBox({ ...L.signer2, x: w * 0.06, y: sigY, w: sw, h: sigH, size: size('signer2'), align: 'center' });
+  out.stamp = box('stamp', w * 0.18, sigY, size('stamp') * 1.5);
   return out;
 }
 

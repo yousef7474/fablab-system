@@ -182,7 +182,7 @@ const FabFormCertificates = ({ formId, manager, onBack }) => {
         </button>
         <div className="ffa-resp-title">
           <h3>الشهادات · {form?.title || '…'}</h3>
-          <span>{data ? `${people.length} مسجّلًا · مقاس A4 أفقي بتصميم فاب لاب الأحساء` : ''}</span>
+          <span>{data && meta && draft ? `${people.length} مسجّلًا · مقاس A4 ${(meta.templates || []).find(t => t.templateId === draft.templateId)?.orientation === 'portrait' ? 'طولي' : 'أفقي'} · ${(meta.templates || []).find(t => t.templateId === draft.templateId)?.name || 'التصميم الأساسي'}` : ''}</span>
         </div>
         <div className="ffa-resp-tools">
           <button type="button" className="ffa-btn primary" disabled={!chosen.length || printing || !draft} onClick={() => printList(chosen)}>
@@ -202,6 +202,14 @@ const FabFormCertificates = ({ formId, manager, onBack }) => {
                 : <small>يحفظها المدير — تعديلاتك هنا للطباعة الآن فقط</small>}
             </header>
 
+            <label className="ffa-field">
+              <span>التصميم</span>
+              <select value={draft.templateId} onChange={(e) => set('templateId', e.target.value)}>
+                {(meta.templates || []).map(t => <option key={t.templateId} value={t.templateId}>{t.name}{t.orientation === 'portrait' ? ' · طولي' : ''}</option>)}
+                {!(meta.templates || []).some(t => t.templateId === draft.templateId) && <option value={draft.templateId}>التصميم الأساسي (المحفوظ حُذف)</option>}
+              </select>
+              <small>تُضاف التصاميم من تبويب «الشهادات» ← «تصاميم الشهادات».</small>
+            </label>
             <div className="ffa-field">
               <span>نوع الشهادة</span>
               <div className="ffa-seg ffa-cert-kinds" role="radiogroup" aria-label="نوع الشهادة">
@@ -302,7 +310,7 @@ const FabFormCertificates = ({ formId, manager, onBack }) => {
                 <h4>المعاينة</h4>
                 <small>{previewFor ? (overrides[previewFor]?.name || people.find(r => r.responseId === previewFor)?.respondentName || '') : 'مثال'}{previewBusy ? ' · …' : ''}</small>
               </header>
-              <div className="ffa-cert-frame">
+              <div className={`ffa-cert-frame${(meta.templates || []).find(t => t.templateId === draft.templateId)?.orientation === 'portrait' ? ' portrait' : ''}`}>
                 {previewHtml
                   ? <iframe title="معاينة الشهادة" srcDoc={previewHtml} />
                   : <div className="ffa-loading small">جارٍ تجهيز المعاينة…</div>}
