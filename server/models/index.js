@@ -111,6 +111,8 @@ const ProductRequestFile = require('./ProductRequestFile');
 const MeetingRequest = require('./MeetingRequest');
 const MeetingRequestVersion = require('./MeetingRequestVersion');
 const MeetingRequestFile = require('./MeetingRequestFile');
+const OnlineMeeting = require('./OnlineMeeting');
+const OnlineMeetingGuest = require('./OnlineMeetingGuest');
 const CustodyRecord = require('./CustodyRecord');
 const CustodyFile = require('./CustodyFile');
 const StaffMessage = require('./StaffMessage');
@@ -466,6 +468,11 @@ MeetingRequest.belongsTo(Employee, { foreignKey: 'employeeId', as: 'author' });
 MeetingRequest.hasMany(MeetingRequestVersion, { foreignKey: 'requestId', as: 'versions', onDelete: 'CASCADE' });
 MeetingRequestVersion.belongsTo(MeetingRequest, { foreignKey: 'requestId', as: 'request' });
 MeetingRequest.hasMany(MeetingRequestFile, { foreignKey: 'requestId', as: 'files', onDelete: 'CASCADE' });
+
+// Online meetings (الاجتماعات الأونلاين) and their invited beneficiaries
+OnlineMeeting.belongsTo(Employee, { foreignKey: 'hostEmployeeId', as: 'host', constraints: false });
+OnlineMeeting.hasMany(OnlineMeetingGuest, { foreignKey: 'meetingId', as: 'guests', onDelete: 'CASCADE' });
+OnlineMeetingGuest.belongsTo(OnlineMeeting, { foreignKey: 'meetingId', as: 'meeting' });
 CustodyRecord.hasMany(CustodyFile, { foreignKey: 'recordId', as: 'files', onDelete: 'CASCADE' });
 
 // Employee chat
@@ -1708,6 +1715,8 @@ module.exports = {
   MeetingRequest,
   MeetingRequestVersion,
   MeetingRequestFile,
+  OnlineMeeting,
+  OnlineMeetingGuest,
   CustodyRecord,
   CustodyFile,
   StaffMessage,

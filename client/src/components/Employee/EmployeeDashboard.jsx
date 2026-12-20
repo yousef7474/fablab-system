@@ -15,6 +15,7 @@ import EmployeeChat from '../Chat/EmployeeChat';
 import EmployeePlansTab from '../ExecutionPlans/EmployeePlansTab';
 import EmployeeRequestsTab from '../Requests/EmployeeRequestsTab';
 import EmployeeProductRequests from '../Products/EmployeeProductRequests';
+import OnlineMeetings from '../OnlineMeetings/OnlineMeetings';
 import Print3DTab from '../Admin/Print3DTab';
 import './Employee.css';
 import './Employee.fx.css';
@@ -1010,6 +1011,7 @@ const EmployeeDashboard = () => {
     { key: 'training-kits', label: isRTL ? 'الحقائب التدريبية' : 'Training Kits', icon: '🎒' },
     { key: 'execution-plan', label: isRTL ? 'الخطة التنفيذية' : 'Execution Plan', icon: '🗓' },
     { key: 'products',      label: isRTL ? 'إنشاء منتج' : 'Products',       icon: '🧩' },
+    { key: 'online-meetings', label: isRTL ? 'الاجتماعات الأونلاين' : 'Online Meetings', icon: '🎥' },
     { key: 'requests',      label: isRTL ? 'الطلبات' : 'Requests',          icon: '📨' },
     ...(isPrint3dStaff ? [{ key: 'print3d', label: isRTL ? 'الطباعة ثلاثية الأبعاد' : '3D Printing', icon: '🖨' }] : []),
     { key: 'profile',       label: isRTL ? 'الملف الشخصي' : 'Profile',      icon: '◉' },
@@ -2881,6 +2883,18 @@ const EmployeeDashboard = () => {
               transition={{ type: 'spring', stiffness: 260, damping: 24 }}
             >
               <EmployeeProductRequests portalTarget={dashRoot} theme={theme} />
+            </motion.div>
+          )}
+
+          {activeTab === 'online-meetings' && (
+            <motion.div
+              key="online-meetings"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+            >
+              <OnlineMeetings api={employeeApi} scope="mine" theme={theme} />
             </motion.div>
           )}
 

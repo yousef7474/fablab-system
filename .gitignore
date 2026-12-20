@@ -21,5 +21,8 @@ Thumbs.db
 .vscode/
 .idea/
 
+# Uploaded online-meeting recordings (server/storage/meetings)
+server/storage/
+
 # Testing
 coverage/
