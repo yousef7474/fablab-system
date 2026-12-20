@@ -281,11 +281,33 @@ const removeRecordingFile = (m) => {
   fs.promises.unlink(path.join(STORE, m.recordingFile)).catch(() => {});
 };
 
+// An upload that was stopped (or its tab closed) leaves its .part behind.
+// A meeting's old pieces go when a new upload starts or the meeting is
+// deleted; any piece untouched for a day goes in the hourly sweep.
+const clearParts = async (meetingId, keep) => {
+  const names = await fs.promises.readdir(STORE).catch(() => []);
+  await Promise.all(names.filter(n => n.startsWith(`${meetingId}.`) && n.endsWith('.part') && n !== keep)
+    .map(n => fs.promises.rm(path.join(STORE, n), { force: true })));
+};
+const PART_TTL = 24 * 3600e3;
+const sweepParts = async () => {
+  const names = await fs.promises.readdir(STORE).catch(() => []);
+  let n = 0;
+  for (const name of names.filter(x => x.endsWith('.part'))) {
+    const st = await fs.promises.stat(path.join(STORE, name)).catch(() => null);
+    if (st && Date.now() - st.mtimeMs > PART_TTL) { await fs.promises.rm(path.join(STORE, name), { force: true }); n++; }
+  }
+  return n;
+};
+setTimeout(() => sweepParts().catch(() => {}), 60e3).unref();
+setInterval(() => sweepParts().catch(() => {}), 3600e3).unref();
+
 exports.remove = async (req, res) => {
   try {
     const m = await load(req, res, { guests: false });
     if (!m) return;
     removeRecordingFile(m);
+    clearParts(m.meetingId).catch(() => {});
     await OnlineMeetingGuest.destroy({ where: { meetingId: m.meetingId } });
     await m.destroy();
     res.json({ ok: true });
@@ -446,8 +468,10 @@ exports.uploadChunk = async (req, res) => {
     if (!buf.length) return bad(res, 400, 'Empty chunk', 'جزء فارغ من الملف');
     await fs.promises.mkdir(STORE, { recursive: true });
     const tmp = path.join(STORE, `${m.meetingId}.${upload}.part`);
-    if (index === 0) await fs.promises.writeFile(tmp, buf);
-    else {
+    if (index === 0) {
+      await clearParts(m.meetingId, path.basename(tmp));
+      await fs.promises.writeFile(tmp, buf);
+    } else {
       const st = await fs.promises.stat(tmp).catch(() => null);
       if (!st) return bad(res, 409, 'Upload expired', 'انقطع الرفع — ابدأ من جديد');
       if (st.size + buf.length > size) return bad(res, 400, 'Too much data', 'تعذّر رفع جزء من الملف');
@@ -693,4 +717,4 @@ exports.guestRecording = async (req, res) => {
   }
 };
 
-exports._test = { phaseOf, canRate, meetUrl, cleanPhone, fmtNo, CHUNK_MAX };
+exports._test = { phaseOf, canRate, meetUrl, cleanPhone, fmtNo, CHUNK_MAX, sweepParts, STORE };

@@ -77,23 +77,40 @@ export const parsePasted = (text) => String(text || '').split(/\r?\n/).map(l => 
 });
 
 // Uploads a recording in 8 MB pieces; onProgress(0..1). Returns the meeting.
-export const CHUNK = 8 * 1024 * 1024;
-export const uploadRecording = async (api, base, file, onProgress, signal) => {
-  const total = Math.max(1, Math.ceil(file.size / CHUNK));
+// Pieces of 8 MB. If a proxy in front of the API refuses that size (a 413
+// that is not the API's own JSON answer), start again with smaller pieces.
+export const CHUNK_SIZES = [8, 4, 2, 0.875].map(x => Math.round(x * 1024 * 1024));
+const uploadIn = async (api, base, file, chunk, onProgress, signal) => {
+  const total = Math.max(1, Math.ceil(file.size / chunk));
   const upload = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
   let last = null;
   for (let i = 0; i < total; i++) {
     if (signal?.aborted) throw new Error('aborted');
-    const piece = file.slice(i * CHUNK, Math.min(file.size, (i + 1) * CHUNK));
+    const piece = file.slice(i * chunk, Math.min(file.size, (i + 1) * chunk));
     const params = { upload, index: i, total, size: file.size, name: file.name, type: file.type || 'video/webm' };
-    const { data } = await api.post(`${base}/recording/chunk`, piece, {
-      params, headers: { 'Content-Type': 'application/octet-stream' }, signal,
-      onUploadProgress: (e) => onProgress?.((i * CHUNK + Math.min(e.loaded, piece.size)) / file.size)
-    });
-    last = data;
+    try {
+      const { data } = await api.post(`${base}/recording/chunk`, piece, {
+        params, headers: { 'Content-Type': 'application/octet-stream' }, signal,
+        onUploadProgress: (e) => onProgress?.((i * chunk + Math.min(e.loaded, piece.size)) / file.size)
+      });
+      last = data;
+    } catch (err) {
+      err.firstPiece = i === 0;
+      throw err;
+    }
   }
   onProgress?.(1);
   return last;
+};
+export const uploadRecording = async (api, base, file, onProgress, signal) => {
+  for (let s = 0; ; s++) {
+    try {
+      return await uploadIn(api, base, file, CHUNK_SIZES[s], onProgress, signal);
+    } catch (err) {
+      const proxyTooBig = err?.response?.status === 413 && !err.response.data?.messageAr && err.firstPiece;
+      if (!proxyTooBig || s === CHUNK_SIZES.length - 1) throw err;
+    }
+  }
 };
 
 // Opens a recording through a short signed link: the browser streams the
