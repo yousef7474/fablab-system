@@ -9,6 +9,7 @@ import { KIT_KIND } from './kinds';
 import { PLAN_KIND } from '../ExecutionPlans/planKind';
 import { WR_KIND } from '../Requests/workshop/wrKind';
 import { PRODUCT_KIND } from '../Products/prKind';
+import { MEETING_KIND } from '../Requests/meeting/mtKind';
 import { MEDIA_KIND } from '../Requests/media/mediaKind';
 import MediaReview from '../Requests/media/MediaReview';
 import AssignedTasksBoard from '../Tasks/AssignedTasksBoard';
@@ -34,6 +35,7 @@ const TYPES = [
   { key: 'plans', kind: PLAN_KIND, label: 'الخطط التنفيذية', plural: 'الخطط', none: 'لا توجد خطط' },
   { key: 'workshops', kind: WR_KIND, label: 'طلبات الورش', plural: 'طلبات الورش', none: 'لا توجد طلبات ورش' },
   { key: 'products', kind: PRODUCT_KIND, label: 'طلبات المنتجات', plural: 'طلبات المنتجات', none: 'لا توجد طلبات منتجات' },
+  { key: 'meetings', kind: MEETING_KIND, label: 'اللقاءات التقنية', plural: 'مقترحات اللقاءات', none: 'لا توجد مقترحات لقاءات' },
   // The design request has its own line: she approves the brief first,
   // then the admin page and the media supervisor make the design before it
   // comes back to her, so «معادة» means «with the media team or the employee».
@@ -46,6 +48,7 @@ const TYPE_ICON_PATHS = {
   workshops: ['M22 10L12 5 2 10l10 5 10-5z', 'M6 12v5c3 2 9 2 12 0v-5'],
   finance: ['M12 1v22', 'M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6'],
   products: ['M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z', 'M3.27 6.96L12 12.01l8.73-5.05', 'M12 22.08V12'],
+  meetings: ['M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z', 'M19 10v2a7 7 0 0 1-14 0v-2', 'M12 19v3', 'M8 22h8'],
   media: ['M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M18.5 5.5a9 9 0 0 1 0 13']
 };
 // Sidebar entries that are not review queues: the tasks she assigned and

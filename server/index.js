@@ -117,6 +117,7 @@ app.use('/api/execution-plans', require('./routes/executionPlanRoutes'));
 app.use('/api/plan-progress', require('./routes/planProgressRoutes'));
 app.use('/api/financial-requests', require('./routes/financialRequestRoutes'));
 app.use('/api/product-requests', require('./routes/productRequestRoutes'));
+app.use('/api/meeting-requests', require('./routes/meetingRequestRoutes'));
 app.use('/api/custody', require('./routes/custodyRoutes'));
 app.use('/api/staff-messages', require('./routes/staffMessageRoutes'));
 app.use('/api/manager-review', require('./routes/managerReviewRoutes'));

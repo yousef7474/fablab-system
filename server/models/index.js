@@ -108,6 +108,9 @@ const FinancialRequestFile = require('./FinancialRequestFile');
 const ProductRequest = require('./ProductRequest');
 const ProductRequestVersion = require('./ProductRequestVersion');
 const ProductRequestFile = require('./ProductRequestFile');
+const MeetingRequest = require('./MeetingRequest');
+const MeetingRequestVersion = require('./MeetingRequestVersion');
+const MeetingRequestFile = require('./MeetingRequestFile');
 const CustodyRecord = require('./CustodyRecord');
 const CustodyFile = require('./CustodyFile');
 const StaffMessage = require('./StaffMessage');
@@ -457,6 +460,12 @@ ProductRequest.belongsTo(Employee, { foreignKey: 'employeeId', as: 'author' });
 ProductRequest.hasMany(ProductRequestVersion, { foreignKey: 'requestId', as: 'versions', onDelete: 'CASCADE' });
 ProductRequestVersion.belongsTo(ProductRequest, { foreignKey: 'requestId', as: 'request' });
 ProductRequest.hasMany(ProductRequestFile, { foreignKey: 'requestId', as: 'files', onDelete: 'CASCADE' });
+
+// Technical meeting proposals (مقترح لقاء تقني)
+MeetingRequest.belongsTo(Employee, { foreignKey: 'employeeId', as: 'author' });
+MeetingRequest.hasMany(MeetingRequestVersion, { foreignKey: 'requestId', as: 'versions', onDelete: 'CASCADE' });
+MeetingRequestVersion.belongsTo(MeetingRequest, { foreignKey: 'requestId', as: 'request' });
+MeetingRequest.hasMany(MeetingRequestFile, { foreignKey: 'requestId', as: 'files', onDelete: 'CASCADE' });
 CustodyRecord.hasMany(CustodyFile, { foreignKey: 'recordId', as: 'files', onDelete: 'CASCADE' });
 
 // Employee chat
@@ -1696,6 +1705,9 @@ module.exports = {
   ProductRequest,
   ProductRequestVersion,
   ProductRequestFile,
+  MeetingRequest,
+  MeetingRequestVersion,
+  MeetingRequestFile,
   CustodyRecord,
   CustodyFile,
   StaffMessage,

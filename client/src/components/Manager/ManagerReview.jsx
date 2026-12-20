@@ -23,6 +23,7 @@ const REQ = {
   workshop: { label: 'طلب ورشة', icon: '🛠' },
   finance: { label: 'طلب صرف', icon: '💳' },
   product: { label: 'طلب منتج', icon: '📦' },
+  meeting: { label: 'لقاء تقني', icon: '🎤' },
   media: { label: 'طلب تصميم', icon: '🎨' }
 };
 
@@ -127,6 +128,7 @@ const ManagerReview = ({ onNavigate }) => {
     { key: 'workshop', label: 'طلبات ورش', icon: '🛠', n: w.workshop, tab: 'requests' },
     { key: 'finance', label: 'طلبات صرف', icon: '💳', n: w.finance, tab: 'requests' },
     { key: 'product', label: 'طلبات منتجات', icon: '📦', n: w.product, tab: 'requests' },
+    { key: 'meeting', label: 'لقاءات تقنية', icon: '🎤', n: w.meeting, tab: 'requests' },
     { key: 'media', label: 'طلبات تصميم', icon: '🎨', n: w.media, tab: 'requests' },
     { key: 'custody', label: 'عهد بانتظار الاعتماد', icon: '📋', n: w.custody, tab: 'custody' },
     { key: 'workspaces', label: 'حجوزات مساحات عمل', icon: '🏢', n: w.workspaces, tab: 'workspaces' }

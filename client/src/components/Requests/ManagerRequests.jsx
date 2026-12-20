@@ -8,6 +8,7 @@ import { errorText } from '../TrainingKits/kitApi';
 import { WR_KIND } from './workshop/wrKind';
 import { FR_KIND } from './finance/frKind';
 import { PRODUCT_KIND } from '../Products/prKind';
+import { MEETING_KIND } from './meeting/mtKind';
 import { MEDIA_KIND } from './media/mediaKind';
 import MediaReview from './media/MediaReview';
 import FinanceRequestEditor from './finance/FinanceRequestEditor';
@@ -24,6 +25,7 @@ export const REQUEST_TYPES = [
   { key: 'workshop', kind: WR_KIND, label: 'طلبات الورش', none: 'لا توجد طلبات ورش' },
   { key: 'finance', kind: FR_KIND, label: 'طلبات الصرف المالي', none: 'لا توجد طلبات صرف' },
   { key: 'product', kind: PRODUCT_KIND, label: 'طلبات إنشاء المنتجات', none: 'لا توجد طلبات منتجات' },
+  { key: 'meeting', kind: MEETING_KIND, label: 'اللقاءات التقنية', none: 'لا توجد مقترحات لقاءات' },
   { key: 'media', kind: MEDIA_KIND, label: 'طلبات التصميم', none: 'لا توجد طلبات تصميم' }
 ];
 // The media request names its manager routes `manager`.
@@ -155,7 +157,9 @@ export const ManagerRequestsTab = () => {
             ? 'طلبات الصرف المالي للبرامج والمشاريع تصلك من الموظف مباشرة بعد «الضيافة والبنود الأخرى»: عبّئ التكلفة والتسعير والتمويل والصرف — ولك تعديل الموارد البشرية — ثم اعتمد الطلب واطبعه للتوقيع والختم.'
             : type === 'product'
               ? 'منتجات يصممها الموظفون لتُصنع في الفاب لاب: الهدف والغرض، والتصميم، والمواد والتكلفة، وخطة التنفيذ — بعد مراجعة مسؤول إدارة المشاريع.'
-              : 'طلبات تصميم الإعلانات: تعتمد الطلب مبدئيًا بعد مسؤول إدارة المشاريع فيُحوَّل لصفحة الإدارة والمشرف العام على الإعلام، ثم يعود إليك التصميم النهائي بعد مراجعة الإدارة ومسؤول إدارة المشاريع للاعتماد والتنزيل. يظهر سجل المسار كاملًا مع كل نسخة تصميم.'}
+              : type === 'meeting'
+                ? 'مقترحات اللقاءات التقنية على نموذج الفاب لاب: بطاقة اللقاء، والأهداف، والدعوات، والجدول والسيناريو، ومحاور الحوار، والميزانية، ودور الفريق — تصلك بعد مراجعة مسؤول إدارة المشاريع للاعتماد النهائي.'
+                : 'طلبات تصميم الإعلانات: تعتمد الطلب مبدئيًا بعد مسؤول إدارة المشاريع فيُحوَّل لصفحة الإدارة والمشرف العام على الإعلام، ثم يعود إليك التصميم النهائي بعد مراجعة الإدارة ومسؤول إدارة المشاريع للاعتماد والتنزيل. يظهر سجل المسار كاملًا مع كل نسخة تصميم.'}
       </p>
       <KitFilters value={filter} onChange={setFilter} options={[
         { key: 'pending', label: 'بانتظار اعتمادي', count: counts.pending },

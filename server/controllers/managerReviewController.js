@@ -1,7 +1,7 @@
 const { Op } = require('sequelize');
 const {
   Notification, Task, Employee, TrainingKit, ExecutionPlan, WorkshopRequest, FinancialRequest,
-  ProductRequest, MediaRequest, CustodyRecord, WorkspaceRequest, StaffMessage
+  ProductRequest, MeetingRequest, MediaRequest, CustodyRecord, WorkspaceRequest, StaffMessage
 } = require('../models');
 
 // «المراجعة» on the manager dashboard: one call that gathers what is new
@@ -42,8 +42,8 @@ exports.summary = async (req, res) => {
     const since = new Date(Date.now() - 7 * DAY);
     const waiting = { status: 'manager_review' };
     const [
-      notes, unread, kits, plans, workshops, finances, products, medias, tasks,
-      kitsWaiting, plansWaiting, workshopWaiting, financeWaiting, productWaiting, mediaWaiting,
+      notes, unread, kits, plans, workshops, finances, products, meetings, medias, tasks,
+      kitsWaiting, plansWaiting, workshopWaiting, financeWaiting, productWaiting, meetingWaiting, mediaWaiting,
       taskRows, custodyPending, workspaceNew, newKits, newPlans, lastMessage
     ] = await Promise.all([
       Notification.findAll({ where: { audience: 'manager' }, order: [['createdAt', 'DESC']], limit: 20 }),
@@ -53,6 +53,7 @@ exports.summary = async (req, res) => {
       latestDocs(WorkshopRequest, 'requestId', 'requestNumber', { limit: 6 }),
       latestDocs(FinancialRequest, 'requestId', 'requestNumber', { limit: 6, extra: ['totalAmount'] }),
       latestDocs(ProductRequest, 'requestId', 'requestNumber', { limit: 6, extra: ['totalAmount'] }),
+      latestDocs(MeetingRequest, 'requestId', 'requestNumber', { limit: 6, extra: ['totalAmount'] }),
       MediaRequest.findAll({
         where: { status: { [Op.ne]: 'draft' } },
         attributes: ['requestId', 'requestNumber', 'title', 'status', 'completion', 'submittedAt', 'approvedAt', 'updatedAt', 'createdAt', 'employeeId'],
@@ -71,6 +72,7 @@ exports.summary = async (req, res) => {
       WorkshopRequest.count({ where: waiting }),
       FinancialRequest.count({ where: waiting }),
       ProductRequest.count({ where: waiting }),
+      MeetingRequest.count({ where: waiting }),
       MediaRequest.count({ where: { status: { [Op.in]: ['manager_review', 'brief_manager'] } } }),
       Task.findAll({ attributes: ['status', 'acceptance', 'updatedAt'], where: { status: { [Op.notIn]: ['cancelled'] } }, raw: true }),
       CustodyRecord.count({ where: { status: { [Op.in]: ['entry_pending', 'exit_pending'] } } }),
@@ -93,6 +95,7 @@ exports.summary = async (req, res) => {
       ...workshops.map(docRow('workshop', 'requestId', 'requestNumber', 'WR')),
       ...finances.map(docRow('finance', 'requestId', 'requestNumber', 'FR')),
       ...products.map(docRow('product', 'requestId', 'requestNumber', 'PD')),
+      ...meetings.map(docRow('meeting', 'requestId', 'requestNumber', 'MT')),
       ...medias.map(docRow('media', 'requestId', 'requestNumber', 'MR'))
     ].sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 12);
 
@@ -100,8 +103,8 @@ exports.summary = async (req, res) => {
       generatedAt: new Date(),
       waiting: {
         kits: kitsWaiting, plans: plansWaiting, workshop: workshopWaiting, finance: financeWaiting,
-        product: productWaiting, media: mediaWaiting, custody: custodyPending, workspaces: workspaceNew,
-        total: kitsWaiting + plansWaiting + workshopWaiting + financeWaiting + productWaiting + mediaWaiting + custodyPending + workspaceNew
+        product: productWaiting, meeting: meetingWaiting, media: mediaWaiting, custody: custodyPending, workspaces: workspaceNew,
+        total: kitsWaiting + plansWaiting + workshopWaiting + financeWaiting + productWaiting + meetingWaiting + mediaWaiting + custodyPending + workspaceNew
       },
       week: { kits: newKits, plans: newPlans, tasksDone: taskCounts.doneWeek },
       tasks: taskCounts,
