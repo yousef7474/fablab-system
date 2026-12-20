@@ -4,45 +4,57 @@ import '../Tasks/Tasks.css';
 import './SupportReviewBoard.css';
 
 /**
- * طلبات دعم المشاريع — the manager's and the project manager's review
- * board. Requests sent with the registration code are priority and sit in
- * their own section above the regular ones. Either reviewer accepts or
- * rejects with notes; the notes are emailed to the requester.
+ * طلبات دعم المشاريع — the review board. Requests sent with the
+ * registration code are priority and sit in their own section.
  *
- *   manager: GET /project-support, POST /project-support/:id/admin-respond
- *   pm:      GET /project-support/pm/requests, POST …/:id/respond
+ * With a consultation engineer set (استشارات براءات الاختراع) the flow is:
+ *   1. the engineer accepts / rejects with notes → emailed to the requester
+ *   2. the manager confirms it (a confirmed acceptance sends the final
+ *      approval email) or reverses it with a reply (emailed)
+ * The project manager follows the requests (view only). Without an
+ * engineer, any reviewer decides directly as before.
+ *
+ *   manager:  GET /project-support, POST …/:id/confirm | …/:id/admin-respond
+ *   pm:       GET /project-support/pm/requests, POST …/:id/respond
+ *   engineer: GET /project-support/engineer/requests, POST …/:id/respond
  */
 const ROUTES = {
   manager: {
+    flow: '/project-support/flow',
     list: '/project-support',
     one: (id) => `/project-support/${id}`,
     file: (id, i) => `/project-support/${id}/files/${i}`,
-    decide: (id) => `/project-support/${id}/admin-respond`
+    decide: (id) => `/project-support/${id}/admin-respond`,
+    confirm: (id) => `/project-support/${id}/confirm`
   },
   pm: {
+    flow: '/project-support/pm/flow',
     list: '/project-support/pm/requests',
     one: (id) => `/project-support/pm/requests/${id}`,
     file: (id, i) => `/project-support/pm/requests/${id}/files/${i}`,
     decide: (id) => `/project-support/pm/requests/${id}/respond`
+  },
+  engineer: {
+    flow: '/project-support/engineer/flow',
+    list: '/project-support/engineer/requests',
+    one: (id) => `/project-support/engineer/requests/${id}`,
+    file: (id, i) => `/project-support/engineer/requests/${id}/files/${i}`,
+    decide: (id) => `/project-support/engineer/requests/${id}/respond`
   }
 };
 
 const SUPPORT = { funding: '💰 دعم مالي', tech: '🛠 دعم فني', materials: '📦 مواد وأدوات', mentorship: '👨‍🏫 إرشاد وتوجيه', other: '🎯 أخرى' };
 const typesOf = (r) => (Array.isArray(r?.supportTypes) ? r.supportTypes : r?.supportType ? [r.supportType] : []);
 const ROLE = { manager: 'المدير', pm: 'إدارة المشاريع', admin: 'الإدارة' };
-const isOpen = (r) => r.approvalStatus === 'draft' || r.approvalStatus === 'pending';
-const STATUS = {
-  open: { label: 'بانتظار القرار', tone: 'amber', icon: '⏳' },
-  approved: { label: 'مقبول', tone: 'green', icon: '✓' },
-  rejected: { label: 'مرفوض', tone: 'red', icon: '✕' }
+const OPEN = ['draft', 'pending'];
+// The request's stage: 'engineer' (waiting for the engineer), 'review'
+// (waiting for the manager's confirmation), 'open' (no engineer: waiting
+// for anyone), 'approved' | 'rejected'.
+const stageOf = (r, engineer) => {
+  if (r.approvalStatus === 'review') return 'review';
+  if (OPEN.includes(r.approvalStatus)) return engineer ? 'engineer' : 'open';
+  return r.approvalStatus;
 };
-const statusOf = (r) => (isOpen(r) ? STATUS.open : STATUS[r.approvalStatus] || STATUS.open);
-const FILTERS = [
-  { key: 'open', label: 'بانتظار القرار' },
-  { key: 'approved', label: 'مقبولة' },
-  { key: 'rejected', label: 'مرفوضة' },
-  { key: 'all', label: 'الكل' }
-];
 const reqNo = (n) => (n == null ? '—' : `PSR-${String(n).padStart(3, '0')}`);
 const fmt = (v) => {
   if (!v) return '—';
@@ -52,16 +64,28 @@ const fmt = (v) => {
 const bytes = (n) => { const b = Number(n) || 0; return b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`; };
 const errText = (err, fb) => err?.response?.data?.messageAr || err?.response?.data?.message || fb;
 const Pill = ({ tone, children, title }) => <span className={`tq-pill ${tone}`} title={title}>{children}</span>;
+const decisionWord = (d) => (d === 'approved' ? 'القبول' : 'الرفض');
+
+const statusPill = (stage, mode, engineer) => ({
+  engineer: { tone: 'amber', text: mode === 'engineer' ? '⏳ بانتظار مراجعتك' : `⏳ عند ${engineer?.name || 'المهندس'}` },
+  review: { tone: 'blue', text: mode === 'manager' ? '🕓 بانتظار تأكيدك' : '🕓 بانتظار تأكيد المدير' },
+  open: { tone: 'amber', text: '⏳ بانتظار القرار' },
+  approved: { tone: 'green', text: '✓ مقبول' },
+  rejected: { tone: 'red', text: '✕ مرفوض' }
+}[stage] || { tone: 'amber', text: '⏳' });
 
 // One request: summary row, details on open, decision with notes.
-const RequestCard = ({ r, api, routes, onDecided }) => {
+// deciding = { decision, via: 'engineer' | 'confirm' | 'decide' }
+const RequestCard = ({ r, api, routes, mode, engineer, onDecided }) => {
   const [open, setOpen] = useState(false);
   const [full, setFull] = useState(null);
-  const [deciding, setDeciding] = useState(null); // 'approved' | 'rejected'
+  const [deciding, setDeciding] = useState(null);
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
-  const st = statusOf(r);
+  const stage = stageOf(r, engineer);
+  const pill = statusPill(stage, mode, engineer);
   const name = `${r.firstName || ''} ${r.lastName || ''}`.trim();
+  const final = stage === 'approved' || stage === 'rejected';
 
   const toggle = async () => {
     const next = !open;
@@ -88,13 +112,22 @@ const RequestCard = ({ r, api, routes, onDecided }) => {
       toast.error(errText(err, 'تعذّر تنزيل الملف'));
     }
   };
-  const start = (d) => { setDeciding(d); setNotes(''); if (!open) toggle(); };
+  const start = (decision, via) => {
+    setDeciding({ decision, via });
+    setNotes(via === 'engineer' && stage === 'review' && decision === r.engineerDecision ? (r.engineerResponse || '') : '');
+    if (!open) toggle();
+  };
+  // A confirmation of the engineer's decision needs no notes; everything
+  // else (his decision, a reversal, a direct decision) is emailed.
+  const reversing = deciding?.via === 'confirm' && deciding.decision !== r.engineerDecision;
+  const notesRequired = deciding && !(deciding.via === 'confirm' && !reversing);
   const send = async () => {
-    if (!notes.trim()) { toast.error('اكتب الملاحظات — تصل لمقدم الطلب بالبريد'); return; }
+    if (notesRequired && !notes.trim()) { toast.error('اكتب الملاحظات — تصل لمقدم الطلب بالبريد'); return; }
     setBusy(true);
     try {
-      const { data } = await api.post(routes.decide(r.requestId), { decision: deciding, response: notes.trim() });
-      toast.success(deciding === 'approved' ? 'قُبل الطلب وأُرسلت الملاحظات لمقدمه' : 'رُفض الطلب وأُرسلت الملاحظات لمقدمه');
+      const url = deciding.via === 'confirm' ? routes.confirm(r.requestId) : routes.decide(r.requestId);
+      const { data } = await api.post(url, { decision: deciding.decision, response: notes.trim() });
+      toast.success(data.messageAr || (deciding.decision === 'approved' ? 'قُبل الطلب' : 'رُفض الطلب'));
       setDeciding(null);
       onDecided(data.row);
     } catch (err) {
@@ -104,8 +137,61 @@ const RequestCard = ({ r, api, routes, onDecided }) => {
     }
   };
 
+  const decideLabel = () => {
+    if (!deciding) return '';
+    if (deciding.via === 'confirm') {
+      return reversing ? `ردك لمقدم الطلب — تغيّر القرار إلى ${decisionWord(deciding.decision)}` : 'ملاحظة للمستفيد (اختياري)';
+    }
+    return deciding.decision === 'approved' ? 'ملاحظات القبول' : 'سبب الرفض والملاحظات';
+  };
+  const decideHint = () => {
+    if (!deciding) return '';
+    if (deciding.via === 'engineer') return deciding.decision === 'approved' ? '— تصل لمقدم الطلب بالبريد مع إبلاغه أن الطلب أُحيل للإدارة للاعتماد النهائي' : '— تصل لمقدم الطلب بالبريد، ثم يؤكد المدير القرار';
+    if (deciding.via === 'confirm') {
+      if (reversing) return '— يصل لمقدم الطلب بالبريد';
+      return deciding.decision === 'approved' ? '— تُرفق في بريد الاعتماد النهائي' : '— أُبلغ مقدم الطلب بسبب الرفض سابقًا، فلا يُرسل بريد آخر';
+    }
+    return '— تصل لمقدم الطلب بالبريد';
+  };
+  const confirmText = () => {
+    if (!deciding) return '';
+    if (deciding.via === 'confirm') return reversing ? `↺ تغيير إلى ${decisionWord(deciding.decision)} وإرسال الرد` : `✓ تأكيد ${decisionWord(deciding.decision)}`;
+    return deciding.decision === 'approved' ? '✓ تأكيد القبول' : '✕ تأكيد الرفض';
+  };
+
+  // Which buttons this reviewer has on this request.
+  const actions = [];
+  if (mode === 'engineer') {
+    if (stage === 'engineer') {
+      actions.push({ key: 'a', cls: 'ok', text: '✓ قبول', on: () => start('approved', 'engineer') });
+      actions.push({ key: 'r', cls: 'danger', text: '✕ رفض', on: () => start('rejected', 'engineer') });
+    } else if (stage === 'review') {
+      const other = r.engineerDecision === 'approved' ? 'rejected' : 'approved';
+      actions.push({ key: 'c', cls: '', text: `↺ تغيير قراري إلى ${other === 'approved' ? 'قبول' : 'رفض'}`, on: () => start(other, 'engineer') });
+    }
+  } else if (mode === 'manager') {
+    if (stage === 'review') {
+      const same = r.engineerDecision;
+      const other = same === 'approved' ? 'rejected' : 'approved';
+      actions.push({ key: 's', cls: same === 'approved' ? 'ok' : 'danger', text: `✓ تأكيد ${decisionWord(same)}`, on: () => start(same, 'confirm') });
+      actions.push({ key: 'o', cls: 'ghost', text: `قرار مخالف: ${other === 'approved' ? 'قبول' : 'رفض'}`, on: () => start(other, 'confirm') });
+    } else if (stage === 'open') {
+      actions.push({ key: 'a', cls: 'ok', text: '✓ قبول', on: () => start('approved', 'decide') });
+      actions.push({ key: 'r', cls: 'danger', text: '✕ رفض', on: () => start('rejected', 'decide') });
+    } else if (final) {
+      actions.push({ key: 'x', cls: '', text: `↺ تغيير القرار إلى ${r.approvalStatus === 'approved' ? 'رفض' : 'قبول'}`, on: () => start(r.approvalStatus === 'approved' ? 'rejected' : 'approved', 'decide') });
+    }
+  } else if (mode === 'pm' && !engineer) {
+    if (stage === 'open') {
+      actions.push({ key: 'a', cls: 'ok', text: '✓ قبول', on: () => start('approved', 'decide') });
+      actions.push({ key: 'r', cls: 'danger', text: '✕ رفض', on: () => start('rejected', 'decide') });
+    } else if (final) {
+      actions.push({ key: 'x', cls: '', text: `↺ تغيير القرار إلى ${r.approvalStatus === 'approved' ? 'رفض' : 'قبول'}`, on: () => start(r.approvalStatus === 'approved' ? 'rejected' : 'approved', 'decide') });
+    }
+  }
+
   return (
-    <article className={`tq-card psb-card ${r.withCode ? 'is-code' : ''} ${isOpen(r) ? 'is-open' : ''}`}>
+    <article className={`tq-card psb-card ${r.withCode ? 'is-code' : ''} ${actions.length && !final ? 'is-open' : ''}`}>
       <div className="tq-card-top">
         <div style={{ minWidth: 0, flex: 1 }}>
           <h4>{r.projectTitle || name || '—'}</h4>
@@ -119,15 +205,30 @@ const RequestCard = ({ r, api, routes, onDecided }) => {
         </div>
         <div className="tq-badges">
           {r.withCode && <Pill tone="amber" title="قُدّم برمز التسجيل">🔑 برمز — أولوية</Pill>}
-          <Pill tone={st.tone}>{st.icon} {st.label}</Pill>
+          <Pill tone={pill.tone}>{pill.text}</Pill>
         </div>
       </div>
 
-      {!isOpen(r) && (
-        <div className={`tq-note ${r.approvalStatus === 'rejected' ? 'red' : 'green'}`}>
-          <b>{r.approvalStatus === 'approved' ? '✓ قبله' : '✕ رفضه'} {r.managerName || ROLE[r.decidedByRole] || ''}{r.decidedByRole ? ` (${ROLE[r.decidedByRole]})` : ''}{r.approvedAt || r.rejectedAt ? ` — ${fmt(r.approvedAt || r.rejectedAt)}` : ''}: </b>
-          {r.managerResponse || '—'}
+      {r.engineerDecision && (
+        <div className={`tq-note ${r.engineerDecision === 'approved' ? 'green' : 'red'} psb-eng`}>
+          <b>{r.engineerDecision === 'approved' ? '✓ قبله' : '✕ رفضه'} {r.engineerName || 'المهندس'}{r.engineerDecidedAt ? ` — ${fmt(r.engineerDecidedAt)}` : ''}: </b>
+          {r.engineerResponse || '—'}
+          <small className="psb-sent">{r.engineerEmailAt ? `✉️ أُبلغ مقدم الطلب ${fmt(r.engineerEmailAt)}` : '✉️ لم يُرسل البريد (لا يوجد بريد صالح أو تعذّر الإرسال)'}</small>
         </div>
+      )}
+      {final && (
+        <div className={`tq-note ${r.approvalStatus === 'rejected' ? 'red' : 'green'}`}>
+          <b>
+            {r.engineerDecision
+              ? (r.approvalStatus === r.engineerDecision ? `✓ أكّده ${r.managerName || 'المدير'}` : `↺ غيّره ${r.managerName || 'المدير'} إلى ${decisionWord(r.approvalStatus)}`)
+              : `${r.approvalStatus === 'approved' ? '✓ قبله' : '✕ رفضه'} ${r.managerName || ROLE[r.decidedByRole] || ''}${r.decidedByRole ? ` (${ROLE[r.decidedByRole]})` : ''}`}
+            {r.approvedAt || r.rejectedAt ? ` — ${fmt(r.approvedAt || r.rejectedAt)}` : ''}{r.managerResponse ? ': ' : ''}
+          </b>
+          {r.managerResponse || (r.engineerDecision ? '' : '—')}
+        </div>
+      )}
+      {stage === 'engineer' && mode !== 'engineer' && (
+        <div className="tq-note amber">⏳ يراجعه {engineer?.name} أولًا — يصل قراره لمقدم الطلب، ثم يُحال للمدير للتأكيد.</div>
       )}
 
       {open && (
@@ -162,13 +263,13 @@ const RequestCard = ({ r, api, routes, onDecided }) => {
       )}
 
       {deciding && (
-        <div className={`psb-decide ${deciding}`}>
-          <label htmlFor={`psb-n-${r.requestId}`}>{deciding === 'approved' ? 'ملاحظات القبول' : 'سبب الرفض والملاحظات'} <i>*</i> <small>— تصل لمقدم الطلب بالبريد</small></label>
+        <div className={`psb-decide ${deciding.decision}`}>
+          <label htmlFor={`psb-n-${r.requestId}`}>{decideLabel()} {notesRequired && <i>*</i>} <small>{decideHint()}</small></label>
           <textarea id={`psb-n-${r.requestId}`} className="tq-in" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} autoFocus
-            placeholder={deciding === 'approved' ? 'مثال: نرحب بمشروعك — سنتواصل معك لتحديد موعد الاجتماع الأول' : 'مثال: المشروع خارج نطاق الدعم الحالي، ونقترح…'} />
+            placeholder={deciding.decision === 'approved' ? 'مثال: الفكرة أصيلة وقابلة للتنفيذ — سنتواصل معك لتحديد الاجتماع الأول' : 'مثال: المشروع خارج نطاق الدعم الحالي، ونقترح…'} />
           <div className="tq-actions">
-            <button type="button" className={`tq-btn sm ${deciding === 'approved' ? 'ok' : 'danger'}`} disabled={busy || !notes.trim()} onClick={send}>
-              {busy ? 'جارٍ الحفظ…' : deciding === 'approved' ? '✓ تأكيد القبول' : '✕ تأكيد الرفض'}
+            <button type="button" className={`tq-btn sm ${deciding.decision === 'approved' ? 'ok' : 'danger'}`} disabled={busy || (notesRequired && !notes.trim())} onClick={send}>
+              {busy ? 'جارٍ الحفظ…' : confirmText()}
             </button>
             <button type="button" className="tq-btn sm ghost" disabled={busy} onClick={() => setDeciding(null)}>إلغاء</button>
           </div>
@@ -177,16 +278,7 @@ const RequestCard = ({ r, api, routes, onDecided }) => {
 
       {!deciding && (
         <div className="tq-actions">
-          {isOpen(r) ? (
-            <>
-              <button type="button" className="tq-btn ok sm" onClick={() => start('approved')}>✓ قبول</button>
-              <button type="button" className="tq-btn danger sm" onClick={() => start('rejected')}>✕ رفض</button>
-            </>
-          ) : (
-            <button type="button" className="tq-btn sm" onClick={() => start(r.approvalStatus === 'approved' ? 'rejected' : 'approved')}>
-              ↺ تغيير القرار إلى {r.approvalStatus === 'approved' ? 'رفض' : 'قبول'}
-            </button>
-          )}
+          {actions.map(a => <button type="button" key={a.key} className={`tq-btn sm ${a.cls}`} onClick={a.on}>{a.text}</button>)}
           <span className="tq-sp" />
           <button type="button" className="tq-link" onClick={toggle}>{open ? 'إخفاء التفاصيل' : 'التفاصيل والمرفقات'}</button>
         </div>
@@ -195,69 +287,102 @@ const RequestCard = ({ r, api, routes, onDecided }) => {
   );
 };
 
-const SupportReviewBoard = ({ api, mode = 'manager', theme, onCount }) => {
+const SupportReviewBoard = ({ api, mode = 'manager', theme, onCount, embedded = false }) => {
   const routes = ROUTES[mode];
   const [rows, setRows] = useState(null);
-  const [filter, setFilter] = useState('open');
+  const [flow, setFlow] = useState(undefined); // { engineer } once loaded
+  const [filter, setFilter] = useState(null);
   const [q, setQ] = useState('');
 
   const load = useCallback(async () => {
     try {
-      const { data } = await api.get(routes.list);
+      const [{ data }, f] = await Promise.all([api.get(routes.list), api.get(routes.flow).then(x => x.data).catch(() => ({ engineer: null }))]);
       setRows(Array.isArray(data) ? data : []);
+      setFlow(f || { engineer: null });
     } catch (err) {
       toast.error(errText(err, 'تعذّر تحميل الطلبات'));
       setRows([]);
+      setFlow({ engineer: null });
     }
   }, [api, routes]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { if (rows) onCount?.(rows.filter(isOpen).length); }, [rows, onCount]);
+  const engineer = flow?.engineer || null;
+
+  const filters = useMemo(() => (engineer
+    ? [
+      { key: 'engineer', label: mode === 'engineer' ? 'بانتظار مراجعتي' : `عند ${engineer.name}`, dot: 'amber' },
+      { key: 'review', label: mode === 'manager' ? 'بانتظار تأكيدي' : 'بانتظار تأكيد المدير', dot: 'blue' },
+      { key: 'approved', label: 'مقبولة', dot: 'green' },
+      { key: 'rejected', label: 'مرفوضة', dot: 'red' },
+      { key: 'all', label: 'الكل' }
+    ]
+    : [
+      { key: 'open', label: 'بانتظار القرار', dot: 'amber' },
+      { key: 'approved', label: 'مقبولة', dot: 'green' },
+      { key: 'rejected', label: 'مرفوضة', dot: 'red' },
+      { key: 'all', label: 'الكل' }
+    ]), [engineer, mode]);
+  // What needs this reviewer's action (the badge) and the default filter.
+  const mine = engineer ? (mode === 'engineer' ? 'engineer' : mode === 'manager' ? 'review' : null) : (mode === 'engineer' ? null : 'open');
+  const active = filter || mine || 'all';
+
+  const counts = useMemo(() => {
+    const c = { all: (rows || []).length };
+    (rows || []).forEach(r => { const s = stageOf(r, engineer); c[s] = (c[s] || 0) + 1; });
+    return c;
+  }, [rows, engineer]);
+  useEffect(() => { if (rows && flow) onCount?.(mine ? counts[mine] || 0 : 0); }, [rows, flow, mine, counts, onCount]);
 
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
     return (rows || [])
-      .filter(r => filter === 'all' || (filter === 'open' ? isOpen(r) : r.approvalStatus === filter))
+      .filter(r => active === 'all' || stageOf(r, engineer) === active)
       .filter(r => !s || [r.firstName, r.lastName, r.projectTitle, r.email, r.phoneNumber, r.nationalId, reqNo(r.requestNumber)].some(v => String(v || '').toLowerCase().includes(s)));
-  }, [rows, filter, q]);
-  const counts = useMemo(() => {
-    const c = { open: 0, approved: 0, rejected: 0, all: (rows || []).length };
-    (rows || []).forEach(r => { if (isOpen(r)) c.open += 1; else if (c[r.approvalStatus] != null) c[r.approvalStatus] += 1; });
-    return c;
-  }, [rows]);
+  }, [rows, active, q, engineer]);
 
-  if (!rows) return <div className="tq" data-theme={theme}><div className="tq-empty">جارٍ تحميل الطلبات…</div></div>;
+  if (!rows || flow === undefined) return <div className="tq" data-theme={theme}><div className="tq-empty">جارٍ تحميل الطلبات…</div></div>;
   const decided = (row) => setRows(list => list.map(x => (x.requestId === row.requestId ? { ...x, ...row, files: undefined, fileCount: x.fileCount } : x)));
   const sections = [
     { key: 'code', title: '🔑 طلبات برمز التسجيل — أولوية', hint: 'قُدّمت بالرمز الذي تشاركه الإدارة، فتُراجع أولًا.', list: shown.filter(r => r.withCode) },
     { key: 'plain', title: 'الطلبات العادية', hint: 'قُدّمت بدون رمز.', list: shown.filter(r => !r.withCode) }
   ];
+  const intro = !engineer
+    ? 'اقبل الطلب أو ارفضه مع كتابة الملاحظات — تصل الملاحظات لمقدم الطلب بالبريد. يراجعها المدير ومسؤول إدارة المشاريع والإدارة، ويظهر لكل طلب من قرّر فيه.'
+    : mode === 'engineer'
+      ? 'تصلك طلبات دعم المشاريع أولًا: اقبل الطلب أو ارفضه مع ملاحظاتك — يصل ردك لمقدم الطلب بالبريد فورًا، ثم يُحال الطلب للمدير ليؤكد القرار أو يغيّره. يمكنك تغيير قرارك ما دام المدير لم يؤكده.'
+      : mode === 'manager'
+        ? `يراجع ${engineer.name} كل طلب أولًا ويصل قراره لمقدم الطلب، ثم يصلك هنا لتأكيده: تأكيد القبول يرسل الاعتماد النهائي لمقدم الطلب، وتأكيد الرفض لا يرسل بريدًا آخر، والقرار المخالف يُرسل مع ردك.`
+        : `يراجع ${engineer.name} طلبات دعم المشاريع أولًا ثم يؤكدها المدير — هذه الصفحة للمتابعة.`;
 
   return (
     <div className="tq psb" data-theme={theme} dir="rtl">
-      <div className="tq-head">
-        <div>
-          <h2>طلبات دعم المشاريع</h2>
-          <p>اقبل الطلب أو ارفضه مع كتابة الملاحظات — تصل الملاحظات لمقدم الطلب بالبريد. يراجعها المدير ومسؤول إدارة المشاريع والإدارة، ويظهر لكل طلب من قرّر فيه.</p>
+      {!embedded && (
+        <div className="tq-head">
+          <div>
+            <h2>طلبات دعم المشاريع</h2>
+            <p>{intro}</p>
+          </div>
         </div>
-      </div>
+      )}
+      {embedded && <p className="psb-intro">{intro}</p>}
       <div className="tq-sum" role="tablist" aria-label="حالة الطلبات">
-        {FILTERS.map(f => (
-          <button type="button" key={f.key} role="tab" aria-selected={filter === f.key} className={filter === f.key ? 'on' : ''} onClick={() => setFilter(f.key)}>
-            {f.key !== 'all' && <i className={`tq-dot-${f.key === 'open' ? 'amber' : f.key === 'approved' ? 'green' : 'red'}`} />}{f.label} <b>{counts[f.key]}</b>
+        {filters.map(f => (
+          <button type="button" key={f.key} role="tab" aria-selected={active === f.key} className={active === f.key ? 'on' : ''} onClick={() => setFilter(f.key)}>
+            {f.dot && <i className={`tq-dot-${f.dot}`} />}{f.label} <b>{counts[f.key] || 0}</b>
           </button>
         ))}
         <input className="tq-in" style={{ marginInlineStart: 'auto', minWidth: 220 }} placeholder="بحث بالاسم أو المشروع أو الرقم…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث في الطلبات" />
       </div>
 
       {sections.map(sec => (
-        <section key={sec.key} className={`tq-group psb-sec ${sec.key}`} aria-labelledby={`psb-${sec.key}`}>
+        <section key={sec.key} className={`tq-group psb-sec ${sec.key}`} aria-labelledby={`psb-${mode}-${sec.key}`}>
           <div className="tq-group-head">
-            <h3 id={`psb-${sec.key}`}>{sec.title} <span className="tq-pill outline">{sec.list.length}</span></h3>
+            <h3 id={`psb-${mode}-${sec.key}`}>{sec.title} <span className="tq-pill outline">{sec.list.length}</span></h3>
             <small>{sec.hint}</small>
           </div>
           {sec.list.length
-            ? <div className="tq-list">{sec.list.map(r => <RequestCard key={r.requestId} r={r} api={api} routes={routes} onDecided={decided} />)}</div>
-            : <div className="tq-empty">{filter === 'open' ? 'لا توجد طلبات بانتظار القرار هنا' : 'لا توجد طلبات هنا'}</div>}
+            ? <div className="tq-list">{sec.list.map(r => <RequestCard key={r.requestId} r={r} api={api} routes={routes} mode={mode} engineer={engineer} onDecided={decided} />)}</div>
+            : <div className="tq-empty">{active === mine ? 'لا توجد طلبات بانتظارك هنا' : 'لا توجد طلبات هنا'}</div>}
         </section>
       ))}
     </div>

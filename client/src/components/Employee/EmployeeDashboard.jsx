@@ -69,6 +69,8 @@ const STATUS_TONES = {
 const PILL_TONES = STATUS_TONES.light;
 
 // Sidebar icon tiles (stroke icons, 24-unit grid) for each tab.
+// The consultation engineer's page: these tabs only.
+const CONSULTANT_TABS = ['overview', 'tasks', 'chat', 'overtime', 'attendance', 'schedule', 'year-calendar', 'online-meetings', 'consultations', 'profile'];
 const TAB_ICON_PATHS = {
   overview: ['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M14 14h7v7h-7z', 'M3 14h7v7H3z'],
   chat: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', 'M8 9h8', 'M8 13h5'],
@@ -212,11 +214,15 @@ const EmployeeDashboard = () => {
     employeeApi.get('/training-kits/pm/status').then(({ data }) => setIsProjectManager(!!data?.isPM)).catch(() => {});
   }, []);
   // مهندس الاستشارات (براءات الاختراع وأصالة الفكرة) gets his desk tab.
-  const [consultDesk, setConsultDesk] = useState({ isConsultant: false, pending: 0 });
+  const [consultDesk, setConsultDesk] = useState({ isConsultant: false, pending: 0, supportPending: 0 });
   const loadConsultDesk = useCallback(() => {
-    employeeApi.get('/consultations/consultant/status').then(({ data }) => setConsultDesk({ isConsultant: !!data?.isConsultant, pending: data?.pending || 0 })).catch(() => {});
+    employeeApi.get('/consultations/consultant/status').then(({ data }) => setConsultDesk({ isConsultant: !!data?.isConsultant, pending: data?.pending || 0, supportPending: data?.supportPending || 0 })).catch(() => {});
   }, []);
   useEffect(() => { loadConsultDesk(); }, [loadConsultDesk]);
+  // A tab he doesn't have (e.g. remembered from before) falls back to the overview.
+  useEffect(() => {
+    if (consultDesk.isConsultant && !CONSULTANT_TABS.includes(activeTab)) setActiveTab('overview');
+  }, [consultDesk.isConsultant, activeTab]);
   // The 3D printing staff (admin 3D Printing tab → موظفو الخدمة) run the
   // service from here with the same access as the admins.
   const [isPrint3dStaff, setIsPrint3dStaff] = useState(false);
@@ -1006,7 +1012,7 @@ const EmployeeDashboard = () => {
   }
 
 
-  const tabs = [
+  const allTabs = [
     { key: 'overview',      label: isRTL ? 'نظرة عامة' : 'Overview',       icon: '◈' },
     { key: 'tasks',         label: isRTL ? 'المهام' : 'Tasks',              icon: '⬢' },
     { key: 'chat',          label: isRTL ? 'المحادثات' : 'Chat',            icon: '💬', badge: chatUnread },
@@ -1021,11 +1027,13 @@ const EmployeeDashboard = () => {
     { key: 'execution-plan', label: isRTL ? 'الخطة التنفيذية' : 'Execution Plan', icon: '🗓' },
     { key: 'products',      label: isRTL ? 'إنشاء منتج' : 'Products',       icon: '🧩' },
     { key: 'online-meetings', label: isRTL ? 'الاجتماعات الأونلاين' : 'Online Meetings', icon: '🎥' },
-    ...(consultDesk.isConsultant ? [{ key: 'consultations', label: isRTL ? 'استشارات براءات الاختراع' : 'Patent Consultations', icon: '💡', badge: consultDesk.pending, badgeLabel: 'بانتظار القرار' }] : []),
+    ...(consultDesk.isConsultant ? [{ key: 'consultations', label: isRTL ? 'استشارات براءات الاختراع' : 'Patent Consultations', icon: '💡', badge: consultDesk.pending + consultDesk.supportPending, badgeLabel: 'بانتظار القرار' }] : []),
     { key: 'requests',      label: isRTL ? 'الطلبات' : 'Requests',          icon: '📨' },
     ...(isPrint3dStaff ? [{ key: 'print3d', label: isRTL ? 'الطباعة ثلاثية الأبعاد' : '3D Printing', icon: '🖨' }] : []),
     { key: 'profile',       label: isRTL ? 'الملف الشخصي' : 'Profile',      icon: '◉' },
   ];
+  // مهندس الاستشارات sees only the tabs his work needs.
+  const tabs = consultDesk.isConsultant ? allTabs.filter(t => CONSULTANT_TABS.includes(t.key)) : allTabs;
 
   // Compute the activity ring's stroke dashoffset. Ring circumference = 2πr,
   // r = 92 → C ≈ 578. Progress% maps to dashoffset.
@@ -2916,7 +2924,7 @@ const EmployeeDashboard = () => {
               exit={{ opacity: 0, y: -12 }}
               transition={{ type: 'spring', stiffness: 260, damping: 24 }}
             >
-              <ConsultantDesk api={employeeApi} scope="desk" theme={theme} onChanged={loadConsultDesk} />
+              <ConsultantDesk api={employeeApi} scope="desk" theme={theme} onChanged={loadConsultDesk} supportPending={consultDesk.supportPending} />
             </motion.div>
           )}
 

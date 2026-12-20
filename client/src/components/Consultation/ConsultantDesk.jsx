@@ -3,6 +3,7 @@ import { toast } from 'react-toastify';
 import { KitFilters } from '../TrainingKits/KitList';
 import { Modal, AutoArea } from '../TrainingKits/KitParts';
 import ConsultScheduleEditor from './ConsultScheduleEditor';
+import SupportReviewBoard from '../ProjectSupport/SupportReviewBoard';
 import {
   MODES, STATUS, TOPIC_AR, errMsg, dayMid, dayNum, monthShort, timeAr, slotText, shortAt, waUrl, waDigits, waMessage
 } from './consultShared';
@@ -21,13 +22,20 @@ const mailedText = (m) => (m === 'sent' ? 'وأُرسل البريد للمست�
  * (scope 'admin', with the choice of the engineer): requests to accept or
  * reject, the schedule, and his photo / title for the booking page.
  */
-const ConsultantDesk = ({ api, scope = 'desk', theme = 'dark', onChanged }) => {
+const ConsultantDesk = ({ api, scope = 'desk', theme = 'dark', onChanged, supportPending = 0 }) => {
   const base = scope === 'admin' ? '/consultations/admin' : '/consultations/desk';
   const [data, setData] = useState(null);
   const [view, setView] = useState(() => { try { return localStorage.getItem(VIEW_KEY) || 'requests'; } catch { return 'requests'; } });
   const [filter, setFilter] = useState('pending');
   const [openId, setOpenId] = useState(null);
   const [deciding, setDeciding] = useState(null); // { item, kind }
+  // Project support requests waiting for his review (desk only).
+  const [supportCount, setSupportCount] = useState(null);
+  const supportN = supportCount ?? supportPending;
+  const onSupportCount = useCallback((n) => setSupportCount(c => {
+    if (c !== null && c !== n) onChanged?.();
+    return n;
+  }), [onChanged]);
 
   const load = useCallback(async () => {
     try {
@@ -42,6 +50,7 @@ const ConsultantDesk = ({ api, scope = 'desk', theme = 'dark', onChanged }) => {
   }, [api, base]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { try { localStorage.setItem(VIEW_KEY, view); } catch { /* ignore */ } }, [view]);
+  useEffect(() => { if (scope !== 'desk' && view === 'support') setView('requests'); }, [scope, view]);
 
   const items = useMemo(() => data?.consultations || [], [data]);
   const now = Date.now();
@@ -94,10 +103,16 @@ const ConsultantDesk = ({ api, scope = 'desk', theme = 'dark', onChanged }) => {
             <div className={groups.pending.length ? 'warn' : ''}><span>بانتظار القرار</span><b>{groups.pending.length}</b></div>
             <div><span>القادمة المقبولة</span><b>{groups.upcoming.length}</b></div>
             <div><span>مواعيد متاحة للحجز</span><b>{data.freeSlots}</b><small>{data.nextFree ? `أقربها ${dayMid(data.nextFree.date)} ${timeAr(data.nextFree.start)}` : 'حدّث جدولك'}</small></div>
+            {scope === 'desk' && <div className={supportN ? 'warn' : ''}><span>طلبات دعم بانتظار مراجعتك</span><b>{supportN}</b></div>}
           </div>
 
           <div className="cd-seg" role="tablist" aria-label="الأقسام">
-            {[['requests', `الطلبات${groups.pending.length ? ` (${groups.pending.length})` : ''}`], ['schedule', 'جدول المواعيد'], ['profile', 'صورتي وتعريفي']].map(([k, l]) => (
+            {[
+              ['requests', `الطلبات${groups.pending.length ? ` (${groups.pending.length})` : ''}`],
+              ...(scope === 'desk' ? [['support', `طلبات دعم المشاريع${supportN ? ` (${supportN})` : ''}`]] : []),
+              ['schedule', 'جدول المواعيد'],
+              ['profile', 'صورتي وتعريفي']
+            ].map(([k, l]) => (
               <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}>{l}</button>
             ))}
           </div>
@@ -124,7 +139,10 @@ const ConsultantDesk = ({ api, scope = 'desk', theme = 'dark', onChanged }) => {
               )}
             </>
           )}
-          {view !== 'requests' && data.schedule && (
+          {view === 'support' && scope === 'desk' && (
+            <SupportReviewBoard api={api} mode="engineer" theme={theme} embedded onCount={onSupportCount} />
+          )}
+          {['schedule', 'profile'].includes(view) && data.schedule && (
             <ConsultScheduleEditor key={view} api={api} base={base} data={data} view={view === 'profile' ? 'profile' : 'schedule'}
               onSaved={() => load()} />
           )}

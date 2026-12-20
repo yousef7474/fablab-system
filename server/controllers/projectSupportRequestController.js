@@ -11,6 +11,8 @@ const {
   loadAccess, setAccessCode, checkAccessCode, issueAccessToken, verifyAccessToken
 } = require('../utils/projectSupportAccess');
 
+const { canMail } = require('../utils/onlineMeetingEmail');
+
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 if (process.env.SENDGRID_API_KEY) sgMail.setApiKey(process.env.SENDGRID_API_KEY);
 
@@ -70,6 +72,17 @@ const _esc = (v) => String(v == null ? '' : v)
 
 const formatRequestNumber = (n) => n == null ? '—' : `PSR-${String(n).padStart(3, '0')}`;
 exports.formatRequestNumber = formatRequestNumber;
+
+// The consultation engineer (استشارات براءات الاختراع), when one is set,
+// reviews every request first; the manager then confirms or reverses.
+// Without one the old flow stays (any reviewer decides directly).
+const _engineer = () => require('./consultationController').consultant();
+const ENGINEER_OPEN = ['draft', 'pending'];
+const _fullName = (row) => `${row.firstName || ''}${row.lastName ? ' ' + row.lastName : ''}`.trim();
+const _waitingForEngineer = (engineer) => ({
+  message: 'The consultation engineer reviews this request first',
+  messageAr: `الطلب عند ${engineer.name} للمراجعة أولًا، ثم يؤكد المدير قراره`
+});
 
 // Atomically assign the next sequential requestNumber.
 const _assignNextNumber = async () => {
@@ -274,6 +287,84 @@ const _buildUserDecisionEmail = ({ row, accepted, response }) => {
   };
 };
 
+// The engineer's decision, emailed as soon as he decides. An acceptance
+// still waits for the manager's final approval (a second email follows);
+// a rejection gives his reason.
+const _buildEngineerDecisionEmail = ({ row, accepted, response, engineerName }) => {
+  const reqNo = formatRequestNumber(row.requestNumber);
+  const brand = accepted ? '#2A4F7C' : '#dc2626';
+  const status = accepted ? `وافق ${engineerName} على طلب الدعم` : 'اعتذار بخصوص طلب الدعم';
+  const formLink = `${_publicOrigin()}/project-support`;
+  return {
+    subject: accepted ? `طلب الدعم ${reqNo} — وافق عليه ${engineerName}` : `اعتذار بخصوص طلب الدعم — ${reqNo}`,
+    text: `${status} ${reqNo}\n\n${response || ''}`,
+    html: `<!doctype html><html dir="rtl"><body style="margin:0;font-family:Segoe UI,Tahoma,Arial,sans-serif;background:#f4f6fb;color:#0f172a;padding:24px">
+<div style="max-width:640px;margin:0 auto;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 6px 24px rgba(15,23,42,0.10)">
+  <div style="background:${brand};color:#fff;padding:22px 28px">
+    <div style="font-size:12px;letter-spacing:1.2px;opacity:0.9">FABLAB الأحساء · طلب دعم مشروع</div>
+    <div style="font-size:22px;font-weight:800;margin-top:6px">${_esc(status)}</div>
+  </div>
+  <div style="padding:24px 28px;font-size:14px;line-height:1.75">
+    <p style="margin:0 0 12px">مرحباً <b>${_esc(_fullName(row))}</b>،</p>
+    ${accepted ? `
+      <p style="margin:0 0 14px">راجع <b>${_esc(engineerName)}</b> طلب الدعم الخاص بمشروعكم <b>ووافق عليه</b>، وأُحيل الطلب إلى إدارة فاب لاب الأحساء لاعتماده النهائي — سيصلكم بريد عند الاعتماد.</p>
+    ` : `
+      <p style="margin:0 0 14px">شكراً لتواصلكم مع فاب لاب الأحساء. راجع <b>${_esc(engineerName)}</b> طلب الدعم الخاص بمشروعكم، ونعتذر عن قبوله في هذه المرحلة.</p>
+    `}
+    <table style="width:100%;font-size:13px;border-collapse:collapse;background:#f8fafc;border-radius:10px;overflow:hidden;margin:12px 0 18px">
+      <tr><td style="padding:10px 14px;color:#64748b;width:140px">رقم الطلب:</td><td style="padding:10px 14px;font-weight:800;color:${brand};font-family:monospace">${_esc(reqNo)}</td></tr>
+      ${row.projectTitle ? `<tr><td style="padding:10px 14px;color:#64748b">المشروع:</td><td style="padding:10px 14px;font-weight:700">${_esc(row.projectTitle)}</td></tr>` : ''}
+      <tr><td style="padding:10px 14px;color:#64748b">راجعه:</td><td style="padding:10px 14px">${_esc(engineerName)}</td></tr>
+    </table>
+    ${response ? `
+      <div style="background:${accepted ? '#f1f5fb' : '#fef2f2'};border-inline-start:4px solid ${brand};padding:14px 18px;border-radius:8px;margin:16px 0">
+        <div style="font-size:12px;font-weight:800;color:${brand};margin-bottom:6px">💬 ${accepted ? 'ملاحظات' : 'السبب والملاحظات من'} ${_esc(engineerName)}</div>
+        <div style="font-size:14px;color:#0f172a;white-space:pre-wrap;line-height:1.7">${_esc(response)}</div>
+      </div>` : ''}
+    ${accepted ? '' : `<p style="margin:16px 0 0">يمكنكم تقديم طلب جديد بعد مراعاة الملاحظات: <a href="${formLink}" style="color:${brand};font-weight:700">نموذج طلب دعم مشروع</a></p>`}
+    <p style="margin:20px 0 0;color:#64748b;font-size:12.5px">
+      شكراً لثقتكم بفاب لاب الأحساء.<br>
+      فريق فاب لاب الأحساء
+    </p>
+  </div>
+  <div style="background:#f8fafc;padding:12px 24px;font-size:11px;color:#94a3b8;text-align:center">
+    فاب لاب الأحساء · مؤسسة عبدالمنعم الراشد الإنسانية
+  </div>
+</div>
+</body></html>`
+  };
+};
+exports._buildEngineerDecisionEmail = _buildEngineerDecisionEmail;
+
+// The engineer gets a heads-up for each new request.
+const _buildEngineerNewEmail = ({ row, engineerName }) => {
+  const reqNo = formatRequestNumber(row.requestNumber);
+  const desk = `${_publicOrigin()}/employee/dashboard`;
+  return {
+    subject: `طلب دعم مشروع ${reqNo} — بانتظار مراجعتك`,
+    text: `طلب دعم مشروع ${reqNo} بانتظار مراجعتك: ${desk}`,
+    html: `<!doctype html><html dir="rtl"><body style="margin:0;font-family:Segoe UI,Tahoma,Arial,sans-serif;background:#f4f6fb;color:#0f172a;padding:24px">
+<div style="max-width:640px;margin:0 auto;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 6px 24px rgba(15,23,42,0.10)">
+  <div style="background:#2A4F7C;color:#fff;padding:22px 28px">
+    <div style="font-size:12px;letter-spacing:1.2px;opacity:0.9">FABLAB الأحساء · طلب دعم مشروع</div>
+    <div style="font-size:22px;font-weight:800;margin-top:6px">طلب جديد بانتظار مراجعتك</div>
+  </div>
+  <div style="padding:24px 28px;font-size:14px;line-height:1.75">
+    <p style="margin:0 0 12px">مرحباً <b>${_esc(engineerName)}</b>، وصل طلب دعم مشروع جديد. راجعه واقبله أو ارفضه مع ملاحظاتك — يصل ردك لمقدم الطلب بالبريد، ثم يؤكده المدير.</p>
+    <table style="width:100%;font-size:13px;border-collapse:collapse;background:#f8fafc;border-radius:10px;overflow:hidden;margin:12px 0 18px">
+      <tr><td style="padding:10px 14px;color:#64748b;width:140px">رقم الطلب:</td><td style="padding:10px 14px;font-weight:800;font-family:monospace">${_esc(reqNo)}</td></tr>
+      <tr><td style="padding:10px 14px;color:#64748b">مقدم الطلب:</td><td style="padding:10px 14px;font-weight:700">${_esc(_fullName(row))}</td></tr>
+      ${row.projectTitle ? `<tr><td style="padding:10px 14px;color:#64748b">المشروع:</td><td style="padding:10px 14px">${_esc(row.projectTitle)}</td></tr>` : ''}
+      ${_labelSupportTypes(row.supportTypes) ? `<tr><td style="padding:10px 14px;color:#64748b">نوع الدعم:</td><td style="padding:10px 14px">${_esc(_labelSupportTypes(row.supportTypes))}</td></tr>` : ''}
+    </table>
+    <div style="text-align:center;margin:20px 0 4px"><a href="${desk}" style="display:inline-block;background:#EE2329;color:#fff;padding:12px 28px;border-radius:10px;text-decoration:none;font-weight:800">فتح طلبات دعم المشاريع</a></div>
+    <p style="font-size:12px;color:#94a3b8;text-align:center;margin-top:12px">من صفحتك: «استشارات براءات الاختراع» ← «طلبات دعم المشاريع».</p>
+  </div>
+</div>
+</body></html>`
+  };
+};
+
 // Shared helper: send the decision email to the user + record when.
 const _sendUserDecisionEmail = async (row, { accepted, response }) => {
   if (!row?.email) return false;
@@ -395,16 +486,24 @@ exports.publicCreate = async (req, res) => {
       approvalStatus: 'draft'
     });
 
-    // The manager's and the project manager's feeds.
+    // The manager's and the project manager's feeds; with an engineer,
+    // he reviews first (and gets an email).
     const who = `${row.firstName}${row.lastName ? ' ' + row.lastName : ''}`;
+    const engineer = await _engineer().catch(() => null);
     Notification.bulkCreate(['manager', 'pm'].map(audience => ({
       audience,
       type: 'psr_new',
       tone: withCode ? 'warn' : 'info',
       actorName: who,
       title: `${withCode ? '🔑 طلب دعم مشروع برمز (أولوية)' : 'طلب دعم مشروع جديد'} ${formatRequestNumber(row.requestNumber)}: ${row.projectTitle || who}`,
-      body: 'راجعه واقبله أو ارفضه من «طلبات دعم المشاريع».'
+      body: engineer
+        ? `يراجعه ${engineer.name} أولًا، ثم يصلك لتأكيد قراره.`
+        : 'راجعه واقبله أو ارفضه من «طلبات دعم المشاريع».'
     }))).catch(() => {});
+    if (engineer && canMail(engineer.email)) {
+      const m = _buildEngineerNewEmail({ row, engineerName: engineer.name });
+      _sendMail(engineer.email, m.subject, m.html, m.text);
+    }
 
     // Fire-and-forget confirmation email to the user + heads-up to
     // the ops inbox. Same pattern as fablab-visit publicCreate.
@@ -564,6 +663,10 @@ exports.sendForApproval = async (req, res) => {
   try {
     const row = await ProjectSupportRequest.findByPk(req.params.id);
     if (!row) return res.status(404).json({ message: 'Not found' });
+    const engineer = await _engineer();
+    if (engineer && ['draft', 'pending', 'review'].includes(row.approvalStatus)) {
+      return res.status(409).json(_waitingForEngineer(engineer));
+    }
 
     const managerEmail = String(req.body?.managerEmail || '').trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(managerEmail)) {
@@ -644,8 +747,11 @@ exports.sendForApproval = async (req, res) => {
 
 exports.listPending = async (req, res) => {
   try {
+    // With a consultation engineer, the manager's queue is what he has
+    // reviewed (waiting for confirmation).
+    const engineer = await _engineer();
     const rows = await ProjectSupportRequest.findAll({
-      where: { approvalStatus: { [Op.in]: ['draft', 'pending'] } },
+      where: { approvalStatus: { [Op.in]: engineer ? ['review'] : ['draft', 'pending', 'review'] } },
       order: [['withCode', 'DESC'], ['createdAt', 'DESC']],
       attributes: { exclude: ['files'] }
     });
@@ -663,6 +769,8 @@ exports.managerApprove = async (req, res) => {
     const row = await ProjectSupportRequest.findByPk(req.params.id);
     if (!row) return res.status(404).json({ message: 'Not found' });
     if (row.approvalStatus === 'approved') return res.status(409).json({ message: 'Already approved' });
+    const engineer = await _engineer();
+    if (engineer && ['draft', 'pending', 'review'].includes(row.approvalStatus)) return res.status(409).json(_waitingForEngineer(engineer));
 
     const response = req.body?.response ? String(req.body.response).trim() : null;
     const managerName = req.body?.managerName
@@ -728,6 +836,18 @@ const decide = async (req, res, { actorName, role }) => {
     if (decision === 'approved' && row.approvalStatus === 'approved') {
       return res.status(409).json({ message: 'Already approved', messageAr: 'الطلب معتمد مسبقاً' });
     }
+    // With an engineer: he decides first, the manager confirms (and only
+    // the manager may change a final decision afterwards).
+    const engineer = await _engineer();
+    if (engineer) {
+      if (ENGINEER_OPEN.includes(row.approvalStatus)) return res.status(409).json(_waitingForEngineer(engineer));
+      if (row.approvalStatus === 'review') {
+        return res.status(409).json({ message: 'Use confirm', messageAr: 'الطلب بانتظار تأكيد المدير لقرار المهندس' });
+      }
+      if (role !== 'manager') {
+        return res.status(403).json({ message: 'Manager only', messageAr: 'تغيير القرار النهائي للمدير فقط' });
+      }
+    }
 
     await row.update({
       approvalStatus: decision,
@@ -762,6 +882,8 @@ exports.managerReject = async (req, res) => {
   try {
     const row = await ProjectSupportRequest.findByPk(req.params.id);
     if (!row) return res.status(404).json({ message: 'Not found' });
+    const engineer = await _engineer();
+    if (engineer && ['draft', 'pending', 'review'].includes(row.approvalStatus)) return res.status(409).json(_waitingForEngineer(engineer));
 
     const response = req.body?.response ? String(req.body.response).trim() : null;
     const managerName = req.body?.managerName
@@ -789,6 +911,125 @@ exports.managerReject = async (req, res) => {
   } catch (err) {
     console.error('psr managerReject:', err);
     res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// ─────────────── The consultation engineer, then the manager ───────────────
+
+// GET /project-support/flow (admin) · /pm/flow · /engineer/flow
+exports.flowInfo = async (req, res) => {
+  try {
+    const e = await _engineer();
+    res.json({ engineer: e ? { employeeId: e.employeeId, name: e.name } : null });
+  } catch (err) {
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// POST /project-support/engineer/requests/:id/respond { decision, response }
+// The engineer accepts / rejects (or changes his answer before the
+// manager confirms). The requester is emailed at once; the request
+// then waits for the manager's confirmation.
+exports.engineerRespond = async (req, res) => {
+  try {
+    const row = await ProjectSupportRequest.findByPk(req.params.id);
+    if (!row) return res.status(404).json({ message: 'Not found' });
+    const decision = String(req.body?.decision || '').toLowerCase();
+    if (!['approved', 'rejected'].includes(decision)) {
+      return res.status(400).json({ message: 'decision must be approved or rejected', messageAr: 'اختر القبول أو الرفض' });
+    }
+    const response = String(req.body?.response || '').trim().slice(0, 5000);
+    if (response.length < 3) {
+      return res.status(400).json({ message: 'A response is required', messageAr: decision === 'approved' ? 'اكتب ملاحظاتك — تصل لمقدم الطلب بالبريد' : 'اكتب سبب الرفض — يصل لمقدم الطلب بالبريد' });
+    }
+    if (![...ENGINEER_OPEN, 'review'].includes(row.approvalStatus)) {
+      return res.status(409).json({ message: 'Already decided by the manager', messageAr: 'أكّد المدير القرار النهائي لهذا الطلب' });
+    }
+    // Saving the same answer again does not email the requester twice.
+    const unchanged = row.approvalStatus === 'review' && row.engineerDecision === decision && row.engineerResponse === response;
+    await row.update({
+      approvalStatus: 'review',
+      engineerDecision: decision,
+      engineerResponse: response,
+      engineerName: req.employee.name,
+      engineerEmployeeId: req.employee.employeeId,
+      engineerDecidedAt: new Date(),
+      approvalToken: null
+    });
+    let emailed = false;
+    if (!unchanged && row.email) {
+      const m = _buildEngineerDecisionEmail({ row, accepted: decision === 'approved', response, engineerName: req.employee.name });
+      emailed = canMail(row.email) ? await _sendMail(row.email, m.subject, m.html, m.text) : false;
+      if (emailed) await row.update({ engineerEmailAt: new Date() });
+    }
+    Notification.create({
+      audience: 'manager',
+      type: 'psr_review',
+      tone: decision === 'approved' ? 'good' : 'bad',
+      actorName: req.employee.name,
+      title: `${req.employee.name} ${decision === 'approved' ? 'قبل' : 'رفض'} طلب الدعم ${formatRequestNumber(row.requestNumber)}: ${row.projectTitle || _fullName(row)}`,
+      body: 'بانتظار تأكيدك من «طلبات دعم المشاريع».'
+    }).catch(() => {});
+    const j = row.toJSON(); delete j.files;
+    res.json({
+      messageAr: `${decision === 'approved' ? 'قُبل الطلب' : 'رُفض الطلب'} وأُحيل للمدير للتأكيد${unchanged || emailed ? '' : ' — تعذّر إرسال البريد لمقدم الطلب'}`,
+      emailed,
+      row: j
+    });
+  } catch (err) {
+    console.error('psr engineerRespond:', err);
+    res.status(500).json({ message: 'Server error', messageAr: 'تعذّر حفظ القرار' });
+  }
+};
+
+// POST /project-support/:id/confirm { decision, response } — the manager
+// confirms the engineer's decision or reverses it. A confirmed acceptance
+// sends the final approval email; a confirmed rejection sends nothing more
+// (the requester already has the reason); a reversal must carry a reply,
+// which is emailed.
+exports.managerConfirm = async (req, res) => {
+  try {
+    const row = await ProjectSupportRequest.findByPk(req.params.id);
+    if (!row) return res.status(404).json({ message: 'Not found' });
+    if (row.approvalStatus !== 'review') {
+      return res.status(409).json({ message: 'Nothing to confirm', messageAr: ENGINEER_OPEN.includes(row.approvalStatus) ? 'لم يراجع المهندس الطلب بعد' : 'تم تأكيد هذا الطلب مسبقًا' });
+    }
+    const decision = String(req.body?.decision || '').toLowerCase();
+    if (!['approved', 'rejected'].includes(decision)) {
+      return res.status(400).json({ message: 'decision must be approved or rejected', messageAr: 'اختر القبول أو الرفض' });
+    }
+    const response = String(req.body?.response || '').trim().slice(0, 5000) || null;
+    const reversed = decision !== row.engineerDecision;
+    if (reversed && !response) {
+      return res.status(400).json({ message: 'A reply is required when reversing', messageAr: 'قرارك يخالف قرار المهندس — اكتب الرد الذي يصل لمقدم الطلب' });
+    }
+    const managerName = req.admin?.fullName || req.admin?.username || DEFAULT_MANAGER_NAME;
+    await row.update({
+      approvalStatus: decision,
+      approvedAt: decision === 'approved' ? new Date() : null,
+      rejectedAt: decision === 'rejected' ? new Date() : null,
+      managerResponse: response,
+      managerName,
+      decidedByRole: 'manager'
+    });
+    let emailed = false;
+    if (decision === 'approved' || reversed) {
+      emailed = canMail(row.email) ? await _sendUserDecisionEmail(row, { accepted: decision === 'approved', response }) : false;
+    }
+    markArchiveDecided({ type: 'project_support', sourceId: row.requestId, status: decision, managerName });
+    const j = row.toJSON(); delete j.files;
+    const noMail = ' — تعذّر إرسال البريد لمقدم الطلب';
+    res.json({
+      messageAr: reversed
+        ? `غُيّر القرار إلى ${decision === 'approved' ? 'القبول' : 'الرفض'}${emailed ? ' وأُبلغ مقدم الطلب' : noMail}`
+        : decision === 'approved' ? `أُكّد القبول${emailed ? ' وأُرسل الاعتماد النهائي لمقدم الطلب' : noMail}` : 'أُكّد الرفض (أُبلغ مقدم الطلب بالسبب سابقًا)',
+      reversed,
+      emailed,
+      row: j
+    });
+  } catch (err) {
+    console.error('psr managerConfirm:', err);
+    res.status(500).json({ message: 'Server error', messageAr: 'تعذّر حفظ التأكيد' });
   }
 };
 

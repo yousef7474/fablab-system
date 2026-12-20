@@ -6,7 +6,8 @@
 .cd .cd-kpis small { font-size: 12px; color: var(--tk-ink-2); }
 .cd .cd-kpis .warn { border-color: color-mix(in srgb, #f59e0b 55%, var(--tk-line)); }
 .cd .cd-kpis .warn b { color: #d97706; }
-.cd .cd-seg { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--tk-panel); border: 1px solid var(--tk-line); margin: 0 0 14px; max-width: 560px; }
+.cd .cd-seg { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 12px; background: var(--tk-panel); border: 1px solid var(--tk-line); margin: 0 0 14px; max-width: 760px; }
+.cd .cd-seg button { white-space: nowrap; padding: 0 12px; }
 .cd .cd-seg button { flex: 1; min-height: 40px; border: 0; border-radius: 9px; background: transparent; color: var(--tk-ink-2); font: inherit; font-size: 14px; cursor: pointer; }
 .cd .cd-seg button[aria-selected="true"] { background: var(--tk-red); color: #fff; font-weight: 600; }
 .cd .cd-list { display: grid; gap: 10px; }

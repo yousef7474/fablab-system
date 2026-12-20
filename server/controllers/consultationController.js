@@ -13,7 +13,7 @@
 //     ("#" + 10 digits) is scanned at the attendance station.
 const crypto = require('crypto');
 const { Op } = require('sequelize');
-const { Consultation, Employee, Settings, User, OnlineMeeting, OnlineMeetingGuest, sequelize } = require('../models');
+const { Consultation, Employee, Settings, User, OnlineMeeting, OnlineMeetingGuest, ProjectSupportRequest, sequelize } = require('../models');
 const { sendConsultationEmail, fmtNo, whenAr, dayAr, timeAr, TOPIC_AR } = require('../utils/consultationEmail');
 const { canMail } = require('../utils/onlineMeetingEmail');
 const meetings = require('./onlineMeetingController');
@@ -359,7 +359,9 @@ exports.consultantStatus = async (req, res) => {
   try {
     const yes = await isConsultant(req.employee);
     const pending = yes ? await Consultation.count({ where: { consultantEmployeeId: req.employee.employeeId, status: 'pending' } }) : 0;
-    res.json({ isConsultant: yes, pending });
+    // Project support requests waiting for his review (he reviews them first).
+    const supportPending = yes ? await ProjectSupportRequest.count({ where: { approvalStatus: ['draft', 'pending'] } }) : 0;
+    res.json({ isConsultant: yes, pending, supportPending });
   } catch (err) {
     bad(res, 500, 'Server error', 'تعذّر التحقق');
   }

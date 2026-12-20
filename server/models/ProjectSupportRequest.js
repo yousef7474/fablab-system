@@ -63,6 +63,10 @@ const ProjectSupportRequest = sequelize.define('ProjectSupportRequest', {
 
   // ────────── Manager approval workflow ──────────
   // draft (initial) → pending (sent to manager) → approved | rejected
+  // With a consultation engineer set (استشارات براءات الاختراع), the
+  // engineer reviews first: draft → review (he accepted / rejected and the
+  // requester was emailed) → approved | rejected once the manager confirms
+  // or reverses it.
   approvalStatus: {
     type: DataTypes.STRING(16),
     allowNull: false,
@@ -77,6 +81,14 @@ const ProjectSupportRequest = sequelize.define('ProjectSupportRequest', {
   sentForApprovalAt:  { type: DataTypes.DATE, allowNull: true },
   approvedAt:         { type: DataTypes.DATE, allowNull: true },
   rejectedAt:         { type: DataTypes.DATE, allowNull: true },
+
+  // ────────── The consultation engineer's review (first stage) ──────────
+  engineerDecision:   { type: DataTypes.STRING(16), allowNull: true }, // 'approved' | 'rejected'
+  engineerResponse:   { type: DataTypes.TEXT, allowNull: true },       // emailed to the requester
+  engineerName:       { type: DataTypes.STRING, allowNull: true },
+  engineerEmployeeId: { type: DataTypes.UUID, allowNull: true },
+  engineerDecidedAt:  { type: DataTypes.DATE, allowNull: true },
+  engineerEmailAt:    { type: DataTypes.DATE, allowNull: true },       // when the requester got his decision
 
   // ────────── User notification tracking ──────────
   userEmailSentAt:    { type: DataTypes.DATE, allowNull: true } // last time the decision email went to the user

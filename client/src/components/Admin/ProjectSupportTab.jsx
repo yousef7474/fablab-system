@@ -61,6 +61,7 @@ const APPROVER_EMAILS = [
 const STATUS_META = {
   draft:     { ar: 'جديد — بانتظار القرار', en: 'New',  bg: '#f1f5f9', color: '#475569' },
   pending:   { ar: 'بانتظار المدير', en: 'Pending',  bg: '#fef3c7', color: '#92400e' },
+  review:    { ar: 'بانتظار تأكيد المدير', en: 'Awaiting manager', bg: '#dbeafe', color: '#1e40af' },
   approved:  { ar: 'معتمد',        en: 'Approved',  bg: '#dcfce7', color: '#166534' },
   rejected:  { ar: 'مرفوض',        en: 'Rejected',  bg: '#fee2e2', color: '#991b1b' }
 };
@@ -188,11 +189,26 @@ const ProjectSupportTab = () => {
   const [customEmail, setCustomEmail] = useState('');
   const [sendingApproval, setSendingApproval] = useState(false);
   const [downloadingIdx, setDownloadingIdx] = useState(null);
+  // The consultation engineer reviews every request first (when one is
+  // set); the manager then confirms or reverses his decision.
+  const [engineer, setEngineer] = useState(null);
+  const isManager = useMemo(() => {
+    try { return ['manager', 'admin'].includes(JSON.parse(localStorage.getItem('adminData') || '{}').role); } catch { return false; }
+  }, []);
+  const statusMeta = (r) => {
+    const st = STATUS_META[r.approvalStatus] || STATUS_META.draft;
+    if (engineer && ['draft', 'pending'].includes(r.approvalStatus)) return { ...st, ar: `عند ${engineer.name}`, bg: '#fef3c7', color: '#92400e' };
+    return st;
+  };
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
     try {
-      const { data } = await api.get('/project-support');
+      const [{ data }, flow] = await Promise.all([
+        api.get('/project-support'),
+        api.get('/project-support/flow').then(x => x.data).catch(() => ({ engineer: null }))
+      ]);
+      setEngineer(flow?.engineer || null);
       setRows(Array.isArray(data) ? data : []);
     } catch (err) {
       toast.error(isRTL ? 'تعذر تحميل الطلبات' : 'Failed to load');
@@ -276,7 +292,27 @@ const ProjectSupportTab = () => {
   };
   const submitAdminResponse = async () => {
     if (!adminRespondModal) return;
-    const { request, decision, response } = adminRespondModal;
+    const { request, decision, response, via } = adminRespondModal;
+    const reversing = via === 'confirm' && decision !== request.engineerDecision;
+    if (via === 'confirm') {
+      if (reversing && !response.trim()) {
+        toast.error('قرارك يخالف قرار المهندس — اكتب الرد الذي يصل لمقدم الطلب');
+        return;
+      }
+      setAdminResponding(true);
+      try {
+        const { data } = await api.post(`/project-support/${request.requestId}/confirm`, { decision, response: response.trim() });
+        toast.success(data.messageAr || 'تم التأكيد');
+        setAdminRespondModal(null);
+        setOpenReq(null);
+        await fetchAll();
+      } catch (err) {
+        toast.error(err?.response?.data?.messageAr || err?.response?.data?.message || 'تعذّر الحفظ');
+      } finally {
+        setAdminResponding(false);
+      }
+      return;
+    }
     if (!response.trim()) {
       toast.error(isRTL ? 'اكتب الرد الذي سيصل للمستفيد' : 'Write the response that will be emailed to the user');
       return;
@@ -339,7 +375,7 @@ const ProjectSupportTab = () => {
     const win = window.open('', '_blank');
     if (!win) return toast.error(isRTL ? 'فشل فتح نافذة الطباعة' : 'Popup blocked');
     const reqNoStr = fmtReqNo(r.requestNumber);
-    const status = STATUS_META[r.approvalStatus] || STATUS_META.draft;
+    const status = statusMeta(r);
     const submittedOn = r.createdAt ? new Date(r.createdAt).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { calendar: 'gregory', year: 'numeric', month: 'long', day: 'numeric' }) : '—';
 
     const html = `<!DOCTYPE html>
@@ -453,6 +489,13 @@ const ProjectSupportTab = () => {
         `).join('')}
       </ul>` : ''}
 
+    ${r.engineerDecision ? `
+      <div class="section-title">🔎 مراجعة ${esc(r.engineerName || 'المهندس')}</div>
+      <div class="response-box ${r.engineerDecision === 'rejected' ? 'reject' : ''}">
+        <div class="lbl">${r.engineerDecision === 'approved' ? '✓ قبول' : '✕ رفض'}${r.engineerDecidedAt ? ' — ' + new Date(r.engineerDecidedAt).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { year: 'numeric', month: 'long', day: 'numeric' }) : ''}</div>
+        ${esc(r.engineerResponse || '')}
+      </div>` : ''}
+
     ${r.managerResponse ? `
       <div class="section-title">💬 رد الإدارة</div>
       <div class="response-box ${r.approvalStatus === 'rejected' ? 'reject' : ''}">
@@ -499,7 +542,9 @@ const ProjectSupportTab = () => {
           </h2>
           <p style={{ margin: 0, color: 'var(--text-secondary, #64748b)', fontSize: 13 }}>
             {isRTL
-              ? 'الطلبات المستلمة من الجمهور: طلبات الرمز أولاً ثم العادية. يقبلها أو يرفضها المدير أو مسؤول إدارة المشاريع أو الإدارة مع الملاحظات، ويصل القرار لمقدم الطلب بالبريد. يمكنك أيضاً طباعتها أو حذفها.'
+              ? (engineer
+                ? `الطلبات المستلمة من الجمهور: طلبات الرمز أولاً ثم العادية. يراجع ${engineer.name} كل طلب أولًا ويصل قراره لمقدم الطلب بالبريد، ثم يؤكده المدير أو يغيّره. يمكنك أيضاً طباعتها أو حذفها.`
+                : 'الطلبات المستلمة من الجمهور: طلبات الرمز أولاً ثم العادية. يقبلها أو يرفضها المدير أو مسؤول إدارة المشاريع أو الإدارة مع الملاحظات، ويصل القرار لمقدم الطلب بالبريد. يمكنك أيضاً طباعتها أو حذفها.')
               : 'Review public support requests — send to manager, print, or delete. Users are auto-notified once the manager decides.'}
           </p>
         </div>
@@ -513,6 +558,7 @@ const ProjectSupportTab = () => {
           { key: 'all', ar: 'الكل', en: 'All', color: '#475569' },
           { key: 'draft', ar: 'جديدة', en: 'New', color: 'var(--text-tertiary, #64748b)' },
           { key: 'pending', ar: 'بانتظار المدير', en: 'Pending', color: '#b45309' },
+          ...(engineer ? [{ key: 'review', ar: 'بانتظار تأكيد المدير', en: 'Awaiting manager', color: '#1d4ed8' }] : []),
           { key: 'approved', ar: 'معتمد', en: 'Approved', color: '#15803d' },
           { key: 'rejected', ar: 'مرفوض', en: 'Rejected', color: '#dc2626' }
         ].map(f => (
@@ -582,7 +628,7 @@ const ProjectSupportTab = () => {
             </thead>
             <tbody>
               {sec.list.map(r => {
-                const st = STATUS_META[r.approvalStatus] || STATUS_META.draft;
+                const st = statusMeta(r);
                 return (
                   <tr
                     key={r.requestId}
@@ -608,6 +654,11 @@ const ProjectSupportTab = () => {
                       <span style={{ display: 'inline-block', padding: '3px 10px', borderRadius: 999, background: st.bg, color: st.color, fontSize: 11.5, fontWeight: 700 }}>
                         {isRTL ? st.ar : st.en}
                       </span>
+                      {r.engineerDecision && (
+                        <div style={{ fontSize: 11, color: r.engineerDecision === 'approved' ? '#15803d' : '#b91c1c', marginTop: 3, fontWeight: 700 }}>
+                          {r.engineerDecision === 'approved' ? '✓ قبله' : '✕ رفضه'} {r.engineerName}
+                        </div>
+                      )}
                       {r.managerName && ['approved', 'rejected'].includes(r.approvalStatus) && (
                         <div style={{ fontSize: 11, color: 'var(--text-tertiary, #64748b)', marginTop: 3 }}>
                           {r.managerName}{r.decidedByRole ? ` · ${{ manager: 'المدير', pm: 'إدارة المشاريع', admin: 'الإدارة' }[r.decidedByRole] || ''}` : ''}
@@ -734,6 +785,28 @@ const ProjectSupportTab = () => {
                   </div>
                 )}
 
+                {/* The consultation engineer's review */}
+                {openReq.engineerDecision && (
+                  <div style={{
+                    padding: 14, borderRadius: 10, marginBottom: 12,
+                    background: openReq.engineerDecision === 'approved' ? '#f0fdf4' : '#fef2f2',
+                    border: `1px solid ${openReq.engineerDecision === 'approved' ? '#86efac' : '#fecaca'}`
+                  }}>
+                    <div style={{ fontSize: 12, fontWeight: 800, color: openReq.engineerDecision === 'approved' ? '#166534' : '#991b1b', marginBottom: 6 }}>
+                      🔎 {openReq.engineerDecision === 'approved' ? 'قبله' : 'رفضه'} {openReq.engineerName} — {fmtWhen(openReq.engineerDecidedAt)}
+                    </div>
+                    <div style={{ fontSize: 13.5, whiteSpace: 'pre-wrap', lineHeight: 1.7, color: 'var(--text-primary, #0f172a)' }}>{openReq.engineerResponse}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-tertiary, #64748b)', marginTop: 6 }}>
+                      {openReq.engineerEmailAt ? `✉️ أُبلغ مقدم الطلب: ${fmtWhen(openReq.engineerEmailAt)}` : '✉️ لم يُرسل البريد لمقدم الطلب'}
+                    </div>
+                  </div>
+                )}
+                {engineer && ['draft', 'pending'].includes(openReq.approvalStatus) && (
+                  <div style={{ padding: 12, borderRadius: 10, marginBottom: 12, background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: 13, fontWeight: 700 }}>
+                    ⏳ الطلب عند {engineer.name} للمراجعة أولًا — يصل قراره لمقدم الطلب، ثم يُحال للمدير للتأكيد.
+                  </div>
+                )}
+
                 {/* Manager decision log if any */}
                 {openReq.managerResponse && (
                   <div style={{
@@ -757,7 +830,23 @@ const ProjectSupportTab = () => {
                 <button onClick={() => deleteRequest(openReq)} style={{ padding: '10px 18px', borderRadius: 10, border: '1px solid #fecaca', background: 'var(--card-bg, #fff)', color: '#b91c1c', cursor: 'pointer', fontWeight: 700, fontSize: 13 }}>
                   🗑️ حذف
                 </button>
-                {openReq.approvalStatus !== 'approved' && openReq.approvalStatus !== 'rejected' && (
+                {engineer && openReq.approvalStatus === 'review' && isManager && (
+                  <>
+                    <button
+                      onClick={() => setAdminRespondModal({ request: openReq, decision: openReq.engineerDecision === 'approved' ? 'rejected' : 'approved', response: '', via: 'confirm' })}
+                      style={{ padding: '10px 18px', borderRadius: 10, border: '1px solid var(--border-color, #cbd5e1)', background: 'var(--card-bg, #fff)', cursor: 'pointer', fontWeight: 700, fontSize: 13 }}
+                    >
+                      قرار مخالف: {openReq.engineerDecision === 'approved' ? 'رفض' : 'قبول'}
+                    </button>
+                    <button
+                      onClick={() => setAdminRespondModal({ request: openReq, decision: openReq.engineerDecision, response: '', via: 'confirm' })}
+                      style={{ padding: '10px 20px', borderRadius: 10, border: 'none', background: openReq.engineerDecision === 'approved' ? 'linear-gradient(135deg, #16a34a, #065f46)' : 'linear-gradient(135deg, #dc2626, #991b1b)', color: '#fff', cursor: 'pointer', fontWeight: 800, fontSize: 13 }}
+                    >
+                      ✓ تأكيد {openReq.engineerDecision === 'approved' ? 'القبول' : 'الرفض'}
+                    </button>
+                  </>
+                )}
+                {!engineer && openReq.approvalStatus !== 'approved' && openReq.approvalStatus !== 'rejected' && (
                   <>
                     <button
                       onClick={() => openAdminRespondModal(openReq, 'rejected')}
@@ -798,15 +887,27 @@ const ProjectSupportTab = () => {
               style={{ background: 'var(--card-bg, #fff)', borderRadius: 16, padding: 22, maxWidth: 520, width: '100%' }}
             >
               <h3 style={{ margin: '0 0 6px', color: adminRespondModal.decision === 'approved' ? '#16a34a' : '#b91c1c', fontSize: 18 }}>
-                {adminRespondModal.decision === 'approved' ? '✓ اعتماد الطلب مباشرةً' : '✕ رفض الطلب مباشرةً'}
+                {adminRespondModal.via === 'confirm'
+                  ? (adminRespondModal.decision === adminRespondModal.request?.engineerDecision
+                    ? `✓ تأكيد ${adminRespondModal.decision === 'approved' ? 'القبول' : 'الرفض'}`
+                    : `↺ قرار مخالف: ${adminRespondModal.decision === 'approved' ? 'القبول' : 'الرفض'}`)
+                  : (adminRespondModal.decision === 'approved' ? '✓ اعتماد الطلب مباشرةً' : '✕ رفض الطلب مباشرةً')}
               </h3>
               <p style={{ margin: '0 0 14px', color: 'var(--text-tertiary, #64748b)', fontSize: 13, lineHeight: 1.7 }}>
-                سيتم إرسال الرد مباشرة للمستفيد على بريده دون الرجوع للمدير.
+                {adminRespondModal.via !== 'confirm'
+                  ? 'سيتم إرسال الرد مباشرة للمستفيد على بريده دون الرجوع للمدير.'
+                  : adminRespondModal.decision !== adminRespondModal.request?.engineerDecision
+                    ? `قرارك يخالف قرار ${adminRespondModal.request?.engineerName || 'المهندس'} — يصل ردك لمقدم الطلب بالبريد.`
+                    : adminRespondModal.decision === 'approved'
+                      ? 'يُرسل الاعتماد النهائي لمقدم الطلب بالبريد، ويُرفق ردك إن كتبته.'
+                      : 'أُبلغ مقدم الطلب بسبب الرفض سابقًا، فلا يُرسل بريد آخر.'}
                 &nbsp;<b>{adminRespondModal.request?.firstName} {adminRespondModal.request?.lastName || ''}</b>
                 {adminRespondModal.request?.email && <> · <span dir="ltr">{adminRespondModal.request.email}</span></>}
               </p>
               <label style={{ display: 'block', marginBottom: 14 }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary, #334155)', marginBottom: 4 }}>الرد المرسل للمستفيد *</div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary, #334155)', marginBottom: 4 }}>
+                  {adminRespondModal.via === 'confirm' && adminRespondModal.decision === adminRespondModal.request?.engineerDecision ? 'ملاحظة (اختياري)' : 'الرد المرسل للمستفيد *'}
+                </div>
                 <textarea
                   value={adminRespondModal.response}
                   onChange={(e) => setAdminRespondModal(m => ({ ...m, response: e.target.value }))}
@@ -837,7 +938,9 @@ const ProjectSupportTab = () => {
                     color: '#fff', cursor: 'pointer', fontWeight: 800, fontSize: 13
                   }}
                 >
-                  {adminResponding ? '…' : (adminRespondModal.decision === 'approved' ? '✓ اعتماد وإرسال' : '✕ رفض وإرسال')}
+                  {adminResponding ? '…' : adminRespondModal.via === 'confirm'
+                    ? (adminRespondModal.decision === adminRespondModal.request?.engineerDecision ? '✓ تأكيد' : '↺ تغيير القرار وإرسال')
+                    : (adminRespondModal.decision === 'approved' ? '✓ اعتماد وإرسال' : '✕ رفض وإرسال')}
                 </button>
               </div>
             </motion.div>
