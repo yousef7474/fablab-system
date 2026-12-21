@@ -18,6 +18,7 @@ import EmployeeProductRequests from '../Products/EmployeeProductRequests';
 import OnlineMeetings from '../OnlineMeetings/OnlineMeetings';
 import ConsultantDesk from '../Consultation/ConsultantDesk';
 import FollowUpBoard from '../ProjectSupport/FollowUpBoard';
+import WorkshopObjectives from '../Workshops/WorkshopObjectives';
 import Print3DTab from '../Admin/Print3DTab';
 import './Employee.css';
 import './Employee.fx.css';
@@ -274,6 +275,8 @@ const EmployeeDashboard = () => {
   // doesn't affect others. Also tracks in-flight PATCH keys to disable
   // toggles during a network roundtrip.
   const [attMode, setAttMode] = useState({});           // { [workshopId]: 'rollcall' | 'matrix' }
+  // «📏 قياس الأهداف» opened per workshop card.
+  const [objOpen, setObjOpen] = useState({});
   const [attSearch, setAttSearch] = useState({});       // { [workshopId]: string }
   const [attBusy, setAttBusy] = useState(() => new Set()); // Set of `${studentId}:${date}` in flight
 
@@ -2614,6 +2617,12 @@ const EmployeeDashboard = () => {
                     <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--ink-secondary)', marginBottom: 12, fontFamily: 'JetBrains Mono, monospace', letterSpacing: 0.5, textTransform: 'uppercase' }}>
                       ▸ {isRTL ? 'الطلاب المسجلون' : 'Enrolled Students'}: <span style={{ color: '#EE2329' }}>{workshop.students?.length || 0}</span>
                     </div>
+
+                    <button type="button" className="emp-obj-toggle" aria-expanded={!!objOpen[workshop.workshopId]}
+                      onClick={() => setObjOpen(o => ({ ...o, [workshop.workshopId]: !o[workshop.workshopId] }))}>
+                      📏 {isRTL ? 'قياس تحقق الأهداف' : 'Measure objectives'} {objOpen[workshop.workshopId] ? '▴' : '▾'}
+                    </button>
+                    {objOpen[workshop.workshopId] && <WorkshopObjectives api={employeeApi} base="/workshops/employee" workshopId={workshop.workshopId} />}
 
                     {(() => {
                       // Compute the workshop day range once (used by both

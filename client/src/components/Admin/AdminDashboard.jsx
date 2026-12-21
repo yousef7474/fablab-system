@@ -49,6 +49,7 @@ import { useHostTheme } from '../TrainingKits/KitParts';
 import InstitutionSupportTab from './InstitutionSupportTab';
 import ProjectSupportTab from './ProjectSupportTab';
 import { EDUCATION_SCHEDULE_1448, normalizeArabicTitle } from './educationSchedule1448';
+import WorkshopObjectives from '../Workshops/WorkshopObjectives';
 // Dashboard theme — imported last so it sits on top of the CSS above.
 import '../../styles/fx.css';
 import '../../styles/fx-admin.css';
@@ -306,6 +307,9 @@ const AdminDashboard = () => {
   const [surveyResultsFor, setSurveyResultsFor] = useState(null); // { workshopId, studentId? }
   const [showSurveyEditor, setShowSurveyEditor] = useState(false);
   const [sendingSurveys, setSendingSurveys] = useState(false);
+  // Workshop details: «📏 قياس الأهداف» panel; Excel export of the selected workshops.
+  const [wsObjOpen, setWsObjOpen] = useState(false);
+  const [wsExporting, setWsExporting] = useState(false);
   const [bulkRegBusy, setBulkRegBusy] = useState(false);
   const [bankSaving, setBankSaving] = useState(false);
   const [selectedWorkshop, setSelectedWorkshop] = useState(null);
@@ -1047,6 +1051,30 @@ const AdminDashboard = () => {
     } finally {
       setBulkRegBusy(false);
     }
+  };
+
+  // The selected workshops as one Excel workbook: a summary sheet with
+  // every workshop's results and numbers, and one sheet per workshop.
+  const exportWorkshopsXlsx = async () => {
+    const ids = selectedWorkshopIds;
+    if (!ids.length || wsExporting) return;
+    setWsExporting(true);
+    try {
+      const res = await api.post('/workshops/export-xlsx', { ids }, { responseType: 'blob' });
+      const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([res.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      link.download = `الورش التدريبية ${day}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+      toast.success(isRTL ? `نُزّل ملف Excel لـ ${ids.length} ورشة` : `Excel downloaded for ${ids.length} workshop(s)`);
+    } catch (e) {
+      let msg = isRTL ? 'تعذّر تنزيل ملف Excel' : 'Could not download the Excel file';
+      try { const t = JSON.parse(await e.response.data.text()); msg = (isRTL ? t.messageAr : t.message) || msg; } catch { /* not JSON */ }
+      toast.error(msg);
+    } finally { setWsExporting(false); }
   };
 
   // Card quick action: open one workshop as an exception, or put it back
@@ -7096,12 +7124,24 @@ const AdminDashboard = () => {
                               ? prev.filter(id => !_visibleIds.includes(id))
                               : [...new Set([...prev, ..._visibleIds])])}
                           />
-                          {_selectedVisible.length
-                            ? (isRTL ? `${_selectedVisible.length} ورشة محددة` : `${_selectedVisible.length} selected`)
-                            : (isRTL ? 'حدّد الورش لفتح التسجيل أو إغلاقه' : 'Select workshops to open or close registration')}
+                          {selectedWorkshopIds.length
+                            ? (isRTL
+                              ? `${selectedWorkshopIds.length} ورشة محددة${selectedWorkshopIds.length > _selectedVisible.length ? ` (${selectedWorkshopIds.length - _selectedVisible.length} منها خارج هذا العرض)` : ''}`
+                              : `${selectedWorkshopIds.length} selected`)
+                            : (isRTL ? 'حدّد الورش لتنزيلها Excel أو لفتح التسجيل وإغلاقه' : 'Select workshops to export to Excel or open / close registration')}
                         </label>
-                        {_selectedVisible.length > 0 && (
+                        {selectedWorkshopIds.length < workshopsList.length && (
+                          <button type="button" className="wsv2-action-btn" onClick={() => setSelectedWorkshopIds(workshopsList.map(w => w.workshopId))}
+                            title={isRTL ? 'كل الورش: النشطة والمكتملة والتعليمية والمنتهية والجارية' : 'Every workshop in every queue'}>
+                            ☑ {isRTL ? `تحديد كل الورش (${workshopsList.length})` : `Select all workshops (${workshopsList.length})`}
+                          </button>
+                        )}
+                        {selectedWorkshopIds.length > 0 && (
                           <div className="wsv2-selectbar-actions">
+                            <button className="wsv2-action-btn primary" disabled={wsExporting} onClick={exportWorkshopsXlsx}
+                              title={isRTL ? 'ملف Excel: صفحة شاملة بالنتائج والأرقام، وصفحة لكل ورشة ببياناتها كاملة' : 'Summary sheet + one sheet per workshop'}>
+                              📊 {wsExporting ? (isRTL ? 'جارٍ التجهيز…' : 'Preparing…') : (isRTL ? `تنزيل Excel (${selectedWorkshopIds.length})` : `Download Excel (${selectedWorkshopIds.length})`)}
+                            </button>
                             <button className="wsv2-action-btn danger" disabled={bulkRegBusy} onClick={() => handleBulkRegistration(false)}>
                               🔒 {isRTL ? 'إغلاق التسجيل' : 'Close registration'}
                             </button>
@@ -7389,6 +7429,14 @@ const AdminDashboard = () => {
                       </div>
                       <div className="wsv2-actions" style={{ marginInlineStart: 'auto' }}>
                         <button
+                          className={`wsv2-action-btn ${wsObjOpen ? 'success' : ''}`}
+                          aria-expanded={wsObjOpen}
+                          onClick={() => setWsObjOpen(v => !v)}
+                          title={isRTL ? 'قياس تحقق أهداف الورشة: بالكامل / جزئيًا / لم يتحقق' : 'Measure the workshop objectives'}
+                        >
+                          📏 {isRTL ? 'قياس الأهداف' : 'Objectives'}
+                        </button>
+                        <button
                           className="wsv2-action-btn"
                           onClick={() => setSurveyResultsFor({ workshopId: viewingWorkshopStudents.workshopId })}
                           title={isRTL ? 'نتائج استبيان الورشة' : 'Workshop survey results'}
@@ -7506,6 +7554,7 @@ const AdminDashboard = () => {
                         )}
                       </div>
                     </motion.div>
+                    {wsObjOpen && <WorkshopObjectives api={api} base="/workshops" workshopId={viewingWorkshopStudents.workshopId} />}
                     {viewingWorkshopStudents.isEducation && (
                       <EduTeachersSection
                         workshop={viewingWorkshopStudents}

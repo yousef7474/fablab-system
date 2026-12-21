@@ -139,6 +139,12 @@ const Workshop = sequelize.define('Workshop', {
       model: 'admins',
       key: 'adminId'
     }
+  },
+  // Measuring the objectives after the workshop (utils/workshopObjectives.js):
+  // { items: [{ id, code, goalN, goal, text, status: 'full'|'partial'|'none'|null, note }], by, byRole, at }
+  objectivesEval: {
+    type: DataTypes.JSON,
+    allowNull: true
   }
 }, {
   tableName: 'workshops',

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const controller = require('../controllers/workshopController');
+const reports = require('../controllers/workshopReportsController');
 const adminAuth = require('../middleware/auth');
 const employeeAuth = require('../middleware/employeeAuth');
 const { requireManager } = require('../middleware/roleMiddleware');
@@ -77,8 +78,16 @@ router.delete('/admin/coupons/:code', adminAuth, requireManager, controller.dele
 
 // Employee routes (must be before /:id to avoid conflicts)
 router.get('/employee/my-workshops', employeeAuth, controller.getMyWorkshops);
+// Measuring the objectives of a workshop assigned to the employee.
+router.get('/employee/:id/objectives', employeeAuth, reports.employeeObjectives);
+router.put('/employee/:id/objectives', employeeAuth, reports.employeeSaveObjectives);
 router.patch('/employee/students/:id/attendance', employeeAuth, controller.markAttendanceEmployee);
 router.patch('/employee/students/:id/rate', employeeAuth, controller.rateStudentEmployee);
+
+// Admin: selected workshops as an Excel workbook; measuring objectives.
+router.post('/export-xlsx', adminAuth, reports.exportXlsx);
+router.get('/:id/objectives', adminAuth, reports.adminObjectives);
+router.put('/:id/objectives', adminAuth, reports.adminSaveObjectives);
 
 // Admin routes
 router.get('/', adminAuth, controller.getAllWorkshops);

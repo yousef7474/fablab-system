@@ -1,0 +1,71 @@
+/* «قياس تحقق الأهداف» — sits inside the employee's and the admin's
+   workshop screens (dark or light): colours mix with the text colour. */
+.wobj {
+  --wobj-line: color-mix(in srgb, currentColor 14%, transparent);
+  --wobj-soft: color-mix(in srgb, currentColor 5%, transparent);
+  --wobj-mute: color-mix(in srgb, currentColor 62%, transparent);
+  --wobj-full: #16a34a;
+  --wobj-partial: #d97706;
+  --wobj-none: #dc2626;
+  direction: rtl;
+  text-align: right;
+  border: 1px solid var(--wobj-line);
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin: 14px 0;
+  background: var(--wobj-soft);
+}
+.wobj-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.wobj-head h4 { margin: 0 0 4px; font-size: 1rem; border: none; padding: 0; }
+.wobj-head p { margin: 0; font-size: .82rem; color: var(--wobj-mute); max-width: 560px; line-height: 1.6; }
+.wobj-sum { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; }
+.wobj-sum li { font-size: .78rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--wobj-line); }
+.wobj-sum .full { color: var(--wobj-full); border-color: color-mix(in srgb, var(--wobj-full) 35%, transparent); }
+.wobj-sum .partial { color: var(--wobj-partial); border-color: color-mix(in srgb, var(--wobj-partial) 35%, transparent); }
+.wobj-sum .none { color: var(--wobj-none); border-color: color-mix(in srgb, var(--wobj-none) 35%, transparent); }
+.wobj-sum .pending { color: var(--wobj-mute); }
+.wobj-sum .pct { background: color-mix(in srgb, currentColor 10%, transparent); }
+.wobj-empty { margin: 4px 0; font-size: .85rem; color: var(--wobj-mute); }
+.wobj-group + .wobj-group { margin-top: 12px; }
+.wobj-goal { margin: 6px 0; font-size: .88rem; line-height: 1.6; }
+.wobj-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.wobj-item { border: 1px solid var(--wobj-line); border-inline-start: 4px solid var(--wobj-line); border-radius: 10px; padding: 9px 11px; }
+.wobj-item.full { border-inline-start-color: var(--wobj-full); }
+.wobj-item.partial { border-inline-start-color: var(--wobj-partial); }
+.wobj-item.none { border-inline-start-color: var(--wobj-none); }
+.wobj-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wobj-code { font-weight: 800; font-size: .8rem; min-width: 32px; text-align: center; padding: 3px 7px; border-radius: 8px; background: color-mix(in srgb, currentColor 9%, transparent); }
+.wobj-text { flex: 1 1 260px; font-size: .9rem; line-height: 1.6; }
+.wobj-opts { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.wobj-opt {
+  font: inherit; font-size: .78rem; font-weight: 700; cursor: pointer;
+  padding: 6px 10px; border-radius: 999px; border: 1px solid var(--wobj-line);
+  background: transparent; color: inherit; min-height: 32px;
+}
+.wobj-opt:hover:not(:disabled) { background: color-mix(in srgb, currentColor 8%, transparent); }
+.wobj-opt:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.wobj-opt:disabled { cursor: default; opacity: .75; }
+.wobj-opt.full.on { background: var(--wobj-full); border-color: var(--wobj-full); color: #fff; }
+.wobj-opt.partial.on { background: var(--wobj-partial); border-color: var(--wobj-partial); color: #fff; }
+.wobj-opt.none.on { background: var(--wobj-none); border-color: var(--wobj-none); color: #fff; }
+.wobj-note {
+  width: 100%; box-sizing: border-box; margin-top: 7px; font: inherit; font-size: .8rem;
+  padding: 6px 10px; border-radius: 8px; border: 1px dashed var(--wobj-line); background: transparent; color: inherit;
+}
+.wobj-note:focus { outline: none; border-style: solid; border-color: color-mix(in srgb, currentColor 40%, transparent); }
+.wobj-by { margin: 10px 0 0; font-size: .75rem; color: var(--wobj-mute); }
+@media (max-width: 600px) {
+  .wobj { padding: 12px; }
+  .wobj-opts { width: 100%; }
+  .wobj-opt { flex: 1 1 auto; }
+}
+
+/* The employee's workshop card: the toggle that opens the panel. */
+.emp-obj-toggle {
+  font: inherit; font-size: .85rem; font-weight: 700; cursor: pointer;
+  padding: 8px 14px; border-radius: 10px; margin: 0 0 12px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  background: color-mix(in srgb, currentColor 5%, transparent); color: inherit;
+}
+.emp-obj-toggle:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.emp-obj-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
