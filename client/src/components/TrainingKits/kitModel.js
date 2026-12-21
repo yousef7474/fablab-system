@@ -5,6 +5,7 @@
 // The attachment forms (data.forms) are defined in kitForms.js.
 import { FORM_OF, blankForms, normalizeForms, analyzeForm, flattenForms } from './kitForms';
 import { uid, has, num, getPath, setPath } from './kitUtil';
+import { checkKitObjectives } from './objectiveCheck';
 
 export { uid, has, num, getPath, setPath };
 const NF = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
@@ -33,8 +34,11 @@ export const OPT = {
   language: ['العربية', 'الإنجليزية'],
   owner: ['المشارك', 'المجموعة', 'فاب لاب الأحساء'],
   basis: [{ v: 'person', l: 'للفرد' }, { v: 'group', l: 'للمجموعة' }, { v: 'fixed', l: 'للبرنامج' }],
-  cert: ['شهادة حضور', 'شهادة اجتياز', 'شهادة تميز']
+  cert: ['شهادة حضور', 'شهادة اجتياز', 'شهادة تميز'],
+  // حقيبة تدريبية (برنامج تدريبي) أو حقيبة أنشطة
+  category: [{ v: 'training', l: 'حقيبة تدريبية' }, { v: 'activity', l: 'حقيبة أنشطة' }]
 };
+export const CATEGORY_LABEL = { training: 'حقيبة تدريبية', activity: 'حقيبة أنشطة' };
 export const OUT_TYPES = [
   { v: 'منتج مصنّع', tech: true }, { v: 'دائرة إلكترونية', tech: true }, { v: 'برنامج أو كود', tech: true }, { v: 'تصميم رقمي', tech: true },
   { v: 'عرض أو توثيق', tech: false }, { v: 'مهارة أو معرفة', tech: false }
@@ -58,6 +62,7 @@ export const ATTACH = [
 export const ATTACH_DESC = Object.fromEntries(ATTACH);
 export const CHECKS = [
   { t: 'جميع الحقول الأساسية مكتملة', g: ['fields'] },
+  { t: 'الأهداف مفصّلة وكل هدف واحد وقابل للقياس — شرط للإرسال', g: ['objectives'] },
   { t: 'المخرجات موصوفة وصورها مرفقة', g: ['outputs'] },
   { t: 'خطة الأيام مرتبطة بالأهداف والمخرجات', g: ['plan'] },
   { t: 'الاحتياجات محسوبة حسب عدد المشاركين', g: ['needs'] },
@@ -74,8 +79,13 @@ export const SECTIONS = [
   { key: 'done', id: 's7', n: '7', t: 'اكتمال الحقيبة' }
 ];
 
+// The default general objective of older kits (they had a flat list):
+// a fixed id, so every normalize() of the same kit agrees.
+export const FIRST_GOAL = 'g1';
 export const MAKE = {
-  objective: () => ({ id: uid(), text: '' }),
+  // هدف عام, detailed into objectives (goalId → its general objective)
+  goal: () => ({ id: uid(), text: '' }),
+  objective: (goalId = '') => ({ id: uid(), text: '', goalId }),
   output: () => ({ id: uid(), name: '', type: '', desc: '', count: '', owner: '' }),
   measure: () => ({ id: uid(), outputId: '', what: '', result: '', proof: '' }),
   image: () => ({ id: uid(), outputId: '', fileId: '', name: '', caption: '' }),
@@ -87,8 +97,8 @@ export const MAKE = {
 export const blankState = () => ({
   v: 1,
   card: {
-    name: '', description: '', type: '', level: '', sublevel: '', practical: '', delivery: '', language: '', primaryDomain: '', supportDomains: [], tools: [],
-    objectives: [MAKE.objective()], target: '', ageMin: '', ageMax: '', partMin: '', partMax: '', partNote: '', groupSize: '', groupNote: '', prereq: '', days: '', hours: '',
+    name: '', marketingName: '', category: 'training', description: '', type: '', level: '', sublevel: '', practical: '', delivery: '', language: '', primaryDomain: '', supportDomains: [], tools: [],
+    goals: [{ id: FIRST_GOAL, text: '' }], objectives: [MAKE.objective(FIRST_GOAL), MAKE.objective(FIRST_GOAL)], target: '', ageMin: '', ageMax: '', partMin: '', partMax: '', partNote: '', groupSize: '', groupNote: '', prereq: '', days: '', hours: '',
     author: '', version: '', versionDate: '', costPerson: '', costGroup: '', costNote: '', setup: '', other: ''
   },
   outputs: [MAKE.output()],
@@ -114,8 +124,17 @@ export const normalize = (d) => {
   s.manual = { ...b.manual, ...(d.manual || {}) };
   ['supportDomains', 'tools'].forEach(k => { if (!Array.isArray(s.card[k])) s.card[k] = []; });
   const list = (arr, make, fallback) => (Array.isArray(arr) ? arr.map(x => ({ ...make(), ...x })) : fallback);
-  s.card.objectives = list(d.card.objectives, MAKE.objective, b.card.objectives);
-  if (!s.card.objectives.length) s.card.objectives = [MAKE.objective()];
+  // General objectives; each detailed objective belongs to one (older
+  // kits: all under the first, whose text the author still has to write).
+  // Kept in goal order so the codes ه1، ه2… run through the groups.
+  s.card.goals = list(d.card.goals, MAKE.goal, []);
+  if (!s.card.goals.length) s.card.goals = [{ id: FIRST_GOAL, text: '' }];
+  const goalIds = new Set(s.card.goals.map(g => g.id));
+  const objs = list(d.card.objectives, MAKE.objective, b.card.objectives)
+    .map(o => (goalIds.has(o.goalId) ? o : { ...o, goalId: s.card.goals[0].id }));
+  s.card.objectives = s.card.goals.flatMap(g => objs.filter(o => o.goalId === g.id));
+  if (!s.card.objectives.length) s.card.objectives = [MAKE.objective(s.card.goals[0].id)];
+  if (!s.card.category) s.card.category = 'training';
   s.outputs = list(d.outputs, MAKE.output, b.outputs);
   s.measures = list(d.measures, MAKE.measure, b.measures);
   s.images = list(d.images, MAKE.image, []).filter(x => x.fileId);
@@ -161,12 +180,21 @@ export const analyze = (s) => {
     x.total++;
     if (ok) x.done++; else issues.push({ sec: k, text, target, group });
   };
-  [['name', 'اسم البرنامج التدريبي'], ['description', 'وصف البرنامج التدريبي'], ['type', 'نوع البرنامج'], ['level', 'المستوى'], ['practical', 'نوع التطبيق العملي'],
+  [['name', 'المسمى العلمي للبرنامج'], ['description', 'وصف البرنامج التدريبي'], ['type', 'نوع البرنامج'], ['level', 'المستوى'], ['practical', 'نوع التطبيق العملي'],
     ['delivery', 'آلية تقديم البرنامج'], ['language', 'لغة البرنامج'], ['primaryDomain', 'المجال الأساسي'], ['tools', 'الأجهزة والبرامج'], ['target', 'الفئة المستهدفة'],
     ['ageMin', 'الحد الأدنى للعمر'], ['ageMax', 'الحد الأعلى للعمر'], ['partMin', 'الحد الأدنى للمشاركين'], ['partMax', 'الحد الأعلى للمشاركين'],
     ['days', 'عدد أيام البرنامج'], ['hours', 'الساعات اليومية'], ['prereq', 'شروط الالتحاق'], ['author', 'مُعدّ المحتوى العلمي'], ['version', 'رقم الإصدار']]
     .forEach(f => chk('card', has(c[f[0]]), `أكمل حقل «${f[1]}»`, idOf(`card.${f[0]}`), 'fields'));
-  chk('card', c.objectives.some(o => has(o.text)), 'اكتب هدفًا واحدًا على الأقل للبرنامج', idOf('card.objectives.0.text'), 'fields');
+  // Objectives: a written general objective with at least two detailed
+  // ones, each a single measurable behaviour (objectiveCheck.js) — the
+  // same check refuses the kit on the server.
+  const oc = checkKitObjectives(c);
+  if (!oc.blocking.length) chk('card', c.objectives.some(o => has(o.text)), 'اكتب هدفًا واحدًا على الأقل للبرنامج', idOf('card.objectives.0.text'), 'fields');
+  oc.blocking.forEach(b => {
+    const gi = c.goals.findIndex(g => g.id === b.id);
+    const oi = c.objectives.findIndex(o => o.id === b.id);
+    chk('card', false, b.msg, b.kind === 'goal' ? idOf(`card.goals.${gi}.text`) : idOf(`card.objectives.${oi}.text`), 'objectives');
+  });
   chk('card', has(c.costPerson) || has(c.costGroup), 'حدد تكلفة المستهلكات للمشارك أو للمجموعة', idOf('card.costPerson'), 'fields');
   if (c.practical && c.practical !== 'فردي') chk('card', has(c.groupSize), 'حدد عدد المشاركين في كل مجموعة', idOf('card.groupSize'), 'fields');
   if (num(c.ageMin) != null && num(c.ageMax) != null && num(c.ageMin) > num(c.ageMax)) chk('card', false, 'الحد الأدنى للعمر أكبر من الحد الأعلى', idOf('card.ageMin'), 'fields');
@@ -242,14 +270,19 @@ export const flatten = (raw) => {
   const put = (key, label, value) => out.push([key, label, short(value)]);
   const c = s.card;
   const CARD = {
-    name: 'اسم البرنامج', description: 'وصف البرنامج', type: 'نوع البرنامج', level: 'المستوى', sublevel: 'رقم المستوى', practical: 'نوع التطبيق العملي',
+    name: 'المسمى العلمي', marketingName: 'المسمى التسويقي', category: 'نوع الحقيبة', description: 'وصف البرنامج', type: 'نوع البرنامج', level: 'المستوى', sublevel: 'رقم المستوى', practical: 'نوع التطبيق العملي',
     delivery: 'آلية التقديم', language: 'لغة البرنامج', primaryDomain: 'المجال الأساسي', supportDomains: 'المجالات المساندة', tools: 'الأجهزة والبرامج',
     target: 'الفئة المستهدفة', ageMin: 'الحد الأدنى للعمر', ageMax: 'الحد الأعلى للعمر', partMin: 'الحد الأدنى للمشاركين', partMax: 'الحد الأعلى للمشاركين',
     partNote: 'توزيع المشاركين', groupSize: 'حجم المجموعة', groupNote: 'تفاصيل تقسيم المشاركين', prereq: 'شروط الالتحاق', days: 'عدد الأيام', hours: 'الساعات اليومية', author: 'مُعدّ المحتوى',
     version: 'رقم الإصدار', versionDate: 'تاريخ التحديث', costPerson: 'التكلفة لكل مشارك', costGroup: 'التكلفة لكل مجموعة', costNote: 'تفاصيل التكلفة', setup: 'التكلفة التأسيسية', other: 'اعتبارات أخرى'
   };
-  Object.entries(CARD).forEach(([k, l]) => put(`card.${k}`, `بطاقة البرنامج › ${l}`, c[k]));
-  c.objectives.forEach((o, i) => put(`obj.${o.id}`, `الأهداف › ه${i + 1}`, o.text));
+  Object.entries(CARD).forEach(([k, l]) => put(`card.${k}`, `بطاقة البرنامج › ${l}`, k === 'category' ? (CATEGORY_LABEL[c[k]] || c[k]) : c[k]));
+  c.goals.forEach((g, i) => put(`goal.${g.id}`, `الأهداف › الهدف العام ${i + 1}`, g.text));
+  c.objectives.forEach((o, i) => {
+    const gi = c.goals.findIndex(g => g.id === o.goalId);
+    put(`obj.${o.id}`, `الأهداف › ه${i + 1}`, o.text);
+    if (c.goals.length > 1) put(`obj.${o.id}.goal`, `الأهداف › ه${i + 1} › الهدف العام`, gi < 0 ? '' : `الهدف العام ${gi + 1}`);
+  });
   const outCode = (id) => { const i = s.outputs.findIndex(o => o.id === id); return i < 0 ? '—' : `م${i + 1}`; };
   const objCode = (id) => { const i = c.objectives.findIndex(o => o.id === id); return i < 0 ? '—' : `ه${i + 1}`; };
   const OUT = { name: 'الاسم', type: 'النوع', count: 'العدد', owner: 'الملكية', desc: 'الوصف' };

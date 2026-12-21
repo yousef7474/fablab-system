@@ -52,7 +52,7 @@ const EmployeeWorkshopRequests = ({ portalTarget, theme }) => {
   const startNew = async () => {
     try {
       const { data } = await employeeApi.get('/training-kits/mine');
-      setPicker((Array.isArray(data) ? data : []).filter(k => k.status === 'approved'));
+      setPicker((Array.isArray(data) ? data : []).filter(k => k.approvedVersion));
     } catch (err) {
       toast.error(errorText(err, 'تعذّر تحميل الحقائب'));
     }

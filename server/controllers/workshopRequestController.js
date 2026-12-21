@@ -69,14 +69,15 @@ const prepare = async (data, doc) => {
   return { kit, workshop };
 };
 
-// Only the author's own kit, and only while it is approved.
+// Only the author's own kit, and only once it has an approved version (an
+// approved kit edited again under the edit window keeps its approved one).
 const checkSubmit = async (doc, req) => {
   const kitId = doc.data?.kit?.kitId;
   const kit = kitId ? await TrainingKit.findOne({ where: { kitId, employeeId: req.employee.employeeId } }) : null;
   if (!kit) {
     return { status: 400, message: 'Choose one of your approved kits', messageAr: 'اختر حقيبة تدريبية معتمدة من حقائبك قبل إرسال الطلب' };
   }
-  if (kit.status !== 'approved') {
+  if (!kit.approvedVersion) {
     return { status: 409, message: 'The kit is not approved', messageAr: `الحقيبة ${fmtKitNo(kit.kitNumber)} غير معتمدة — لا يمكن طلب ورشة منها قبل اعتمادها` };
   }
   return null;

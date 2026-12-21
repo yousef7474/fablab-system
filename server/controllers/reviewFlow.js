@@ -47,6 +47,13 @@
 //                          puts the parts in a nested object of the data
 //                          (the training kit's finance form); the body's
 //                          data is then that object.
+//   editWindow()         — optional async () → boolean (training kits): while
+//                          true the author may also edit a sent or approved
+//                          document and send it again — a new version that
+//                          goes back to review (the approved version stays
+//                          the approved one until the new one is approved).
+//   extraCols(data)      — optional: more columns to store on save (e.g. the
+//                          kit's category, so lists need not load the data)
 //   w                    — the wording; w.m = masculine noun (الطلب)
 const path = require('path');
 const sgMail = require('@sendgrid/mail');
@@ -238,6 +245,10 @@ const createReviewFlow = (cfg) => {
   // ═════════════════════ Employee ═════════════════════
 
   const mine = (req) => Doc.findOne({ where: { [ID]: req.params.id, employeeId: req.employee.employeeId } });
+  // cfg.editWindow: the author may edit a sent / approved document too.
+  const editOpen = async () => (cfg.editWindow ? !!(await cfg.editWindow()) : false);
+  const canEdit = async (d) => EDITABLE.includes(d.status) || (d.status !== 'draft' && await editOpen());
+  const extra = (data) => (cfg.extraCols && data ? cfg.extraCols(data) : {});
 
   const myList = async (req, res) => {
     try {
@@ -249,9 +260,10 @@ const createReviewFlow = (cfg) => {
       // latest reviewer comment, so the list can say why it came back
       const returned = docs.filter(d => d.status === 'returned').map(d => d[ID]);
       const latest = returned.length ? await Version.findAll({ where: { [ID]: returned }, order: [['versionNumber', 'DESC']] }) : [];
+      const open = await editOpen();
       res.json(docs.map(d => {
         const v = latest.find(x => x[ID] === d[ID]);
-        return { ...summary(d), lastComment: v ? (v.managerDecision === 'returned' ? v.managerComment : v.pmComment) : null };
+        return { ...summary(d), lastComment: v ? (v.managerDecision === 'returned' ? v.managerComment : v.pmComment) : null, ...(cfg.editWindow ? { editOpen: open } : {}) };
       }));
     } catch (err) { fail(res, 'myList')(err); }
   };
@@ -268,6 +280,7 @@ const createReviewFlow = (cfg) => {
           employeeId: req.employee.employeeId,
           title: titleOf(data, req.employee),
           data,
+          ...extra(data),
           completion: Math.max(0, Math.min(100, Number(req.body?.completion) || 0))
         }, { transaction });
       });
@@ -279,7 +292,7 @@ const createReviewFlow = (cfg) => {
     try {
       const d = await mine(req);
       if (!d) return notFound(res);
-      res.json({ ...(await full(d)), pm: (await pmEmployee())?.name || null });
+      res.json({ ...(await full(d)), pm: (await pmEmployee())?.name || null, ...(cfg.editWindow ? { editOpen: await editOpen() } : {}) });
     } catch (err) { fail(res, 'myGet')(err); }
   };
 
@@ -287,13 +300,13 @@ const createReviewFlow = (cfg) => {
     try {
       const d = await mine(req);
       if (!d) return notFound(res);
-      if (!EDITABLE.includes(d.status)) {
+      if (!(await canEdit(d))) {
         return bad(res, 409, 'Under review — cannot be edited', `${w.the} قيد المراجعة ولا يمكن ${g('تعديلها', 'تعديله')} الآن`, { code: 'LOCKED' });
       }
       const data = req.body?.data;
       if (!data || typeof data !== 'object' || !cfg.validData(data)) return bad(res, 400, 'Invalid data', `بيانات ${w.the} غير صحيحة`);
       if (JSON.stringify(data).length > MAX_DATA_CHARS) return bad(res, 413, 'Data too large', `بيانات ${w.the} كبيرة جدًا`);
-      await d.update({ data, title: titleOf(data, req.employee), completion: Math.max(0, Math.min(100, Number(req.body?.completion) || 0)) });
+      await d.update({ data, title: titleOf(data, req.employee), ...extra(data), completion: Math.max(0, Math.min(100, Number(req.body?.completion) || 0)) });
       res.json({ ok: true, updatedAt: d.updatedAt });
     } catch (err) { fail(res, 'mySave')(err); }
   };
@@ -351,7 +364,7 @@ const createReviewFlow = (cfg) => {
     try {
       const d = await mine(req);
       if (!d) return notFound(res);
-      if (!EDITABLE.includes(d.status)) return bad(res, 409, 'Under review', `${w.the} قيد المراجعة ولا يمكن ${g('تعديلها', 'تعديله')} الآن`);
+      if (!(await canEdit(d))) return bad(res, 409, 'Under review', `${w.the} قيد المراجعة ولا يمكن ${g('تعديلها', 'تعديله')} الآن`);
       const buf = req.body;
       if (!Buffer.isBuffer(buf) || !buf.length) return bad(res, 400, 'Empty file', 'الملف فارغ');
       if (buf.length > MAX_FILE_BYTES) return bad(res, 413, 'File too large', `الملف أكبر من ${MAX_FILE_BYTES / 1048576} MB`);
@@ -376,7 +389,7 @@ const createReviewFlow = (cfg) => {
     try {
       const d = await mine(req);
       if (!d) return notFound(res);
-      if (!EDITABLE.includes(d.status)) return bad(res, 409, 'Under review', `${w.the} قيد المراجعة ولا يمكن ${g('تعديلها', 'تعديله')} الآن`);
+      if (!(await canEdit(d))) return bad(res, 409, 'Under review', `${w.the} قيد المراجعة ولا يمكن ${g('تعديلها', 'تعديله')} الآن`);
       const vs = await versions(d[ID]);
       const kept = vs.some(v => fileIdsOf(v.data).has(req.params.fileId));
       if (!kept) await File.destroy({ where: { [ID]: d[ID], fileId: req.params.fileId } });
@@ -397,7 +410,16 @@ const createReviewFlow = (cfg) => {
     try {
       const d = await mine(req);
       if (!d) return notFound(res);
-      if (!EDITABLE.includes(d.status)) return bad(res, 409, 'Already sent', `${w.the} ${g('مُرسلة', 'مُرسل')} بالفعل وقيد المراجعة`);
+      // A sent / approved document goes again only through the edit window,
+      // and only with something changed since the last version.
+      const resend = !EDITABLE.includes(d.status);
+      if (resend && !(await canEdit(d))) return bad(res, 409, 'Already sent', `${w.the} ${g('مُرسلة', 'مُرسل')} بالفعل وقيد المراجعة`);
+      if (resend) {
+        const last = await Version.findOne({ where: { [ID]: d[ID], versionNumber: d.currentVersion } });
+        if (last && JSON.stringify(last.data) === JSON.stringify(d.data)) {
+          return bad(res, 409, 'Nothing changed', `لا توجد تعديلات جديدة منذ الإصدار ${d.currentVersion} — عدّل ${w.the} أولًا ثم أرسلها`, { code: 'NO_CHANGES' });
+        }
+      }
       if (!cfg.readyToSend(d.data)) return bad(res, 400, 'Not ready to send', w.notReady);
       if (cfg.checkSubmit) {
         const refuse = await cfg.checkSubmit(d, req);
@@ -657,7 +679,12 @@ const createReviewFlow = (cfg) => {
           ];
         } else where.status = { [Op.in]: MGR_STATUSES };
       }
-      if (req.query.scope === 'approved') where.status = 'approved';
+      // With the edit window a document approved before may be back in
+      // review: it stays in the approved archive (its approved version).
+      if (req.query.scope === 'approved') {
+        if (cfg.editWindow) where.approvedVersion = { [Op.gt]: 0 };
+        else where.status = 'approved';
+      }
       const docs = await Doc.findAll({ where, attributes: { exclude: ['data'] }, include: [withAuthor], order: [['updatedAt', 'DESC']] });
       res.json(docs.map(summary));
     } catch (err) { fail(res, 'adminList')(err); }
@@ -767,7 +794,9 @@ const createReviewFlow = (cfg) => {
     pmList, pmGet: direct ? reviewGetFor('pm') : reviewGet, pmDecide, pmFile: reviewFile, reviewDocument, reviewZip,
     adminList, adminGet: direct ? reviewGetFor('manager') : reviewGet, adminDecide, adminFile: reviewFile, adminDelete, adminEdit,
     pmRelease: releaseFor('pm'), adminRelease: releaseFor('manager'),
-    pmClaim: claimFor('pm'), adminClaim: claimFor('manager')
+    pmClaim: claimFor('pm'), adminClaim: claimFor('manager'),
+    // for type-specific review actions (the kits' «تحويل إلى حقيبة أنشطة»)
+    _decideOn: decideOn, _reviewDoc: reviewDoc, _full: full, _summary: summary
   };
 };
 

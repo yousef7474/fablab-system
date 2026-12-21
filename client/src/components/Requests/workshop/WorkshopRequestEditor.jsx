@@ -133,7 +133,9 @@ const WorkshopRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose
   // ── kit ──
   const kd = kitFull ? kitData(kitFull) : null;
   const kitImages = (kd?.images || []).filter(im => im.fileId);
-  const kitOk = kitFull && kitFull.status === 'approved';
+  // Usable once it has an approved version (an approved kit edited again
+  // keeps its approved version — kitData() reads that one).
+  const kitOk = kitFull && kitFull.approvedVersion > 0;
   const refreshFromKit = () => {
     if (!kitFull) return;
     if (!window.confirm('نسخ العنوان والوصف والأهداف والمحتوى والأعمار والمقاعد والساعات من الحقيبة؟ ستُستبدل القيم الحالية في هذه الحقول.')) return;

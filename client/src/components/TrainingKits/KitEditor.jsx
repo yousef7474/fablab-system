@@ -3,9 +3,10 @@ import { toast } from 'react-toastify';
 import {
   OPT, OUT_TYPES, isTech, ATTACH_DESC, CHECKS, SECTIONS, MAKE,
   normalize, analyze, derive, idOf, getPath, setPath, has, ar, fmt,
-  DAYS, HOURS, GROUPS, PEOPLE, NOTES, fmtKitNo, fmtDay, humanSize, statusOf
+  DAYS, HOURS, GROUPS, PEOPLE, NOTES, fmtKitNo, fmtDay, humanSize, statusOf, CATEGORY_LABEL
 } from './kitModel';
-import { AutoArea, TagsInput, Seg, AuthedImage, Portal, useBodyLock, Modal, KitHistory } from './KitParts';
+import { checkKitObjectives } from './objectiveCheck';
+import { AutoArea, TagsInput, Seg, AuthedImage, Portal, useBodyLock, Modal, KitHistory, ActivityNote } from './KitParts';
 import { KIT_ROUTES, uploadFile, compressImage, downloadFile, printDocument, errorText } from './kitApi';
 import { FORM_OF, FORM_META, EXT_FORMS, analyzeForm, formStarted, prefillExtForm } from './kitForms';
 import KitFormScreen from './KitFormScreen';
@@ -53,7 +54,15 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
 
   const A = useMemo(() => analyze(data), [data]);
   const D = useMemo(() => derive(data), [data]);
-  const locked = !['draft', 'returned'].includes(kit.status);
+  // Objective wording, checked as you type (objectiveCheck.js).
+  const OC = useMemo(() => checkKitObjectives(data.card), [data.card]);
+  const [objFocus, setObjFocus] = useState(null); // the objective being typed
+  // A sent / approved kit is editable while the manager keeps the
+  // temporary edit window open (kit.editOpen): the edits stay a draft
+  // until sent again as a new version.
+  const sent = !['draft', 'returned'].includes(kit.status);
+  const locked = sent && !kit.editOpen;
+  const liveEdit = sent && !!kit.editOpen;
 
   // ── state updates ──
   const update = useCallback((fn) => {
@@ -151,12 +160,32 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
     const arr = getPath(n, path);
     const [item] = arr.splice(idx, 1);
     if (!item) return;
-    if (path === 'card.objectives') { n.plan.forEach(d => { d.objectives = d.objectives.filter(x => x !== item.id); }); if (!arr.length) arr.push(MAKE.objective()); }
+    if (path === 'card.objectives') { n.plan.forEach(d => { d.objectives = d.objectives.filter(x => x !== item.id); }); if (!arr.length) arr.push(MAKE.objective(item.goalId)); }
     if (path === 'outputs') {
       n.plan.forEach(d => { d.outputs = d.outputs.filter(x => x !== item.id); });
       n.measures.concat(n.images).forEach(m => { if (m.outputId === item.id) m.outputId = ''; });
     }
   });
+  // General objectives and their detailed objectives (kept grouped, so
+  // the codes ه1، ه2… run through the groups in order).
+  const addGoal = () => update(n => { const g = MAKE.goal(); n.card.goals.push(g); n.card.objectives.push(MAKE.objective(g.id), MAKE.objective(g.id)); });
+  const addObjective = (goalId) => update(n => {
+    let at = -1;
+    n.card.objectives.forEach((o, i) => { if (o.goalId === goalId) at = i; });
+    n.card.objectives.splice(at < 0 ? n.card.objectives.length : at + 1, 0, MAKE.objective(goalId));
+  });
+  const removeGoal = (gi) => {
+    const g = data.card.goals[gi];
+    const filled = data.card.objectives.filter(o => o.goalId === g.id && has(o.text)).length;
+    if ((filled || has(g.text)) && !window.confirm(`حذف الهدف العام ${gi + 1}${filled ? ` مع ${ar(filled, ['هدف تفصيلي واحد', 'هدفين تفصيليين', 'أهداف تفصيلية', 'هدفًا تفصيليًا'])}` : ''}؟ تُزال روابطها من أيام الخطة.`)) return;
+    update(n => {
+      const gone = new Set(n.card.objectives.filter(o => o.goalId === g.id).map(o => o.id));
+      n.card.goals.splice(gi, 1);
+      n.card.objectives = n.card.objectives.filter(o => !gone.has(o.id));
+      n.plan.forEach(d => { d.objectives = d.objectives.filter(x => !gone.has(x)); });
+      if (!n.card.objectives.length) n.card.objectives.push(MAKE.objective(n.card.goals[0].id));
+    });
+  };
   const toggleIn = (path, value) => update(n => {
     const arr = getPath(n, path);
     const k = arr.indexOf(value);
@@ -225,7 +254,10 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
   const resubmission = kit.currentVersion > 0;
   // The finance and media forms are required before sending.
   const extMissing = EXT_FORMS.filter(k => analyzeForm(k, data).issues.length > 0);
+  // Objectives that break the rules stop the kit (the server refuses too).
+  const objBlocking = OC.blocking;
   const submit = async () => {
+    if (objBlocking.length) { toast.error(`صحّح صياغة الأهداف قبل الإرسال — ${ar(objBlocking.length, NOTES)}`); return; }
     if (extMissing.length) { toast.error(`أكمل ${extMissing.map(k => `«${FORM_META[k].label}»`).join(' و')} قبل الإرسال`); return; }
     if (resubmission && !note.trim()) { toast.error('اكتب ما الذي عدّلته في هذا الإصدار'); return; }
     setSending(true);
@@ -315,7 +347,9 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
       <div className="tk-panel">
         {panelHead('التعريف بالبرنامج')}
         <div className="tk-grid">
-          {field({ key: 'name', label: 'اسم البرنامج التدريبي', req: 1, wide: 1, for: idOf(`${p}name`), hint: 'الاسم الرسمي المختصر المستخدم في الإعلان والشهادات.', control: text(`${p}name`, { ph: 'مثال: البيت الذكي المصغّر' }) })}
+          {field({ key: 'name', label: 'المسمى العلمي للبرنامج', req: 1, for: idOf(`${p}name`), hint: 'الاسم العلمي الدقيق للبرنامج كما يُعتمد في الحقيبة.', control: text(`${p}name`, { ph: 'مثال: أساسيات أنظمة التحكم في المنزل الذكي' }) })}
+          {field({ key: 'mname', label: 'المسمى التسويقي (اختياري)', for: idOf(`${p}marketingName`), hint: 'اسم جذاب للإعلان — يُستخدم في الإعلان وعنوان الورشة إن وُجد، ويبقى المسمى العلمي في الحقيبة.', control: text(`${p}marketingName`, { ph: 'مثال: البيت الذكي المصغّر' }) })}
+          {field({ key: 'cat', label: 'نوع الحقيبة', req: 1, wide: 1, labelId: 'tkl-cat', hint: 'حقيبة تدريبية لبرنامج تدريبي، أو حقيبة أنشطة لفعاليات وأنشطة تطبيقية. يمكن لمسؤول إدارة المشاريع أو المدير تحويلها إلى حقيبة أنشطة أثناء المراجعة.', control: kit.activityNote ? <span className="tk-cat" style={{ justifySelf: 'start', fontSize: 13, padding: '4px 12px' }}>🎯 حقيبة أنشطة — حوّلها {kit.activityNote.by || 'المراجع'}</span> : seg(`${p}category`, OPT.category, 'tkl-cat') })}
           {field({ key: 'desc', label: 'وصف البرنامج التدريبي', req: 1, wide: 1, for: idOf(`${p}description`), hint: 'سطران يوضحان فكرة البرنامج والتجربة التي سيخوضها المشارك.', control: area(`${p}description`, { rows: 2 }) })}
           {field({ key: 'type', label: 'نوع البرنامج', req: 1, wide: 1, labelId: 'tkl-type', hint: 'قصير / ممتد / معسكر / سلسلة تدريبية ضمن عضوية.', control: seg(`${p}type`, OPT.type, 'tkl-type') })}
           {field({ key: 'level', label: 'المستوى', req: 1, labelId: 'tkl-level', hint: 'تأسيسي / متوسط / متقدم، مع رقم المستوى داخل كل مستوى عام.', control: <div className="tk-lvl">{seg(`${p}level`, OPT.level, 'tkl-level')}<span className="tk-sub"><label htmlFor={idOf(`${p}sublevel`)}>رقم المستوى</label>{numIn(`${p}sublevel`, { min: 1, ph: '1' })}</span></div> })}
@@ -332,19 +366,55 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
           {field({ key: 'tools', label: 'الأجهزة والبرامج', req: 1, wide: 1, for: idOf(`${p}tools`), hint: 'الأجهزة والمنصات والبرامج الأساسية المستخدمة في التدريب.', control: <TagsInput id={idOf(`${p}tools`)} value={c.tools} list="tk-dl-tools" placeholder="أضف جهازًا أو برنامجًا ثم اضغط Enter" onChange={(v) => !locked && set(`${p}tools`, v)} /> })}
         </div>
       </div>
-      <div className="tk-panel">
-        {panelHead(<>أهداف البرنامج <span className="tk-req">*</span></>, 'تُستخدم أرقامها لربط أيام الخطة بها.')}
-        <p className="tk-hint" style={{ margin: '-8px 0 14px' }}>ترقم الأهداف وتكتب بصياغة محددة وقابلة للقياس.</p>
-        <ol className="tk-olist">
-          {c.objectives.map((o, i) => (
-            <li key={o.id}>
-              <span className="tk-code" aria-hidden="true">ه{i + 1}</span>
-              {area(`card.objectives.${i}.text`, { ph: 'أن + فعل قابل للقياس + المحتوى + معيار الأداء', label: `الهدف ${i + 1}` })}
-              {rm('card.objectives', i, `حذف الهدف ${i + 1}`)}
-            </li>
-          ))}
-        </ol>
-        <div className="tk-list-foot">{addBtn('card.objectives', MAKE.objective, 'إضافة هدف')}</div>
+      <div className="tk-panel" id="tk-objectives">
+        {panelHead(<>أهداف البرنامج <span className="tk-req">*</span></>, 'هدف عام أو أكثر، يُفصَّل كل منها إلى هدفين تفصيليين أو أكثر. تُستخدم أرقام الأهداف التفصيلية (ه) لربط أيام الخطة والاختبارات بها.')}
+        <div className="tk-obj-guide">
+          <b>كل هدف تفصيلي = سلوك واحد قابل للقياس</b>
+          <span>أن + فعل واحد يمكن ملاحظته + المحتوى + معيار الأداء</span>
+          <span className="ok">✓ أن يبرمج المتدرب لوحة Arduino لقراءة حساس المسافة وعرض القيمة خلال 15 دقيقة</span>
+          <span className="no">✕ أن يصمم المتدرب الدائرة ويبرمجها — هدفان في سطر واحد</span>
+          <span className="no">✕ أن يفهم المتدرب الإلكترونيات · السلامة · التعليم — غير قابلة للقياس</span>
+          <small>تراجع المنصة صياغة كل هدف أثناء الكتابة وتوضح المشكلة، ولا تُرسل الحقيبة للاعتماد قبل تصحيحها.</small>
+        </div>
+        {c.goals.map((g, gi) => {
+          const gc = OC.goals[gi];
+          const items = c.objectives.map((o, i) => ({ o, i })).filter(x => x.o.goalId === g.id);
+          const gProblems = (gc?.problems || []).filter(x => !(objFocus === g.id && x.code === 'goal_short'));
+          return (
+            <div className={`tk-goal${gProblems.length ? ' bad' : ''}`} key={g.id}>
+              <div className="tk-goal-head" onFocus={() => setObjFocus(g.id)} onBlur={() => setObjFocus(null)}>
+                <span className="tk-code goal" aria-hidden="true">عام {gi + 1}</span>
+                <div className="tk-goal-main">
+                  <label className="tk-lbl" htmlFor={idOf(`card.goals.${gi}.text`)}>الهدف العام {c.goals.length > 1 ? gi + 1 : ''}<span className="tk-req" aria-hidden="true">*</span></label>
+                  {area(`card.goals.${gi}.text`, { ph: 'الغاية الكبرى من البرنامج — مثال: تمكين المتدرب من بناء نظام إلكتروني تفاعلي بسيط', label: `الهدف العام ${gi + 1}` })}
+                  {gProblems.length > 0 && <ul className="tk-obj-msgs">{gProblems.map(x => <li key={x.code}>{x.msg}</li>)}</ul>}
+                </div>
+                {c.goals.length > 1 && !locked && <button type="button" className="tk-ibtn danger" onClick={() => removeGoal(gi)} aria-label={`حذف الهدف العام ${gi + 1}`} title="حذف الهدف العام وأهدافه التفصيلية">🗑</button>}
+              </div>
+              <ol className="tk-olist tk-olist-sub">
+                {items.map(({ o, i }) => {
+                  const r = OC.objectives[i];
+                  // while typing, don't nag about a sentence not finished yet
+                  const probs = (r?.problems || []).filter(x => !(objFocus === o.id && ['short', 'noverb'].includes(x.code)));
+                  return (
+                    <li key={o.id} className={probs.length ? 'bad' : r && !r.empty ? 'good' : ''} onFocus={() => setObjFocus(o.id)} onBlur={() => setObjFocus(null)}>
+                      <span className="tk-code" aria-hidden="true">ه{i + 1}</span>
+                      <div className="tk-obj-body">
+                        {area(`card.objectives.${i}.text`, { ph: 'أن + فعل واحد قابل للقياس + المحتوى + معيار الأداء', label: `الهدف التفصيلي ه${i + 1}` })}
+                        {probs.length > 0
+                          ? <ul className="tk-obj-msgs">{probs.map(x => <li key={x.code}>{x.msg}</li>)}</ul>
+                          : r && !r.empty && !(r.problems || []).length && <p className="tk-obj-ok">✓ هدف واحد قابل للقياس{r.hints.length > 0 && <span> — {r.hints[0].msg}</span>}</p>}
+                      </div>
+                      {rm('card.objectives', i, `حذف الهدف ه${i + 1}`)}
+                    </li>
+                  );
+                })}
+              </ol>
+              {!locked && <div className="tk-list-foot"><button type="button" className="tk-add" onClick={() => addObjective(g.id)}>＋ هدف تفصيلي</button></div>}
+            </div>
+          );
+        })}
+        {!locked && <div className="tk-list-foot"><button type="button" className="tk-add" onClick={addGoal}>＋ هدف عام آخر</button></div>}
       </div>
       <div className="tk-panel">
         {panelHead('الفئة المستهدفة والمدة')}
@@ -746,14 +816,15 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
           {aiOn && !locked && <button type="button" className="tk-btn ai" onClick={() => excelInput.current?.click()} title="استيراد بيانات الحقيبة من ملف Excel بالذكاء الاصطناعي">📥 <span className="hide-sm">استيراد من Excel</span></button>}
           {aiOn && <button type="button" className={`tk-btn ai${chatOpen ? ' on' : ''}`} onClick={() => setChatOpen(v => !v)} aria-pressed={chatOpen}>🤖 <span className="hide-sm">المساعد</span></button>}
           <button type="button" className="tk-btn" onClick={preview} title="معاينة الحقيبة كمستند وطباعتها">🖨 <span className="hide-sm">معاينة</span></button>
-          {!locked && <button type="button" className="tk-btn primary" onClick={() => setSubmitOpen(true)}>📨 <span className="hide-sm">{resubmission ? 'إعادة الإرسال' : 'إرسال للمراجعة'}</span></button>}
+          {!locked && <button type="button" className="tk-btn primary" onClick={() => setSubmitOpen(true)}>📨 <span className="hide-sm">{liveEdit ? 'إرسال التعديلات' : resubmission ? 'إعادة الإرسال' : 'إرسال للمراجعة'}</span></button>}
         </header>
 
         <section className="tk-band" aria-label="ملخص الحقيبة">
           <div className="tk-band-in">
             <div>
-              <p className="tk-eyebrow"><span>الحقيبة التدريبية · {fmtKitNo(kit.kitNumber)}</span></p>
+              <p className="tk-eyebrow"><span>{CATEGORY_LABEL[c.category] || 'الحقيبة التدريبية'} · {fmtKitNo(kit.kitNumber)}</span></p>
               <h1 className={c.name ? '' : 'empty'}>{c.name || 'برنامج تدريبي بلا اسم'}</h1>
+              {has(c.marketingName) && <p className="tk-band-desc">المسمى التسويقي: <b>{c.marketingName}</b></p>}
               {has(c.description) && <p className="tk-band-desc">{c.description}</p>}
               {chips.length > 0 && <ul className="tk-chips">{chips.map(t => <li key={t}>{t}</li>)}</ul>}
             </div>
@@ -766,7 +837,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
           </div>
         </section>
 
-        {(returnedFrom || locked || data.example || (aiOn && A.pct < 25)) && (
+        {(returnedFrom || locked || liveEdit || kit.activityNote || data.example || (aiOn && A.pct < 25)) && (
           <div className="tk-wrap" style={{ display: 'grid', gap: 10 }}>
             {aiOn && !locked && !data.example && A.pct < 25 && (
               <div className="tk-note cyan">
@@ -795,6 +866,18 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
                   <b>أعاد {returnedFrom.who} الحقيبة للتعديل (الإصدار {kit.currentVersion}) · {fmtDay(returnedFrom.at)}</b>
                   <div className="tk-quote">{returnedFrom.text}</div>
                   <div className="tk-muted-s" style={{ marginTop: 6 }}>عدّل ما يلزم ثم اضغط «إعادة الإرسال» — تُحفظ النسخة السابقة في السجل.</div>
+                </div>
+              </div>
+            )}
+            {kit.activityNote && <ActivityNote api={api} kit={kit} mine />}
+            {liveEdit && (
+              <div className="tk-note amber">
+                <span className="tk-note-ico">✏️</span>
+                <div>
+                  <b>التعديل المؤقت مفتوح — يمكنك تعديل الحقيبة وإعادة إرسالها</b>
+                  {kit.status === 'approved'
+                    ? `الحقيبة معتمدة (الإصدار ${kit.approvedVersion}). تُحفظ تعديلاتك مسودةً، وعند «إرسال التعديلات» تصل نسخة جديدة لإدارة المشاريع والمدير لاستكمال مراجعتها، ويبقى الإصدار المعتمد مستخدمًا في طلبات الورش حتى يُعتمد الجديد.`
+                    : 'الحقيبة قيد المراجعة: يراجع المراجعون الإصدار المرسل، وتُحفظ تعديلاتك مسودةً حتى تضغط «إرسال التعديلات»، فتصلهم نسخة جديدة تحل محل السابقة في المراجعة.'}
                 </div>
               </div>
             )}
@@ -843,7 +926,21 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
         {submitOpen && (
           <Modal onClose={() => !sending && setSubmitOpen(false)} labelledBy="tk-submit-title">
             <h3 id="tk-submit-title">{resubmission ? `إعادة إرسال الحقيبة — الإصدار ${kit.currentVersion + 1}` : 'إرسال الحقيبة للمراجعة'}</h3>
-            <p>تُرسل الحقيبة إلى <b>{kit.pm || 'مسؤول إدارة المشاريع'}</b> للمراجعة العلمية والتقنية، ثم إلى المدير للاعتماد. لا يمكن تعديلها أثناء المراجعة.</p>
+            <p>تُرسل الحقيبة إلى <b>{kit.pm || 'مسؤول إدارة المشاريع'}</b> للمراجعة العلمية والتقنية، ثم إلى المدير للاعتماد.{kit.editOpen ? ' يمكنك تعديلها وإعادة إرسالها ما دام التعديل المؤقت مفتوحًا.' : ' لا يمكن تعديلها أثناء المراجعة.'}</p>
+            {objBlocking.length > 0 && (
+              <div className="tk-note red">
+                <span className="tk-note-ico">!</span>
+                <div style={{ minWidth: 0 }}>
+                  <b>صحّح صياغة الأهداف قبل الإرسال</b>
+                  كل هدف تفصيلي يجب أن يكون هدفًا واحدًا قابلًا للقياس، وكل هدف عام مكتوبًا ومفصّلًا إلى هدفين على الأقل:
+                  <ul className="tk-obj-msgs" style={{ marginTop: 8 }}>
+                    {A.issues.filter(x => x.group === 'objectives').slice(0, 8).map(x => (
+                      <li key={x.text}><button type="button" className="tk-linkbtn" onClick={() => { setSubmitOpen(false); goto(x.target); }}>{x.text}</button></li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
             <div className="tk-stat-row">
               <b>{A.pct}%</b>
               <div>
@@ -873,7 +970,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
             </div>
             <div className="tk-modal-actions">
               <button type="button" className="tk-btn ghost" onClick={() => setSubmitOpen(false)} disabled={sending}>إلغاء</button>
-              <button type="button" className="tk-btn primary" onClick={submit} disabled={sending || extMissing.length > 0 || (resubmission && !note.trim())}>{sending ? 'جارٍ الإرسال…' : '📨 إرسال'}</button>
+              <button type="button" className="tk-btn primary" onClick={submit} disabled={sending || objBlocking.length > 0 || extMissing.length > 0 || (resubmission && !note.trim())}>{sending ? 'جارٍ الإرسال…' : '📨 إرسال'}</button>
             </div>
           </Modal>
         )}

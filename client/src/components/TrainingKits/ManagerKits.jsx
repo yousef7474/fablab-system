@@ -59,6 +59,39 @@ export const TrainingKitApprovals = () => {
   );
 };
 
+// Temporary edit window: while open, employees may edit kits they already
+// sent (under review or approved) and send them again for review.
+const EditWindowSetting = () => {
+  const [state, setState] = useState(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { api.get('/training-kits/admin/edit-window').then(({ data }) => setState(data)).catch(() => {}); }, []);
+  if (!state) return null;
+  const toggle = async () => {
+    setSaving(true);
+    try {
+      const { data } = await api.put('/training-kits/admin/edit-window', { open: !state.open });
+      setState(data);
+      toast.success(data.open ? 'فُتح التعديل المؤقت — يمكن للموظفين تعديل حقائبهم المرسلة وإعادة إرسالها' : 'أُغلق التعديل المؤقت');
+    } catch (err) {
+      toast.error(errorText(err, 'تعذّر الحفظ'));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="tk-panel" style={{ marginBottom: 18 }}>
+      <div className="tk-panel-head">
+        <h3 className="tk-panel-title">✏️ صلاحية التعديل المؤقتة</h3>
+        <p className="tk-panel-note">عند فتحها يستطيع كل موظف قدّم حقيبة — قيد المراجعة أو معتمدة — أن يعدّلها ويعيد إرسالها، فتصل التعديلات كإصدار جديد إلى إدارة المشاريع وإليك لاستكمال المراجعة. يبقى الإصدار المعتمد مستخدمًا في طلبات الورش حتى يُعتمد الجديد.</p>
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+        <span className={`tk-pill ${state.open ? 'mint' : 'muted'}`}>{state.open ? 'مفتوحة' : 'مغلقة'}{state.by ? ` — ${state.by}` : ''}</span>
+        <button type="button" className={`tk-btn ${state.open ? '' : 'primary'}`} onClick={toggle} disabled={saving}>{saving ? 'جارٍ الحفظ…' : state.open ? 'إغلاق التعديل المؤقت' : 'فتح التعديل المؤقت'}</button>
+      </div>
+    </div>
+  );
+};
+
 const PmSetting = () => {
   const [state, setState] = useState(null);
   const [choice, setChoice] = useState('');
@@ -98,7 +131,8 @@ const PmSetting = () => {
 };
 
 const MATCH = {
-  approved: (k) => k.status === 'approved',
+  // with the edit window an approved kit may be back in review: it keeps its approved version
+  approved: (k) => k.approvedVersion > 0,
   // Waiting for me: sent on by the PM, or just sent and not held by her.
   pending: (k) => k.status === 'manager_review' || (k.status === 'pm_review' && k.lock?.by !== 'pm'),
   progress: (k) => k.status === 'returned' || (k.status === 'pm_review' && k.lock?.by === 'pm'),
@@ -135,6 +169,7 @@ export const ManagerKitsTab = () => {
         <input className="tk-in" style={{ maxWidth: 280 }} placeholder="بحث بالاسم أو الموظف أو الرقم…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="بحث" />
       </div>
       <PmSetting />
+      <EditWindowSetting />
       <KitFilters value={filter} onChange={setFilter} options={[
         { key: 'approved', label: 'المعتمدة', count: counts.approved },
         { key: 'pending', label: 'بانتظار اعتمادي', count: counts.pending },

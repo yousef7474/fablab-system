@@ -61,11 +61,23 @@ export const kitData = (kit) => {
 // for «تحديث من الحقيبة».
 export const fillFromKit = (s, kd) => {
   const c = obj(kd?.card);
-  const objectives = (Array.isArray(c.objectives) ? c.objectives : []).map(o => String(o?.text || '').trim()).filter(Boolean);
+  // General objectives (هدف عام) head their detailed objectives.
+  const objs = (Array.isArray(c.objectives) ? c.objectives : []).filter(o => has(o?.text));
+  const goals = (Array.isArray(c.goals) ? c.goals : []).filter(g => g && g.id);
+  const lines = [];
+  if (goals.some(g => has(g.text))) {
+    let n = 0;
+    goals.forEach((g, gi) => {
+      if (has(g.text)) lines.push(`الهدف العام${goals.length > 1 ? ` ${gi + 1}` : ''}: ${String(g.text).trim()}`);
+      objs.filter(o => o.goalId === g.id || (gi === 0 && !goals.some(x => x.id === o.goalId)))
+        .forEach(o => { n += 1; lines.push(`${n}. ${String(o.text).trim()}`); });
+    });
+  } else objs.forEach((o, i) => lines.push(`${i + 1}. ${String(o.text).trim()}`));
   const days = (Array.isArray(kd?.plan) ? kd.plan : []).filter(p => has(p?.learn) || has(p?.topics));
-  s.title = c.name || s.title;
+  // The marketing name (المسمى التسويقي) is the public title when there is one.
+  s.title = (has(c.marketingName) ? String(c.marketingName).trim() : '') || c.name || s.title;
   s.description = c.description || s.description;
-  if (objectives.length) s.objectives = objectives.map((t, i) => `${i + 1}. ${t}`).join('\n');
+  if (lines.length) s.objectives = lines.join('\n');
   if (days.length) s.content = days.map((p, i) => `اليوم ${i + 1}: ${[p.learn, p.topics].filter(has).join(' — ')}`).join('\n');
   if (has(c.ageMin)) s.minAge = c.ageMin;
   if (has(c.ageMax)) s.maxAge = c.ageMax;

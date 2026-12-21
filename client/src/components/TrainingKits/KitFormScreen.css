@@ -29,6 +29,10 @@
 .tkf-objs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .tkf-objs li { display: flex; gap: 10px; padding: 9px 12px; border-radius: 12px; background: var(--tk-panel-3); border: 1px solid var(--tk-line); line-height: 1.6; }
 .tkf-objs b { flex: none; min-width: 32px; color: var(--tk-red-ink); font-family: var(--tk-mono); }
+.tkf-goal { display: grid; gap: 6px; margin-bottom: 12px; }
+.tkf-goal-t { padding: 8px 12px; border-radius: 12px; background: var(--tk-violet-soft); line-height: 1.6; }
+.tkf-goal-t b { color: var(--tk-violet); margin-inline-end: 6px; }
+.tkf-goal .tkf-objs { padding-inline-start: 14px; }
 .tkf-inline-code { display: inline-grid; min-width: 34px; height: 30px; font-size: 13px; vertical-align: middle; margin-inline-end: 6px; }
 .tkf-thumbs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .tkf-thumbs figure { margin: 0; width: 160px; border: 1px solid var(--tk-line); border-radius: 14px; overflow: hidden; background: var(--tk-panel-3); box-shadow: var(--tk-shadow-sm); }

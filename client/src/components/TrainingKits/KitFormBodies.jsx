@@ -172,11 +172,16 @@ export const ContentForm = ({ ctx }) => {
           </div>
         </Panel>
         <Panel title="أهداف التعلم" note="أهداف البرنامج المعتمدة كما هي، مرقّمة لربط محتوى كل يوم بها.">
-          <ol className="tkf-objs">
-            {card.objectives.filter(o => has(o.text)).length
-              ? card.objectives.map((o, i) => (has(o.text) ? <li key={o.id}><b className="mono">ه{i + 1}</b>{o.text}</li> : null))
-              : <li className="tk-muted-s">لم تُكتب أهداف في بطاقة البرنامج بعد.</li>}
-          </ol>
+          {card.objectives.filter(o => has(o.text)).length ? (card.goals || []).map((g, gi) => {
+            const items = card.objectives.map((o, i) => ({ o, i })).filter(x => x.o.goalId === g.id && has(x.o.text));
+            if (!items.length && !has(g.text)) return null;
+            return (
+              <div key={g.id} className="tkf-goal">
+                {has(g.text) && <div className="tkf-goal-t"><b>الهدف العام{card.goals.length > 1 ? ` ${gi + 1}` : ''}</b> {g.text}</div>}
+                <ol className="tkf-objs">{items.map(({ o, i }) => <li key={o.id}><b className="mono">ه{i + 1}</b>{o.text}</li>)}</ol>
+              </div>
+            );
+          }) : <ol className="tkf-objs"><li className="tk-muted-s">لم تُكتب أهداف في بطاقة البرنامج بعد.</li></ol>}
         </Panel>
       </section>
 
@@ -292,7 +297,10 @@ export const ContentForm = ({ ctx }) => {
 export const GuideForm = ({ ctx }) => {
   const { s, form: g, C, setF, updF, locked, api } = ctx;
   const card = s.card;
-  const goalsText = () => card.objectives.filter(o => has(o.text)).map(o => `• ${o.text.replace(/^أن\s+/, 'أن ')}`).join('\n');
+  const goalsText = () => [
+    ...(card.goals || []).filter(g => has(g.text)).map(g => g.text.trim()),
+    ...card.objectives.filter(o => has(o.text)).map(o => `• ${o.text.replace(/^أن\s+/, 'أن ')}`)
+  ].join('\n');
   const fillJourney = () => updF(f => {
     s.plan.forEach(d => {
       const j = { ...MAKE_F.journeyDay(), ...(f.journey[d.id] || {}) };

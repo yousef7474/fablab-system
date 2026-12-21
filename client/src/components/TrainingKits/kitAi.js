@@ -81,7 +81,7 @@ const formSkeleton = (key, s) => {
 };
 
 const KIT_SECTIONS = {
-  card: { label: 'بطاقة البرنامج', get: (s) => ({ card: s.card }), hint: 'عدد أيام البرنامج card.days والساعات اليومية card.hours أرقام. اكتب 3 – 6 أهداف قابلة للقياس تبدأ بـ «أن …».' },
+  card: { label: 'بطاقة البرنامج', get: (s) => ({ card: s.card }), hint: 'عدد أيام البرنامج card.days والساعات اليومية card.hours أرقام. الأهداف: هدف عام أو اثنان في card.goals ({id, text})، ولكل هدف عام هدفان تفصيليان أو أكثر في card.objectives ({id, text, goalId} حيث goalId معرّف الهدف العام). كل هدف تفصيلي سلوك واحد قابل للقياس: «أن + فعل واحد يمكن ملاحظته + المحتوى + معيار الأداء» — بلا «و» تربط فعلين، وبلا أفعال مثل يفهم/يعرف/يتعرف/يكتسب، وبلا موضوعات عامة مثل السلامة أو التعليم وحدها.' },
   outputs: { label: 'المخرجات ومعايير قياسها', get: (s) => ({ outputs: s.outputs, measures: s.measures }), hint: 'لكل مخرج معيار قياس واحد على الأقل في measures مرتبط به عبر outputId.' },
   plan: { label: 'خطة التنفيذ', get: (s) => ({ plan: s.plan }), hint: 'عدد أيام الخطة يساوي card.days. اربط كل يوم بأهداف (objectives: معرّفات الأهداف) ومخرجات (outputs: معرّفات المخرجات) بحيث يغطي كل هدف وكل مخرج يومًا واحدًا على الأقل.' },
   resources: { label: 'الاحتياجات والموارد', get: (s) => ({ staff: s.staff, needs: s.needs, readiness: s.readiness }), hint: 'الاحتياجات المادية والتقنية بالكميات حسب أساس الحساب basis. بنود الجاهزية ثابتة: املأ prepare و lead لكل بند.' },
@@ -130,7 +130,7 @@ export const readSpreadsheet = async (file) => {
 
 // ─────────────── Merging (empty fields only) ───────────────
 
-const IGNORE = new Set(['id', 'type', 'basis', 'marks', 'fixed', 'correct', 'outputId', 'objectiveId']);
+const IGNORE = new Set(['id', 'type', 'basis', 'marks', 'fixed', 'correct', 'outputId', 'objectiveId', 'goalId']);
 const isBlank = (v) => v == null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && v.length === 0);
 const hasContent = (v, key) => {
   if (IGNORE.has(key) || FILE_KEYS.has(key)) return false;
@@ -181,6 +181,7 @@ const sanitize = (raw) => {
   const c = s.card;
   c.type = pick(c.type, OPT.type); c.level = pick(c.level, OPT.level); c.practical = pick(c.practical, OPT.practical);
   c.delivery = pick(c.delivery, OPT.delivery); c.language = pick(c.language, OPT.language);
+  if (!['training', 'activity'].includes(c.category)) c.category = 'training';
   ['supportDomains', 'tools'].forEach(k => { c[k] = c[k].filter(x => typeof x === 'string' && x.trim()); });
   s.outputs.forEach(o => { o.type = pick(o.type, OUT_TYPES.map(x => x.v)); o.owner = pick(o.owner, OPT.owner); });
   s.needs.forEach(n => { if (!['person', 'group', 'fixed'].includes(n.basis)) n.basis = 'person'; });

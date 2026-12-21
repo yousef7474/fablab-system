@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { diffData, fmtDateTime, statusOf } from './kitModel';
+import { diffData, fmtDateTime, fmtDay, statusOf } from './kitModel';
 
 // ── Inputs ──────────────────────────────────────────────────────
 
@@ -56,11 +56,42 @@ export const TagsInput = ({ id, value = [], onChange, list, placeholder }) => {
 // Single-choice buttons (radio group).
 export const Seg = ({ id, options, value, onChange, labelledBy }) => (
   <div className="tk-seg" id={id} role="radiogroup" aria-labelledby={labelledBy}>
-    {options.map(o => (
-      <button key={o} type="button" role="radio" aria-checked={o === value} onClick={() => onChange(o)}>{o}</button>
-    ))}
+    {options.map(o => {
+      // a plain string, or { v: stored value, l: label }
+      const v = typeof o === 'string' ? o : o.v;
+      return <button key={v} type="button" role="radio" aria-checked={v === value} onClick={() => onChange(v)}>{typeof o === 'string' ? o : o.l}</button>;
+    })}
   </div>
 );
+
+// A reviewer turned the kit into an activity kit (حقيبة أنشطة): who, why
+// and the changes asked for before it can be approved. «تم الاطلاع»
+// marks it read (the badge in the kits tab counts the unread ones).
+// `mine`: the author's own view (shows «تم الاطلاع»).
+export const ActivityNote = ({ api, kit, mine = false, onSeen }) => {
+  const n = kit?.activityNote;
+  const [seen, setSeen] = useState(!!n?.seenAt);
+  if (!n) return null;
+  const mark = async () => {
+    try {
+      await api.post(`/training-kits/mine/${kit.kitId || kit.id}/activity-seen`);
+      setSeen(true);
+      onSeen?.();
+    } catch { /* stays unread */ }
+  };
+  return (
+    <div className={`tk-note ${seen ? 'cyan' : 'violet'}`} role="status">
+      <span className="tk-note-ico">🎯</span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <b>حوّل {n.by || 'المراجع'} الحقيبة إلى حقيبة أنشطة · {fmtDay(n.at)}</b>
+        <div className="tk-quote"><b style={{ display: 'inline' }}>السبب: </b>{n.reason}</div>
+        {n.changes && <div className="tk-quote"><b style={{ display: 'inline' }}>التعديلات المطلوبة: </b>{n.changes}</div>}
+        {n.changes && <div className="tk-muted-s" style={{ marginTop: 6 }}>لا تُعتمد الحقيبة حتى تُجري هذه التعديلات وتعيد إرسالها — مثل الإعادة للتعديل.</div>}
+      </div>
+      {mine && !seen && <button type="button" className="tk-btn sm" style={{ alignSelf: 'center' }} onClick={mark}>✓ تم الاطلاع</button>}
+    </div>
+  );
+};
 
 // ── Files ───────────────────────────────────────────────────────
 

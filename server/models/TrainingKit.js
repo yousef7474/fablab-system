@@ -29,6 +29,21 @@ const TrainingKit = sequelize.define('TrainingKit', {
     type: DataTypes.JSON,
     allowNull: true
   },
+  // 'training' (حقيبة تدريبية) | 'activity' (حقيبة أنشطة) — data.card.category,
+  // kept here for the lists. The author chooses it; the PM or the manager
+  // may convert a kit to an activity kit while reviewing it.
+  category: {
+    type: DataTypes.STRING(20),
+    allowNull: false,
+    defaultValue: 'training'
+  },
+  // The reviewer's conversion to an activity kit:
+  // { by, role: 'pm' | 'manager', reason, changes, from, at, seenAt, resentAt }
+  // (changes → the kit was returned for them, like a return for edits).
+  activityNote: {
+    type: DataTypes.JSON,
+    allowNull: true
+  },
   // Completion % of the draft (the template's checks), saved by the editor.
   completion: {
     type: DataTypes.INTEGER,

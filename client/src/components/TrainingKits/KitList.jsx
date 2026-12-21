@@ -28,6 +28,7 @@ const KitList = ({ kits, onOpen, showAuthor = false, empty, kind = KIT_KIND, car
             <div className="meta">
               <StatusPill kit={k} m={kind.m} statusOf={kind.statusOf} />
               {showAuthor && k.author?.name && <span>👤 {k.author.name}</span>}
+              {k.category === 'activity' && <span className="tk-cat">🎯 حقيبة أنشطة{k.activityNote && !k.activityNote.seenAt && !showAuthor ? ' · جديد' : ''}</span>}
               {kind.cardMeta ? kind.cardMeta(k) : (k.currentVersion > 0 && <span>الإصدار {k.currentVersion}</span>)}
               {k.status === 'approved'
                 ? <span>{g(kind, 'اعتُمدت', 'اعتُمد')} {fmtDay(k.approvedAt)}</span>

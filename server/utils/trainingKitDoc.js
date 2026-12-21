@@ -4,7 +4,7 @@
 // and the "download everything" ZIP, so it embeds the logos and images.
 const fs = require('fs');
 const path = require('path');
-const { FORM_META, FORM_OF, FORM_CSS, filledForms, summaryOf, renderFormBody, partsOf } = require('./trainingKitForms');
+const { FORM_META, FORM_OF, FORM_CSS, filledForms, summaryOf, renderFormBody, partsOf, objectivesHtml } = require('./trainingKitForms');
 const { renderFinanceDocument } = require('./financialRequestDoc');
 
 const esc = (v) => String(v == null ? '' : v)
@@ -106,6 +106,10 @@ const DOC_CSS = `
   ol.objs{margin:0;padding:0;list-style:none;display:grid;gap:6px}
   ol.objs li{padding:7px 10px;border:1px solid #eceff3;border-radius:8px}
   ol.objs b{display:inline-block;min-width:34px;color:#b91c1c;font-family:'JetBrains Mono',monospace}
+  .goal{margin-bottom:12px}
+  .goal-t{padding:7px 10px;margin-bottom:6px;background:#f5f3ff;border-radius:8px;border:1px solid #ede9fe}
+  .goal-t b{color:#6d28d9;margin-inline-end:8px}
+  .goal ol.objs{padding-inline-start:18px}
   .imgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
   .imgs figure{margin:0;border:1px solid #e5e9f0;border-radius:10px;overflow:hidden}
   .imgs img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#f8fafc}
@@ -133,7 +137,6 @@ ${FORM_CSS}`;
 const renderKitDocument = ({ kit, version, data, author, images = {}, files = {} }) => {
   const d = data || {};
   const c = d.card || {};
-  const objectives = (c.objectives || []).filter(o => has(o.text));
   const outputs = d.outputs || [];
   const objCode = (id) => { const i = (c.objectives || []).findIndex(o => o.id === id); return i < 0 ? '' : `ه${i + 1}`; };
   const outCode = (id) => { const i = outputs.findIndex(o => o.id === id); return i < 0 ? '' : `م${i + 1}`; };
@@ -160,7 +163,9 @@ const renderKitDocument = ({ kit, version, data, author, images = {}, files = {}
   const level = [c.level, has(c.sublevel) ? `(المستوى ${esc(c.sublevel)})` : ''].filter(Boolean).join(' ');
   const card = `
     <table class="kv">
-      ${row('اسم البرنامج التدريبي', dash(c.name))}
+      ${row('المسمى العلمي للبرنامج', dash(c.name))}
+      ${has(c.marketingName) ? row('المسمى التسويقي', dash(c.marketingName)) : ''}
+      ${row('نوع الحقيبة', c.category === 'activity' ? 'حقيبة أنشطة' : 'حقيبة تدريبية')}
       ${row('وصف البرنامج التدريبي', dash(c.description))}
       ${row('نوع البرنامج', dash(c.type))}
       ${row('المستوى', has(level) ? esc(level) : dash(''))}
@@ -185,7 +190,7 @@ const renderKitDocument = ({ kit, version, data, author, images = {}, files = {}
       ${row('رقم الإصدار وتاريخ التحديث', has(c.version) || has(c.versionDate) ? `${esc(c.version || '—')}${c.versionDate ? ` — ${esc(fmtDate(c.versionDate))}` : ''}` : dash(''))}
     </table>
     <h3>أهداف البرنامج</h3>
-    ${objectives.length ? `<ol class="objs">${(c.objectives || []).map((o, i) => (has(o.text) ? `<li><b>ه${i + 1}</b> ${multiline(o.text)}</li>` : '')).join('')}</ol>` : '<p class="nil">—</p>'}`;
+    ${objectivesHtml(c)}`;
 
   const imgs = (d.images || []).filter(im => im.fileId);
   const sec2 = `

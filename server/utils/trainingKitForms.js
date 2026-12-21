@@ -7,6 +7,7 @@
 
 const { computeFinance } = require('./financialRequestDoc');
 const { normalizeMediaForm, mediaBody } = require('./mediaFormDoc');
+const { kitGoals } = require('./objectiveCheck');
 
 const NF2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const esc = (v) => String(v == null ? '' : v)
@@ -227,8 +228,7 @@ const renderContent = (data, { images, version }) => {
     row('إعداد المحتوى العلمي', dash(c.author)),
     row('رقم الإصدار وتاريخه', has(c.version) ? `${esc(c.version)}${c.versionDate ? ` — ${esc(fmtDate(c.versionDate))}` : ''}` : dash(''))
   ]);
-  const objs = K.objectives.filter(o => has(o.text));
-  const sec1b = objs.length ? `<ol class="objs">${K.objectives.map((o, i) => (has(o.text) ? `<li><b>ه${i + 1}</b> ${multiline(o.text)}</li>` : '')).join('')}</ol>` : '<p class="nil">—</p>';
+  const sec1b = objectivesHtml(K.c);
   const sec2 = K.plan.map((p, i) => {
     const x = obj(days[p.id]);
     const outs = ids(p.outputs).map(K.outName).filter(Boolean).map(esc).join('<br>');
@@ -452,4 +452,18 @@ const partsOf = (data) => filledForms(data).flatMap(f => (f.test
   ? [{ key: f.key, audience: 'participant', file: `${f.label} - نسخة المشارك` }, { key: f.key, audience: 'trainer', file: `${f.label} - نسخة المدرب (مفتاح الإجابة)` }]
   : [{ key: f.key, audience: null, file: f.label }]));
 
-module.exports = { FORMS, FORM_META, FORM_OF, FORM_CSS, filledForms, summaryOf, renderFormBody, partsOf, started, financeMissing };
+// The kit's objectives: each general objective (هدف عام) with its detailed
+// objectives — codes ه1، ه2… run through the groups, as in the editor.
+const objectivesHtml = (card) => {
+  const { goals, objectives } = kitGoals(card);
+  if (!objectives.some(o => has(o.text)) && !goals.some(g => has(g.text))) return '<p class="nil">—</p>';
+  const named = goals.some(g => has(g.text));
+  return goals.map((g, gi) => {
+    const items = objectives.map((o, i) => ({ o, i })).filter(x => x.o.goalId === g.id && has(x.o.text));
+    if (!items.length && !has(g.text)) return '';
+    const head = named ? `<div class="goal-t"><b>الهدف العام${goals.length > 1 ? ` ${gi + 1}` : ''}</b>${has(g.text) ? multiline(g.text) : '<span class="nil">—</span>'}</div>` : '';
+    return `<div class="goal">${head}<ol class="objs">${items.map(({ o, i }) => `<li><b>ه${i + 1}</b> ${multiline(o.text)}</li>`).join('')}</ol></div>`;
+  }).join('');
+};
+
+module.exports = { FORMS, FORM_META, FORM_OF, FORM_CSS, filledForms, summaryOf, renderFormBody, partsOf, started, financeMissing, objectivesHtml };

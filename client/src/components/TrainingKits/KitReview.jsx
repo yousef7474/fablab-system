@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { fmtDateTime, fmtDay, humanSize } from './kitModel';
-import { AutoArea, AuthedImage, Portal, useBodyLock, KitHistory, StatusPill, Modal } from './KitParts';
+import { AutoArea, AuthedImage, Portal, useBodyLock, KitHistory, StatusPill, Modal, ActivityNote } from './KitParts';
 import { downloadFile, fetchDocument, printDocument, errorText } from './kitApi';
 import { KIT_KIND, numberOfDoc, g } from './kinds';
 import './TrainingKits.css';
@@ -36,6 +36,10 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
   const [deleting, setDeleting] = useState(false);
   const [releasing, setReleasing] = useState(false);
   const [partOpen, setPartOpen] = useState(false);
+  const [actOpen, setActOpen] = useState(false); // «تحويل إلى حقيبة أنشطة»
+  const [actReason, setActReason] = useState('');
+  const [actChanges, setActChanges] = useState('');
+  const [actBusy, setActBusy] = useState(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -137,6 +141,27 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
     }
   };
 
+  // Kits: the PM or the manager turns it into an activity kit while
+  // reviewing it (reason → the author; changes → returned for them).
+  const canConvert = !!(kind.activity && kit && R.activity && !heldByOther && (scope === 'pm'
+    ? kit.status === 'pm_review' && kit.lock?.by !== 'manager'
+    : scope === 'admin' && (kit.status === 'manager_review' || (kit.status === 'pm_review' && kit.lock?.by !== 'pm'))));
+  const convert = async () => {
+    if (actReason.trim().length < 5) { toast.error('اكتب سبب التحويل — يصل لمُعدّ الحقيبة'); return; }
+    setActBusy(true);
+    try {
+      const { data } = await api.post(R.activity(kitId), { reason: actReason.trim(), changes: actChanges.trim() });
+      toast.success(data.messageAr || 'حُوّلت إلى حقيبة أنشطة');
+      setActOpen(false); setActReason(''); setActChanges('');
+      await load();
+      onChanged?.(data);
+    } catch (err) {
+      toast.error(errorText(err, 'تعذّر التحويل'));
+    } finally {
+      setActBusy(false);
+    }
+  };
+
   const remove = async () => {
     setDeleting(true);
     try {
@@ -179,8 +204,8 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
           <button type="button" className="tk-btn ghost" onClick={onClose}>→ <span className="hide-sm">رجوع</span></button>
           <div className="tk-top-title"><b>{kit?.title || kind.a}</b><span className="mono">{no}</span></div>
           <span className="tk-sp" />
-          {kit && scope === 'mine' && ['draft', 'returned'].includes(kit.status) && onEdit && (
-            <button type="button" className="tk-btn primary" onClick={() => onEdit(kit)}>✎ <span className="hide-sm">تعديل {kind.the}</span></button>
+          {kit && scope === 'mine' && (['draft', 'returned'].includes(kit.status) || kit.editOpen) && onEdit && (
+            <button type="button" className="tk-btn primary" onClick={() => onEdit(kit)} title={['draft', 'returned'].includes(kit.status) ? '' : 'التعديل المؤقت مفتوح: عدّل ثم أعد الإرسال كإصدار جديد'}>✎ <span className="hide-sm">تعديل {kind.the}</span></button>
           )}
           {kit && extraActions && extraActions(kit)}
           {kit && scope === 'admin' && R.remove && (
@@ -192,7 +217,7 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
           <div className="tk-review">
             <div className="tk-rv-head">
               <div className="ttl">
-                <div className="sub"><span className="mono">{no}</span><StatusPill kit={kit} m={kind.m} statusOf={kind.statusOf} />{kit.author?.name && <span>إعداد: <b>{kit.author.name}</b></span>}{kit.submittedAt && <span>آخر إرسال: {fmtDateTime(kit.submittedAt)}</span>}</div>
+                <div className="sub"><span className="mono">{no}</span><StatusPill kit={kit} m={kind.m} statusOf={kind.statusOf} />{kind.activity && kit.category === 'activity' && <span className="tk-cat">🎯 حقيبة أنشطة</span>}{kit.author?.name && <span>إعداد: <b>{kit.author.name}</b></span>}{kit.submittedAt && <span>آخر إرسال: {fmtDateTime(kit.submittedAt)}</span>}</div>
                 <h2>{kit.title || kind.untitled}</h2>
               </div>
               {(kit.versions || []).length > 0 && (
@@ -241,6 +266,31 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
                   {releasing ? '…' : '🔓 إلغاء الحجز'}
                 </button>
               </div>
+            )}
+            {kind.activity && kit.activityNote && <ActivityNote api={api} kit={kit} mine={scope === 'mine'} />}
+            {canConvert && (
+              <section className="tk-decision tk-act" aria-labelledby="tk-act-title">
+                <div className="tk-act-head">
+                  <h3 id="tk-act-title">🎯 {kit.category === 'activity' ? 'حقيبة أنشطة' : 'تحويل إلى حقيبة أنشطة'}</h3>
+                  {!actOpen && <button type="button" className="tk-btn sm" onClick={() => setActOpen(true)}>{kit.category === 'activity' ? 'طلب تعديلات عليها كحقيبة أنشطة' : 'تحويل إلى حقيبة أنشطة'}</button>}
+                </div>
+                {!actOpen ? (
+                  <p className="tk-muted-s" style={{ margin: 0 }}>{kit.category === 'activity'
+                    ? 'الحقيبة مصنفة حقيبة أنشطة. يمكنك طلب تعديلات تناسبها كحقيبة أنشطة، فتُعاد لمُعدّها حتى يجريها.'
+                    : 'إن كانت الحقيبة أنسب كحقيبة أنشطة فحوّلها مع ذكر السبب — يُبلغ مُعدّها في صفحته وبالبريد. ويمكنك طلب تعديلات مع التحويل، فتُعاد إليه ولا تُعتمد حتى يجريها.'}</p>
+                ) : (
+                  <>
+                    <label className="tk-lbl" htmlFor="tk-act-reason">سبب التحويل <span className="tk-req">*</span></label>
+                    <AutoArea id="tk-act-reason" rows={2} value={actReason} onChange={setActReason} placeholder="مثال: المحتوى أنشطة تطبيقية قصيرة لا تمثل برنامجًا تدريبيًا متكاملًا" />
+                    <label className="tk-lbl" htmlFor="tk-act-changes">التعديلات المطلوبة (اختياري)</label>
+                    <AutoArea id="tk-act-changes" rows={2} value={actChanges} onChange={setActChanges} placeholder="إن كتبتها تُعاد الحقيبة لمُعدّها لإجرائها، ولا تُعتمد قبل ذلك" />
+                    <div className="tk-decision-actions">
+                      <button type="button" className="tk-btn primary" disabled={actBusy} onClick={convert}>{actBusy ? '…' : actChanges.trim() ? '🎯 تحويل وإعادة للتعديل' : '🎯 تحويل إلى حقيبة أنشطة'}</button>
+                      <button type="button" className="tk-btn ghost" disabled={actBusy} onClick={() => setActOpen(false)}>إلغاء</button>
+                    </div>
+                  </>
+                )}
+              </section>
             )}
             {hasPart && (
               <section className={`tk-decision tk-mgr-part ${partLeft.length ? 'todo' : 'done'}`} aria-labelledby="tk-part-title">

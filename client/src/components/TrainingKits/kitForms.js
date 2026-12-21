@@ -515,7 +515,8 @@ export const prefillExtForm = (key, s, needTotal) => {
   if (key === 'media') {
     const m = s.forms.media;
     const put = (k, v) => { if (!has(m[k]) && has(v)) m[k] = v; };
-    put('activity', c.name);
+    // The ad carries the marketing name when the kit has one.
+    put('activity', has(c.marketingName) ? c.marketingName : c.name);
     put('implementer', meName());
     put('ageMin', c.ageMin); put('ageMax', c.ageMax);
     put('beneficiaries', c.partMax);

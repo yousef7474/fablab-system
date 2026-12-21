@@ -171,6 +171,12 @@ const EmployeeKitsTab = ({ portalTarget, theme }) => {
         { key: 'approved', label: 'معتمدة', count: counts.approved },
         { key: 'trash', label: '🗃 المحذوفة', count: trash.length }
       ]} />
+      {kits.some(k => k.editOpen) && kits.some(k => !['draft', 'returned'].includes(k.status)) && filter !== 'trash' && (
+        <div className="tk-note amber" style={{ marginBottom: 12 }}><span className="tk-note-ico">✏️</span><div><b>التعديل المؤقت مفتوح</b>يمكنك تعديل حقائبك المرسلة والمعتمدة وإعادة إرسالها: افتح الحقيبة واضغط «✎ تعديل الحقيبة»، ثم «إرسال التعديلات» — تصل نسخة جديدة لإدارة المشاريع والمدير لاستكمال مراجعتها، ويبقى الإصدار المعتمد مستخدمًا حتى يُعتمد الجديد.</div></div>
+      )}
+      {kits.some(k => k.activityNote && !k.activityNote.seenAt) && filter !== 'trash' && (
+        <div className="tk-note violet" style={{ marginBottom: 12 }}><span className="tk-note-ico">🎯</span><div><b>حُوّلت {kits.filter(k => k.activityNote && !k.activityNote.seenAt).length === 1 ? 'إحدى حقائبك' : 'بعض حقائبك'} إلى حقيبة أنشطة</b>{kits.filter(k => k.activityNote && !k.activityNote.seenAt).map(k => `«${k.title || 'بلا اسم'}»`).join('، ')} — افتحها لترى السبب والتعديلات المطلوبة.</div></div>
+      )}
       {filter === 'trash' && trash.length > 0 && (
         <div className="tk-note cyan" style={{ marginBottom: 12 }}><span className="tk-note-ico">🗃</span><div><b>أرشيف الحقائب المحذوفة</b>الحقائب التي حذفتها تبقى هنا. اضغط «↩ استعادة» لإرجاع أي حقيبة بحالتها ومحتواها وسجل مراجعاتها كما كانت.</div></div>
       )}
@@ -204,7 +210,7 @@ const EmployeeKitsTab = ({ portalTarget, theme }) => {
           extraActions={(k) => (
             <>
               <button type="button" className="tk-btn danger" onClick={() => remove(k)} title="تُنقل إلى «المحذوفة» ويمكن استعادتها">🗑 <span className="hide-sm">حذف</span></button>
-              {k.status === 'approved' && (
+              {k.approvedVersion > 0 && (
                 <button type="button" className="tk-btn primary" onClick={() => requestWorkshop(k)} disabled={creating} title="ورشة جديدة مبنية على هذه الحقيبة — تمر على مسؤول إدارة المشاريع ثم المدير">
                   🛠 <span className="hide-sm">{creating ? 'جارٍ الإنشاء…' : 'طلب ورشة من هذه الحقيبة'}</span>
                 </button>
