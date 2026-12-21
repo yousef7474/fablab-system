@@ -131,6 +131,8 @@ const ProjectSupportForm = () => {
   const [form, setForm] = useState(blankForm);
   const [files, setFiles] = useState([]); // [{ fileName, fileType, fileSize, fileData }]
   const [terms, setTerms] = useState(false);
+  // The support conditions: he does 60–70% of the work himself.
+  const [participation, setParticipation] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null); // { requestNumber }
   const [dragging, setDragging] = useState(false);
@@ -226,6 +228,7 @@ const ProjectSupportForm = () => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return toast.error(isRTL ? 'بريد إلكتروني غير صحيح' : 'Invalid email');
     if (!/^[0-9+\-\s()]{9,}$/.test(form.phoneNumber.trim())) return toast.error(isRTL ? 'رقم جوال غير صحيح' : 'Invalid phone');
     if (form.description.trim().length < 20) return toast.error(isRTL ? 'الوصف قصير جداً — اكتب تفاصيل أكثر' : 'Description too short — add more detail');
+    if (!participation) return toast.error(isRTL ? 'يرجى الموافقة على شرط المشاركة في تنفيذ المشروع' : 'Please accept the participation condition');
     if (!terms) return toast.error(isRTL ? 'يرجى الموافقة على الشروط' : 'Please accept the terms');
 
     setSubmitting(true);
@@ -234,6 +237,7 @@ const ProjectSupportForm = () => {
         ...form,
         age: form.age ? Number(form.age) : null,
         files,
+        participationAck: true,
         accessToken: accessToken || undefined
       });
       setResult({ requestNumber: data.requestNumber || 'PSR-—', withCode: !!data.withCode });
@@ -376,7 +380,7 @@ const ProjectSupportForm = () => {
               ? (isRTL ? 'تقدّم برمز التسجيل — طلبك له الأولوية' : 'Applying with the registration code — priority')
               : (isRTL ? 'رمز التسجيل اختياري — يمكنك إكمال الطلب بدونه' : 'The registration code is optional — you can apply without it')}</b>
             <small>{accessToken
-              ? (isRTL ? 'لا حد لعدد المشاريع التي تقدّمها — قدّم طلباً لكل مشروع.' : 'No limit on how many projects you submit — one request per project.')
+              ? (isRTL ? 'يُعتمد مشروع واحد لكل شخص خلال السنة — قدّم المشروع الأهم لديك.' : 'One supported project per person a year — submit your main project.')
               : (isRTL ? 'إن كان لديك رمز من إدارة فاب لاب الأحساء أدخله ليُراجع طلبك ضمن الطلبات ذات الأولوية.' : 'If the FabLab Al-Ahsa team gave you a code, enter it so your request is reviewed first.')}</small>
           </div>
           {accessToken
@@ -581,8 +585,23 @@ const ProjectSupportForm = () => {
           )}
         </section>
 
-        {/* Terms + submit */}
+        {/* Support conditions + terms + submit */}
         <section className="psr-sec psr-submit">
+          <div className="psr-policy" role="note" aria-labelledby="psr-policy-h">
+            <b id="psr-policy-h">{isRTL ? 'شروط دعم تنفيذ المشاريع' : 'Project support conditions'}</b>
+            <ul>
+              <li>{isRTL ? 'يُعتمد مشروع واحد فقط لكل شخص خلال السنة؛ لا يُقبل طلب جديد ما دام لديك طلب قيد المراجعة أو مشروع مدعوم خلال آخر 12 شهرًا.' : 'One project per person a year: no new request while you have one under review or a supported project in the last 12 months.'}</li>
+              <li>{isRTL ? 'يشارك صاحب الطلب بنفسه في 60% إلى 70% من العمل: صناعة المشروع وتنفيذه وتحويل فكرته إلى أرض الواقع — دعم فاب لاب مساندٌ له، لا بديلٌ عنه.' : 'You carry out 60–70% of the work yourself — building it and turning the idea into reality; FabLab support assists you, it does not replace you.'}</li>
+            </ul>
+          </div>
+          <label className={`rgx-ack ${participation ? 'is-on' : ''}`}>
+            <input type="checkbox" checked={participation} onChange={(e) => setParticipation(e.target.checked)} />
+            <span>
+              {isRTL
+                ? 'أتعهد بأن أشارك بنفسي في تنفيذ 60% إلى 70% على الأقل من العمل في المشروع، وأن هذا طلبي الوحيد لدعم مشروع خلال السنة.'
+                : 'I will carry out at least 60–70% of the project work myself, and this is my only project support request this year.'}
+            </span>
+          </label>
           <label className={`rgx-ack ${terms ? 'is-on' : ''}`}>
             <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} />
             <span>

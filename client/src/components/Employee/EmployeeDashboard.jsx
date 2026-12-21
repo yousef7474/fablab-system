@@ -17,6 +17,7 @@ import EmployeeRequestsTab from '../Requests/EmployeeRequestsTab';
 import EmployeeProductRequests from '../Products/EmployeeProductRequests';
 import OnlineMeetings from '../OnlineMeetings/OnlineMeetings';
 import ConsultantDesk from '../Consultation/ConsultantDesk';
+import FollowUpBoard from '../ProjectSupport/FollowUpBoard';
 import Print3DTab from '../Admin/Print3DTab';
 import './Employee.css';
 import './Employee.fx.css';
@@ -70,7 +71,8 @@ const PILL_TONES = STATUS_TONES.light;
 
 // Sidebar icon tiles (stroke icons, 24-unit grid) for each tab.
 // The consultation engineer's page: these tabs only.
-const CONSULTANT_TABS = ['overview', 'tasks', 'chat', 'overtime', 'attendance', 'schedule', 'year-calendar', 'online-meetings', 'consultations', 'profile'];
+// (+ «متابعة المشاريع», which only appears when the manager assigns him a supported project to follow)
+const CONSULTANT_TABS = ['overview', 'tasks', 'chat', 'overtime', 'attendance', 'schedule', 'year-calendar', 'online-meetings', 'consultations', 'project-followups', 'profile'];
 const TAB_ICON_PATHS = {
   overview: ['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M14 14h7v7h-7z', 'M3 14h7v7H3z'],
   chat: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', 'M8 9h8', 'M8 13h5'],
@@ -219,6 +221,13 @@ const EmployeeDashboard = () => {
     employeeApi.get('/consultations/consultant/status').then(({ data }) => setConsultDesk({ isConsultant: !!data?.isConsultant, pending: data?.pending || 0, supportPending: data?.supportPending || 0 })).catch(() => {});
   }, []);
   useEffect(() => { loadConsultDesk(); }, [loadConsultDesk]);
+  // «متابعة المشاريع»: the accepted support projects the manager assigned
+  // to me — the tab shows once there is one.
+  const [followUps, setFollowUps] = useState({ total: 0, active: 0 });
+  const loadFollowUps = useCallback(() => {
+    employeeApi.get('/project-followups/mine/count').then(({ data }) => setFollowUps({ total: data?.total || 0, active: data?.active || 0 })).catch(() => {});
+  }, []);
+  useEffect(() => { loadFollowUps(); }, [loadFollowUps]);
   // A tab he doesn't have (e.g. remembered from before) falls back to the overview.
   useEffect(() => {
     if (consultDesk.isConsultant && !CONSULTANT_TABS.includes(activeTab)) setActiveTab('overview');
@@ -1027,6 +1036,7 @@ const EmployeeDashboard = () => {
     { key: 'execution-plan', label: isRTL ? 'الخطة التنفيذية' : 'Execution Plan', icon: '🗓' },
     { key: 'products',      label: isRTL ? 'إنشاء منتج' : 'Products',       icon: '🧩' },
     { key: 'online-meetings', label: isRTL ? 'الاجتماعات الأونلاين' : 'Online Meetings', icon: '🎥' },
+    ...(followUps.total > 0 ? [{ key: 'project-followups', label: isRTL ? 'متابعة المشاريع' : 'Project Follow-up', icon: '🧭', badge: followUps.active, badgeLabel: 'قيد المتابعة' }] : []),
     ...(consultDesk.isConsultant ? [{ key: 'consultations', label: isRTL ? 'استشارات براءات الاختراع' : 'Patent Consultations', icon: '💡', badge: consultDesk.pending + consultDesk.supportPending, badgeLabel: 'بانتظار القرار' }] : []),
     { key: 'requests',      label: isRTL ? 'الطلبات' : 'Requests',          icon: '📨' },
     ...(isPrint3dStaff ? [{ key: 'print3d', label: isRTL ? 'الطباعة ثلاثية الأبعاد' : '3D Printing', icon: '🖨' }] : []),
@@ -2925,6 +2935,18 @@ const EmployeeDashboard = () => {
               transition={{ type: 'spring', stiffness: 260, damping: 24 }}
             >
               <ConsultantDesk api={employeeApi} scope="desk" theme={theme} onChanged={loadConsultDesk} supportPending={consultDesk.supportPending} />
+            </motion.div>
+          )}
+
+          {activeTab === 'project-followups' && followUps.total > 0 && (
+            <motion.div
+              key="project-followups"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+            >
+              <FollowUpBoard api={employeeApi} mode="employee" theme={theme} onCount={(n) => setFollowUps(f => (f.active === n ? f : { ...f, active: n }))} />
             </motion.div>
           )}
 

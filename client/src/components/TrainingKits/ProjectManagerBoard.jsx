@@ -139,11 +139,9 @@ const ProjectManagerBoard = () => {
       }
     }));
     setLists(next);
-    // With a consultation engineer the requests are his, then the manager's
-    // (this board only follows them), so no count here.
-    Promise.all([employeeApi.get('/project-support/pm/requests'), employeeApi.get('/project-support/pm/flow').catch(() => ({ data: {} }))])
-      .then(([{ data }, { data: flow }]) => setSupportOpen(flow?.engineer ? 0 : (Array.isArray(data) ? data : []).filter(r => ['draft', 'pending'].includes(r.approvalStatus)).length))
-      .catch(() => {});
+    // Project support requests: the final decision is the manager's (this
+    // board only follows them), so no count here.
+    setSupportOpen(0);
     employeeApi.get('/custody/pm').then(({ data }) => setCustodyWaiting((data.records || []).filter(r => ['entry_pending', 'exit_pending'].includes(r.status)).length)).catch(() => {});
   }, []);
   useEffect(() => { if (me?.isPM) load(); }, [me, load]);

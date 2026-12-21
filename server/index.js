@@ -137,6 +137,8 @@ app.use('/api/ai', aiRoutes);
 app.use('/api/volunteer-opportunity-requests', volunteerOpportunityRequestRoutes);
 app.use('/api/approval-archive', approvalArchiveRoutes);
 app.use('/api/project-support', projectSupportRequestRoutes);
+// Accepted projects: the staff member's follow-up and the success stories.
+app.use('/api/project-followups', require('./routes/projectFollowUpRoutes'));
 app.use('/api/trainer-assistants', trainerAssistantRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/contracts', contractRoutes);
@@ -269,6 +271,10 @@ const startServer = async () => {
       console.log(`📊 Weekly activity credit scheduler set for Sunday 23:00`);
     };
     scheduleWeeklyCredits();
+
+    // Project follow-up uploads never attached to a saved step.
+    const { sweepOrphans: sweepFollowUpFiles } = require('./controllers/projectFollowUpController');
+    setInterval(sweepFollowUpFiles, 6 * 60 * 60 * 1000);
 
     // Start listening
     app.listen(PORT, () => {

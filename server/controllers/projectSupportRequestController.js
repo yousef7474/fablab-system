@@ -79,6 +79,38 @@ exports.formatRequestNumber = formatRequestNumber;
 const _engineer = () => require('./consultationController').consultant();
 const ENGINEER_OPEN = ['draft', 'pending'];
 const _fullName = (row) => `${row.firstName || ''}${row.lastName ? ' ' + row.lastName : ''}`.trim();
+
+// ─── Support policy: one project per person a year ───
+// The requester carries out 60–70% of the work himself.
+const PARTICIPATION_TEXT = '60% إلى 70%';
+exports.PARTICIPATION_TEXT = PARTICIPATION_TEXT;
+const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+const _arDate = (d) => new Date(d).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { year: 'numeric', month: 'long', day: 'numeric' });
+// The person's latest request in the last 12 months that is still under
+// review or was accepted (a rejected one does not count).
+const _openOrApprovedWithinYear = (nationalId) => ProjectSupportRequest.findOne({
+  where: {
+    nationalId: String(nationalId || '').trim(),
+    approvalStatus: { [Op.ne]: 'rejected' },
+    createdAt: { [Op.gte]: new Date(Date.now() - YEAR_MS) }
+  },
+  attributes: ['requestId', 'requestNumber', 'approvalStatus', 'createdAt', 'approvedAt', 'projectTitle'],
+  order: [['createdAt', 'DESC']]
+});
+const _oneProjectRefusal = (prior) => {
+  const no = formatRequestNumber(prior.requestNumber);
+  const accepted = prior.approvalStatus === 'approved';
+  const again = new Date(new Date(prior.createdAt).getTime() + YEAR_MS);
+  return {
+    code: 'PSR_ONE_PER_YEAR',
+    message: 'One supported project per person a year',
+    messageAr: accepted
+      ? `لديك مشروع مدعوم مسبقًا (${no}) — سياسة الدعم الحالية: مشروع واحد لكل شخص خلال السنة. يمكنك التقديم على مشروع جديد بعد ${_arDate(again)}.`
+      : `لديك طلب دعم قيد المراجعة (${no}) — سياسة الدعم الحالية: طلب واحد لكل شخص خلال السنة. انتظر قرار طلبك الحالي؛ وإن رُفض يمكنك التقديم بمشروع آخر.`,
+    requestNumber: no,
+    allowedFrom: accepted ? again.toISOString() : null
+  };
+};
 const _waitingForEngineer = (engineer) => ({
   message: 'The consultation engineer reviews this request first',
   messageAr: `الطلب عند ${engineer.name} للمراجعة أولًا، ثم يؤكد المدير قراره`
@@ -432,7 +464,7 @@ exports.publicCreate = async (req, res) => {
         messageAr: 'تغيّر رمز التسجيل أو انتهت صلاحيته — أدخل الرمز مرة أخرى، أو أرسل الطلب بدون رمز'
       });
     }
-    // No cap on how many projects someone submits — only a flood guard.
+    // A flood guard; the one-project-a-year rule is checked below.
     if (rateLimited(req, 'psr-submit', 30, 60 * 60 * 1000)) {
       return res.status(429).json({ message: 'Too many requests — try again later', messageAr: 'طلبات كثيرة في وقت قصير — حاول مجدداً بعد قليل' });
     }
@@ -449,6 +481,19 @@ exports.publicCreate = async (req, res) => {
         messageAr: 'وصف الطلب قصير جداً — يرجى إضافة تفاصيل أكثر (20 حرفاً على الأقل)'
       });
     }
+
+    if (req.body?.participationAck !== true) {
+      return res.status(400).json({
+        code: 'PSR_PARTICIPATION',
+        message: 'Accept the participation condition',
+        messageAr: `يرجى الموافقة على شرط المشاركة: تنفّذ بنفسك ${PARTICIPATION_TEXT} من العمل في المشروع`
+      });
+    }
+    // One supported project per person a year: a request still under
+    // review or accepted in the last 12 months blocks a new one (a
+    // rejected one does not).
+    const prior = await _openOrApprovedWithinYear(nationalId);
+    if (prior) return res.status(409).json(_oneProjectRefusal(prior));
 
     const cleanFiles = _sanitizeFiles(files);
     if (cleanFiles.length > MAX_FILES) {
@@ -483,6 +528,7 @@ exports.publicCreate = async (req, res) => {
       description: String(description).trim(),
       files: cleanFiles,
       withCode,
+      participationAck: true,
       approvalStatus: 'draft'
     });
 
@@ -802,21 +848,21 @@ exports.managerApprove = async (req, res) => {
   }
 };
 
-// Admin decides directly — same effect as managerApprove/Reject but
-// callable by any admin (not just requireManager). Useful for
-// requests the admin can handle without escalating. managerName is
-// stamped with the admin's own fullName so the audit trail shows
-// who acted, and the archive row still reflects the outcome.
-exports.adminRespond = (req, res) => decide(req, res, {
-  actorName: req.admin?.fullName || 'الإدارة',
-  role: req.admin?.role === 'manager' ? 'manager' : 'admin'
-});
+// The manager decides directly from the platform — same effect as
+// managerApprove/Reject. The final accept / reject is the manager's only
+// (manager-role logins); other admin accounts and the project manager can
+// only follow the requests. managerName is stamped with the manager's own
+// fullName so the audit trail shows who acted.
+const MANAGER_ONLY = { code: 'MANAGER_ONLY', message: 'The manager decides', messageAr: 'القبول والرفض النهائي لطلبات دعم المشاريع من صفحة المدير فقط — يمكنك الاطلاع على الطلب ومتابعته' };
+exports.adminRespond = (req, res) => {
+  if (!['manager', 'admin'].includes(req.admin?.role)) return res.status(403).json(MANAGER_ONLY);
+  return decide(req, res, { actorName: req.admin?.fullName || 'الإدارة', role: 'manager' });
+};
 
-// The project manager decides from her board (employee login).
-exports.pmRespond = (req, res) => decide(req, res, { actorName: req.employee?.name || 'إدارة المشاريع', role: 'pm' });
+// The project manager follows the requests from her board (read only).
+exports.pmRespond = (req, res) => res.status(403).json(MANAGER_ONLY);
 
 // Accept / reject with notes — the notes are emailed to the requester.
-// Shared by the admin panel, the manager and the project manager.
 const decide = async (req, res, { actorName, role }) => {
   try {
     const row = await ProjectSupportRequest.findByPk(req.params.id);

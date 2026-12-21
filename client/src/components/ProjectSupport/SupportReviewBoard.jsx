@@ -75,13 +75,52 @@ const statusPill = (stage, mode, engineer) => ({
 }[stage] || { tone: 'amber', text: '⏳' });
 
 // One request: summary row, details on open, decision with notes.
+// After the manager accepts a project he assigns its follow-up to a staff
+// member (متابعة المشاريع → قصص النجاح). The employee list is loaded once.
+let employeesOnce = null;
+const AssignFollow = ({ r, api, onDone, onCancel }) => {
+  const [list, setList] = useState([]);
+  const [pick, setPick] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    employeesOnce = employeesOnce || api.get('/project-followups/admin/employees').then(({ data }) => (Array.isArray(data) ? data : [])).catch(() => { employeesOnce = null; return []; });
+    employeesOnce.then(setList);
+  }, [api]);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const { data } = await api.post(`/project-followups/admin/${r.requestId}/assign`, { employeeId: pick, note: note.trim() });
+      toast.success(data.messageAr || 'أُسند المشروع');
+      onDone({ requestId: r.requestId, followEmployeeId: data.followEmployeeId, followEmployeeName: data.followEmployeeName, followStatus: data.followStatus });
+    } catch (err) { toast.error(errText(err, 'تعذّر إسناد المشروع')); }
+    setBusy(false);
+  };
+  return (
+    <div className="psb-decide approved">
+      <label htmlFor={`psb-f-${r.requestId}`}>🧭 إسناد متابعة المشروع لمسؤول القسم <small>— يتابع التنفيذ ويوثّق كل خطوة من لوحة الموظف، وتصلك الخطوات في «قصص النجاح»</small></label>
+      <select id={`psb-f-${r.requestId}`} value={pick} onChange={(e) => setPick(e.target.value)}>
+        <option value="">اختر الموظف المسؤول…</option>
+        {list.map(e => <option key={e.employeeId} value={e.employeeId}>{e.name}{e.section ? ` — ${e.section}` : ''}</option>)}
+      </select>
+      <textarea className="tq-in" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة للمسؤول (اختياري)" />
+      <div className="tq-actions">
+        <button type="button" className="tq-btn sm ok" disabled={busy || !pick} onClick={save}>{busy ? 'جارٍ الحفظ…' : 'إسناد'}</button>
+        <button type="button" className="tq-btn sm ghost" disabled={busy} onClick={onCancel}>لاحقًا</button>
+      </div>
+    </div>
+  );
+};
+
 // deciding = { decision, via: 'engineer' | 'confirm' | 'decide' }
-const RequestCard = ({ r, api, routes, mode, engineer, onDecided }) => {
+const RequestCard = ({ r, api, routes, mode, engineer, onDecided, assignNow = false, onAssignDone }) => {
   const [open, setOpen] = useState(false);
   const [full, setFull] = useState(null);
   const [deciding, setDeciding] = useState(null);
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
+  const [assigning, setAssigning] = useState(false);
+  const askAssign = assigning || assignNow;
   const stage = stageOf(r, engineer);
   const pill = statusPill(stage, mode, engineer);
   const name = `${r.firstName || ''} ${r.lastName || ''}`.trim();
@@ -129,7 +168,8 @@ const RequestCard = ({ r, api, routes, mode, engineer, onDecided }) => {
       const { data } = await api.post(url, { decision: deciding.decision, response: notes.trim() });
       toast.success(data.messageAr || (deciding.decision === 'approved' ? 'قُبل الطلب' : 'رُفض الطلب'));
       setDeciding(null);
-      onDecided(data.row);
+      // Accepted for good → the board keeps the card in view and asks who follows it.
+      onDecided(data.row, mode === 'manager' && data.row?.approvalStatus === 'approved' && !data.row.followEmployeeId);
     } catch (err) {
       toast.error(errText(err, 'تعذّر حفظ القرار'));
     } finally {
@@ -181,14 +221,9 @@ const RequestCard = ({ r, api, routes, mode, engineer, onDecided }) => {
     } else if (final) {
       actions.push({ key: 'x', cls: '', text: `↺ تغيير القرار إلى ${r.approvalStatus === 'approved' ? 'رفض' : 'قبول'}`, on: () => start(r.approvalStatus === 'approved' ? 'rejected' : 'approved', 'decide') });
     }
-  } else if (mode === 'pm' && !engineer) {
-    if (stage === 'open') {
-      actions.push({ key: 'a', cls: 'ok', text: '✓ قبول', on: () => start('approved', 'decide') });
-      actions.push({ key: 'r', cls: 'danger', text: '✕ رفض', on: () => start('rejected', 'decide') });
-    } else if (final) {
-      actions.push({ key: 'x', cls: '', text: `↺ تغيير القرار إلى ${r.approvalStatus === 'approved' ? 'رفض' : 'قبول'}`, on: () => start(r.approvalStatus === 'approved' ? 'rejected' : 'approved', 'decide') });
-    }
   }
+  // The project manager follows the requests only — the final decision is
+  // the manager's.
 
   return (
     <article className={`tq-card psb-card ${r.withCode ? 'is-code' : ''} ${actions.length && !final ? 'is-open' : ''}`}>
@@ -242,6 +277,7 @@ const RequestCard = ({ r, api, routes, mode, engineer, onDecided }) => {
                 {full.city && <div><dt>المدينة</dt><dd>{full.city}</dd></div>}
                 {full.age && <div><dt>العمر</dt><dd>{full.age}</dd></div>}
                 {full.nationality && <div><dt>الجنسية</dt><dd>{full.nationality}</dd></div>}
+                <div><dt>شرط المشاركة</dt><dd>{full.participationAck ? '✓ تعهّد بتنفيذ 60–70% من العمل بنفسه' : '— (قُدّم قبل اعتماد الشرط)'}</dd></div>
               </dl>
               <div className="tq-lbl">وصف الطلب</div>
               <p className="tq-desc psb-desc">{full.description}</p>
@@ -276,9 +312,19 @@ const RequestCard = ({ r, api, routes, mode, engineer, onDecided }) => {
         </div>
       )}
 
+      {r.approvalStatus === 'approved' && r.followEmployeeName && (
+        <div className="tq-note psb-eng">🧭 يتابعه {r.followEmployeeName}{mode === 'manager' ? ' — تابع خطواته من «قصص النجاح»' : ''}</div>
+      )}
+      {mode === 'manager' && askAssign && (
+        <AssignFollow r={r} api={api} onCancel={() => { setAssigning(false); onAssignDone?.(r.requestId); }} onDone={(row) => { setAssigning(false); onDecided(row); onAssignDone?.(r.requestId); }} />
+      )}
+
       {!deciding && (
         <div className="tq-actions">
           {actions.map(a => <button type="button" key={a.key} className={`tq-btn sm ${a.cls}`} onClick={a.on}>{a.text}</button>)}
+          {mode === 'manager' && r.approvalStatus === 'approved' && !r.followEmployeeId && !askAssign && (
+            <button type="button" className="tq-btn sm primary" onClick={() => setAssigning(true)}>🧭 إسناد المتابعة</button>
+          )}
           <span className="tq-sp" />
           <button type="button" className="tq-link" onClick={toggle}>{open ? 'إخفاء التفاصيل' : 'التفاصيل والمرفقات'}</button>
         </div>
@@ -293,6 +339,9 @@ const SupportReviewBoard = ({ api, mode = 'manager', theme, onCount, embedded = 
   const [flow, setFlow] = useState(undefined); // { engineer } once loaded
   const [filter, setFilter] = useState(null);
   const [q, setQ] = useState('');
+  // Requests the manager just accepted: kept in view (whatever the filter)
+  // until he assigns their follow-up or chooses «لاحقًا».
+  const [pinned, setPinned] = useState([]);
 
   const load = useCallback(async () => {
     try {
@@ -323,7 +372,7 @@ const SupportReviewBoard = ({ api, mode = 'manager', theme, onCount, embedded = 
       { key: 'all', label: 'الكل' }
     ]), [engineer, mode]);
   // What needs this reviewer's action (the badge) and the default filter.
-  const mine = engineer ? (mode === 'engineer' ? 'engineer' : mode === 'manager' ? 'review' : null) : (mode === 'engineer' ? null : 'open');
+  const mine = engineer ? (mode === 'engineer' ? 'engineer' : mode === 'manager' ? 'review' : null) : (mode === 'manager' ? 'open' : null);
   const active = filter || mine || 'all';
 
   const counts = useMemo(() => {
@@ -336,18 +385,24 @@ const SupportReviewBoard = ({ api, mode = 'manager', theme, onCount, embedded = 
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
     return (rows || [])
-      .filter(r => active === 'all' || stageOf(r, engineer) === active)
+      .filter(r => active === 'all' || stageOf(r, engineer) === active || pinned.includes(r.requestId))
       .filter(r => !s || [r.firstName, r.lastName, r.projectTitle, r.email, r.phoneNumber, r.nationalId, reqNo(r.requestNumber)].some(v => String(v || '').toLowerCase().includes(s)));
-  }, [rows, active, q, engineer]);
+  }, [rows, active, q, engineer, pinned]);
 
   if (!rows || flow === undefined) return <div className="tq" data-theme={theme}><div className="tq-empty">جارٍ تحميل الطلبات…</div></div>;
-  const decided = (row) => setRows(list => list.map(x => (x.requestId === row.requestId ? { ...x, ...row, files: undefined, fileCount: x.fileCount } : x)));
+  const decided = (row, askAssign) => {
+    setRows(list => list.map(x => (x.requestId === row.requestId ? { ...x, ...row, files: undefined, fileCount: x.fileCount } : x)));
+    if (askAssign) setPinned(p => (p.includes(row.requestId) ? p : [...p, row.requestId]));
+  };
+  const unpin = (id) => setPinned(p => p.filter(x => x !== id));
   const sections = [
     { key: 'code', title: '🔑 طلبات برمز التسجيل — أولوية', hint: 'قُدّمت بالرمز الذي تشاركه الإدارة، فتُراجع أولًا.', list: shown.filter(r => r.withCode) },
     { key: 'plain', title: 'الطلبات العادية', hint: 'قُدّمت بدون رمز.', list: shown.filter(r => !r.withCode) }
   ];
-  const intro = !engineer
-    ? 'اقبل الطلب أو ارفضه مع كتابة الملاحظات — تصل الملاحظات لمقدم الطلب بالبريد. يراجعها المدير ومسؤول إدارة المشاريع والإدارة، ويظهر لكل طلب من قرّر فيه.'
+  const intro = mode === 'pm'
+    ? `للاطلاع والمتابعة: القبول والرفض النهائي لطلبات دعم المشاريع من صفحة المدير فقط${engineer ? ` بعد مراجعة ${engineer.name}` : ''}.`
+    : !engineer
+    ? 'اقبل الطلب أو ارفضه مع كتابة الملاحظات — تصل الملاحظات لمقدم الطلب بالبريد. القرار النهائي للمدير، ويطّلع عليها مسؤول إدارة المشاريع.'
     : mode === 'engineer'
       ? 'تصلك طلبات دعم المشاريع أولًا: اقبل الطلب أو ارفضه مع ملاحظاتك — يصل ردك لمقدم الطلب بالبريد فورًا، ثم يُحال الطلب للمدير ليؤكد القرار أو يغيّره. يمكنك تغيير قرارك ما دام المدير لم يؤكده.'
       : mode === 'manager'
@@ -381,7 +436,7 @@ const SupportReviewBoard = ({ api, mode = 'manager', theme, onCount, embedded = 
             <small>{sec.hint}</small>
           </div>
           {sec.list.length
-            ? <div className="tq-list">{sec.list.map(r => <RequestCard key={r.requestId} r={r} api={api} routes={routes} mode={mode} engineer={engineer} onDecided={decided} />)}</div>
+            ? <div className="tq-list">{sec.list.map(r => <RequestCard key={r.requestId} r={r} api={api} routes={routes} mode={mode} engineer={engineer} onDecided={decided} assignNow={pinned.includes(r.requestId)} onAssignDone={unpin} />)}</div>
             : <div className="tq-empty">{active === mine ? 'لا توجد طلبات بانتظارك هنا' : 'لا توجد طلبات هنا'}</div>}
         </section>
       ))}

@@ -61,6 +61,10 @@ const ProjectSupportRequest = sequelize.define('ProjectSupportRequest', {
   // listed in its own section ahead of the requests sent without one.
   withCode: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
 
+  // The requester accepted the support conditions: he does 60–70% of the
+  // work himself (one supported project per person a year).
+  participationAck: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+
   // ────────── Manager approval workflow ──────────
   // draft (initial) → pending (sent to manager) → approved | rejected
   // With a consultation engineer set (استشارات براءات الاختراع), the
@@ -89,6 +93,29 @@ const ProjectSupportRequest = sequelize.define('ProjectSupportRequest', {
   engineerEmployeeId: { type: DataTypes.UUID, allowNull: true },
   engineerDecidedAt:  { type: DataTypes.DATE, allowNull: true },
   engineerEmailAt:    { type: DataTypes.DATE, allowNull: true },       // when the requester got his decision
+
+  // ────────── Follow-up after acceptance (متابعة المشروع) ──────────
+  // The manager assigns the accepted project to a staff member, who
+  // documents it step by step (ProjectFollowUpEntry). followStatus:
+  //   active    — being followed
+  //   completed — the employee documented the outcome; the manager reviews
+  //   success   — the manager approved it as a success story (قصة نجاح)
+  //   closed    — closed without a success story
+  followEmployeeId:   { type: DataTypes.UUID, allowNull: true },
+  followEmployeeName: { type: DataTypes.STRING(200), allowNull: true },
+  followAssignedAt:   { type: DataTypes.DATE, allowNull: true },
+  followAssignedBy:   { type: DataTypes.STRING(200), allowNull: true },
+  followNote:         { type: DataTypes.TEXT, allowNull: true },  // the manager's note when assigning
+  followStatus:       { type: DataTypes.STRING(12), allowNull: true },
+  followOutcome:      { type: DataTypes.TEXT, allowNull: true },  // the employee's closing summary
+  followAwards:       { type: DataTypes.TEXT, allowNull: true },  // wins / awards obtained
+  followCompletedAt:  { type: DataTypes.DATE, allowNull: true },
+  followReturnNote:   { type: DataTypes.TEXT, allowNull: true },  // the manager asked for more
+  followClosedNote:   { type: DataTypes.TEXT, allowNull: true },
+  successTitle:       { type: DataTypes.STRING(300), allowNull: true },
+  successStory:       { type: DataTypes.TEXT, allowNull: true },
+  successAt:          { type: DataTypes.DATE, allowNull: true },
+  successBy:          { type: DataTypes.STRING(200), allowNull: true },
 
   // ────────── User notification tracking ──────────
   userEmailSentAt:    { type: DataTypes.DATE, allowNull: true } // last time the decision email went to the user

@@ -21,6 +21,7 @@ import { useHostTheme } from '../TrainingKits/KitParts';
 import { EVALUATION_CATEGORIES, MAX_PER_CRITERION, calculateWeightedTotal, calculateBonus } from '../../config/evaluationStructure';
 import VolunteerManagement from '../Volunteer/VolunteerManagement';
 import ApprovalsHub from './ApprovalsHub';
+import SuccessStories from './SuccessStories';
 import { ManagerKitsTab } from '../TrainingKits/ManagerKits';
 import { ManagerPlansTab } from '../ExecutionPlans/ManagerPlans';
 import { ManagerRequestsTab } from '../Requests/ManagerRequests';
@@ -107,7 +108,7 @@ const ManagerDashboard = () => {
 
   // Valid tabs for URL persistence
   const [unreadNotifications, , setUnreadNotifications] = useUnreadNotifications(api, 'manager');
-  const validTabs = ['review', 'schedule', 'tasks', 'notifications', 'chat', 'staff-messages', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'year-calendar', 'settings'];
+  const validTabs = ['review', 'schedule', 'tasks', 'notifications', 'chat', 'staff-messages', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'success-stories', 'year-calendar', 'settings'];
 
   // Get initial tab from URL, localStorage, or default to 'schedule'
   const getInitialTab = () => {
@@ -138,6 +139,16 @@ const ManagerDashboard = () => {
   // «المحادثات»: unread messages for the sidebar badge (the chat itself
   // refreshes it while open).
   const [chatUnread, setChatUnread] = useState(0);
+  // «قصص النجاح»: new follow-up steps + outcomes to approve + accepted
+  // projects nobody follows yet.
+  const [storiesBadge, setStoriesBadge] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const tick = () => api.get('/project-followups/admin/counts').then(({ data }) => { if (live) setStoriesBadge(data.badge || 0); }).catch(() => {});
+    tick();
+    const t = setInterval(tick, 60000);
+    return () => { live = false; clearInterval(t); };
+  }, []);
   useEffect(() => {
     let live = true;
     const tick = () => api.get('/chat/unread').then(({ data }) => { if (live) setChatUnread(data.total || 0); }).catch(() => {});
@@ -2841,6 +2852,24 @@ const ManagerDashboard = () => {
             {sidebarOpen && <span>{isRTL ? 'الطلبات' : 'Requests'}</span>}
           </button>
           <button
+            className={`nav-item ${activeTab === 'success-stories' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('success-stories'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
+            title={isRTL ? 'قصص النجاح ومتابعة المشاريع المدعومة' : 'Success stories & supported projects'}
+            aria-label={storiesBadge ? `قصص النجاح — ${storiesBadge} بانتظارك` : 'قصص النجاح'}
+            style={{ position: 'relative' }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/>
+              <path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>
+            </svg>
+            {sidebarOpen && <span>{isRTL ? 'قصص النجاح' : 'Success Stories'}</span>}
+            {storiesBadge > 0 && (
+              <span className="tq-badge" style={sidebarOpen ? undefined : { position: 'absolute', top: 2, insetInlineEnd: 2, minWidth: 16, height: 16, fontSize: 10, padding: '0 4px' }}>
+                {storiesBadge > 99 ? '99+' : storiesBadge}
+              </span>
+            )}
+          </button>
+          <button
             className={`nav-item ${activeTab === 'workspaces' ? 'active' : ''}`}
             onClick={() => { setActiveTab('workspaces'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
           >
@@ -2982,6 +3011,8 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'الحقائب التدريبية' : 'Training Kits')
               : activeTab === 'execution-plans'
               ? (isRTL ? 'الخطط التنفيذية' : 'Execution Plans')
+              : activeTab === 'success-stories'
+              ? (isRTL ? 'قصص النجاح' : 'Success Stories')
               : activeTab === 'requests'
               ? (isRTL ? 'الطلبات' : 'Requests')
               : activeTab === 'workspaces'
@@ -3020,6 +3051,8 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'أرشيف الحقائب التدريبية المعتمدة ومراجعتها' : 'Approved training kits and their reviews')
               : activeTab === 'execution-plans'
               ? (isRTL ? 'الخطط التنفيذية الشهرية والربعية لكل قسم ومراجعتها' : 'Monthly and quarterly execution plans and their reviews')
+              : activeTab === 'success-stories'
+              ? (isRTL ? 'متابعة المشاريع المدعومة خطوة بخطوة واعتماد قصص النجاح' : 'Supported projects follow-up and success stories')
               : activeTab === 'requests'
               ? (isRTL ? 'طلبات الورش من الحقائب المعتمدة، وطلبات الصرف المالي، وطلبات تصميم الإعلانات' : 'Workshop, financial and design requests')
               : activeTab === 'workspaces'
@@ -3836,6 +3869,7 @@ const ManagerDashboard = () => {
         {activeTab === 'training-kits' && <ManagerKitsTab />}
         {activeTab === 'execution-plans' && <ManagerPlansTab />}
         {activeTab === 'requests' && <ManagerRequestsTab />}
+        {activeTab === 'success-stories' && <SuccessStories onCount={setStoriesBadge} />}
 
         {/* Interns (University Training) Content */}
         {activeTab === 'interns' && (

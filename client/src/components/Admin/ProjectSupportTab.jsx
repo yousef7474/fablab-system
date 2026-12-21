@@ -468,6 +468,7 @@ const ProjectSupportTab = () => {
       ${r.nationality ? `<tr><th>الجنسية</th><td>${esc(r.nationality)}</td></tr>` : ''}
       ${r.city ? `<tr><th>المدينة</th><td>${esc(r.city)}</td></tr>` : ''}
       ${r.sex ? `<tr><th>الجنس</th><td>${esc(r.sex === 'Male' ? 'ذكر' : 'أنثى')}</td></tr>` : ''}
+      <tr><th>شرط المشاركة</th><td>${r.participationAck ? 'تعهّد بتنفيذ 60% – 70% من العمل بنفسه (مشروع واحد خلال السنة)' : '— قُدّم قبل اعتماد الشرط'}</td></tr>
     </table>
 
     <div class="section-title">📋 تفاصيل المشروع</div>
@@ -735,6 +736,7 @@ const ProjectSupportTab = () => {
                   <div><div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary, #64748b)', letterSpacing: 0.6, textTransform: 'uppercase', marginBottom: 2 }}>البريد</div><div style={{ fontSize: 14, fontWeight: 700 }} dir="ltr">{openReq.email}</div></div>
                   {openReq.age && <div><div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary, #64748b)', letterSpacing: 0.6, textTransform: 'uppercase', marginBottom: 2 }}>العمر</div><div style={{ fontSize: 14, fontWeight: 700 }}>{openReq.age}</div></div>}
                   {openReq.city && <div><div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary, #64748b)', letterSpacing: 0.6, textTransform: 'uppercase', marginBottom: 2 }}>المدينة</div><div style={{ fontSize: 14, fontWeight: 700 }}>{openReq.city}</div></div>}
+                  <div style={{ gridColumn: '1 / -1' }}><div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary, #64748b)', letterSpacing: 0.6, marginBottom: 2 }}>شرط المشاركة</div><div style={{ fontSize: 13.5, fontWeight: 700 }}>{openReq.participationAck ? '✓ تعهّد بتنفيذ 60% – 70% من العمل بنفسه' : '— قُدّم قبل اعتماد الشرط'}</div></div>
                   {supportTypeList(openReq).length > 0 && (
                     <div style={{ gridColumn: '1 / -1' }}>
                       <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary, #64748b)', letterSpacing: 0.6, textTransform: 'uppercase', marginBottom: 4 }}>نوع الدعم المطلوب</div>
@@ -848,6 +850,7 @@ const ProjectSupportTab = () => {
                 )}
                 {!engineer && openReq.approvalStatus !== 'approved' && openReq.approvalStatus !== 'rejected' && (
                   <>
+                    {isManager && (<>
                     <button
                       onClick={() => openAdminRespondModal(openReq, 'rejected')}
                       title={isRTL ? 'رفض الطلب مباشرة وإرسال الرد للمستفيد دون الرجوع للمدير' : 'Reject directly and email the user without escalating to the manager'}
@@ -862,6 +865,7 @@ const ProjectSupportTab = () => {
                     >
                       ✓ اعتماد مباشر
                     </button>
+                    </>)}
                     <button onClick={() => openApprovalModal(openReq)} style={{ padding: '10px 20px', borderRadius: 10, border: 'none', background: 'var(--psa-solid)', color: '#fff', cursor: 'pointer', fontWeight: 800, fontSize: 13 }}>
                       📧 {openReq.approvalStatus === 'pending' ? 'إعادة الإرسال للمدير' : 'إرسال للمدير للاعتماد'}
                     </button>

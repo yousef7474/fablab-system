@@ -49,6 +49,12 @@
 .rgx[data-theme] .psr-sec { padding-block: 26px; border-top: 1px dashed var(--r-line-2); }
 .rgx[data-theme] .psr-sec:first-child { padding-top: 0; border-top: 0; }
 .rgx[data-theme] .psr-sec.psr-submit { padding-bottom: 0; }
+/* The support conditions above the acknowledgements. */
+.rgx[data-theme] .psr-policy { margin-bottom: 12px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--r-line-2); border-inline-start: 4px solid var(--r-navy); background: var(--r-surface-2, #f8fafc); }
+.rgx[data-theme] .psr-policy b { display: block; margin-bottom: 6px; color: var(--r-ink); font-size: 15px; }
+.rgx[data-theme] .psr-policy ul { margin: 0; padding-inline-start: 20px; display: grid; gap: 4px; }
+.rgx[data-theme] .psr-policy li { color: var(--r-ink-2); font-size: 14px; line-height: 1.75; }
+.rgx[data-theme] .psr-submit .rgx-ack + .rgx-ack { margin-top: 10px; }
 .rgx[data-theme] .psr-sec-head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 20px; }
 .rgx[data-theme] .psr-sec-n {
   display: grid;

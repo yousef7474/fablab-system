@@ -134,6 +134,7 @@ const InstitutionProject = require('./InstitutionProject');
 const VolunteerOpportunityRequest = require('./VolunteerOpportunityRequest');
 const ApprovalArchive = require('./ApprovalArchive');
 const ProjectSupportRequest = require('./ProjectSupportRequest');
+const { ProjectFollowUpEntry, ProjectFollowUpFile } = require('./ProjectFollowUp');
 
 MawhbaAttendance.belongsTo(MawhbaStudent, { foreignKey: 'studentId', as: 'student', constraints: false });
 MawhbaStudent.hasMany(MawhbaAttendance, { foreignKey: 'studentId', as: 'attendance', constraints: false });
@@ -1744,5 +1745,7 @@ module.exports = {
   VolunteerOpportunityRequest,
   ApprovalArchive,
   ProjectSupportRequest,
+  ProjectFollowUpEntry,
+  ProjectFollowUpFile,
   syncDatabase
 };

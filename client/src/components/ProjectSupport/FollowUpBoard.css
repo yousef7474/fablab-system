@@ -1,0 +1,66 @@
+/* متابعة المشاريع المدعومة وقصص النجاح — built on the task board styles
+   (Tasks.css, .tq tokens) and the support board extras (SupportReviewBoard.css). */
+
+.fu .tq-note.blue { background: var(--tq-blue-bg); border-color: transparent; color: var(--tq-blue); }
+.fu .tq-note.violet { background: var(--tq-violet-bg); border-color: transparent; color: var(--tq-violet); }
+
+.fu-card.is-unassigned { border-inline-start-color: #f59e0b; }
+.fu-card.is-active { border-inline-start-color: #3b82f6; }
+.fu-card.is-completed { border-inline-start-color: #8b5cf6; }
+.fu-card.is-success { border-inline-start-color: #22c55e; }
+.fu-pills { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+/* Detail */
+.fu-detail { display: grid; gap: 12px; }
+.fu-detail-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fu-title { margin: 0; font-size: 19px; font-weight: 800; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.fu-info { padding: 12px 14px; border-radius: 14px; border: 1px solid var(--tq-line); background: var(--tq-card); }
+.fu-more { margin-top: 10px; }
+.fu-more summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--tq-ink-2); }
+.fu-more[open] summary { margin-bottom: 8px; }
+.fu-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fu-sub { margin: 8px 0 0; font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+.fu-text { margin: 6px 0 0; white-space: pre-wrap; font-size: 13.5px; line-height: 1.8; color: var(--tq-ink-2); }
+.fu-hint { color: var(--tq-muted); font-size: 12.5px; }
+.fu-two { display: flex; gap: 10px; flex-wrap: wrap; }
+.fu-field { display: grid; gap: 4px; font-size: 12.5px; font-weight: 700; color: var(--tq-ink-2); }
+.fu .psb-decide select { width: 100%; }
+.fu .psb-decide input.tq-in { width: 100%; }
+
+/* Files picked for a step */
+.fu-files-pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fu-files-pick label.tq-btn { cursor: pointer; }
+.fu-files-pick small { color: var(--tq-muted); }
+.fu-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; background: var(--tq-card-2); border: 1px solid var(--tq-line); }
+.fu-chip small { color: var(--tq-muted); }
+.fu-chip button { border: 0; background: none; color: var(--tq-red); cursor: pointer; font: inherit; padding: 0 2px; }
+
+/* Timeline of documented steps */
+.fu-timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.fu-entry { position: relative; display: flex; gap: 12px; }
+.fu-entry:not(:last-child)::after { content: ''; position: absolute; inset-inline-start: 15px; top: 34px; bottom: -10px; width: 2px; background: var(--tq-line); }
+.fu-dot { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; background: var(--tq-blue-bg); color: var(--tq-blue); z-index: 1; }
+.fu-entry.is-result .fu-dot { background: var(--tq-green-bg); color: var(--tq-green); font-size: 15px; }
+.fu-entry-body { flex: 1; min-width: 0; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--tq-line); background: var(--tq-card); }
+.fu-entry.is-result .fu-entry-body { border-color: var(--tq-green); }
+.fu-entry.is-new .fu-entry-body { box-shadow: 0 0 0 3px rgba(238, 35, 41, 0.16); }
+.fu-entry-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.fu-entry-head b { font-size: 14px; }
+.fu-entry-head small { color: var(--tq-muted); font-size: 12px; margin-inline-start: auto; }
+.fu-entry .psb-files { margin-top: 8px; }
+.fu-del { margin-top: 6px; font-size: 12px; color: var(--tq-red); }
+
+/* Success stories */
+.fu-stories { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.fu-story { display: grid; gap: 8px; align-content: start; padding: 16px; border-radius: 16px; border: 1px solid var(--tq-line); border-top: 4px solid #16a34a; background: var(--tq-card); }
+.fu-story-top { display: flex; align-items: center; justify-content: space-between; }
+.fu-story-top small { color: var(--tq-muted); font-size: 12px; }
+.fu-trophy { font-size: 22px; }
+.fu-story h4 { margin: 0; font-size: 16px; font-weight: 800; line-height: 1.5; }
+.fu-story p { margin: 0; font-size: 13.5px; line-height: 1.8; color: var(--tq-ink-2); white-space: pre-wrap; }
+.fu-awards { font-size: 12.5px; padding: 6px 10px; border-radius: 10px; background: var(--tq-amber-bg); color: var(--tq-amber); }
+.fu-story-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--tq-muted); }
+.fu-story .tq-btn { justify-self: start; }
+.fu-story-full { padding: 14px 16px; border-radius: 14px; border: 1px solid var(--tq-green); background: var(--tq-green-bg); }
+.fu-story-full h4 { margin: 0; font-size: 17px; color: var(--tq-green); }
+.fu-story-full small { color: var(--tq-muted); }
