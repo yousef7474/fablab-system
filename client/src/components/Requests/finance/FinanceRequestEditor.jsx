@@ -592,7 +592,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   const renderPricing = () => (
     <section className="tk-sec" id="fr-s-pricing">
       {secHead('4', 'التكلفة الإجمالية والتسعير', employeeMode ? 'تُحسب التكلفة آليًا من البنود أعلاه، ويحدد المدير نسبة الدخل وقيمة التسجيل عند المراجعة.' : 'تُحسب آليًا من البنود أعلاه. حدد نسبة الدخل وقيمة التسجيل المقترحة بعد الخصم.', 'pricing')}
-      {employeeMode && <div className="tk-note cyan fr-mgr-note"><span className="tk-note-ico">🔒</span><div><b>يعبّئه المدير</b>تنتهي تعبئتك عند «الضيافة والبنود الأخرى». يحدد المدير نسبة الدخل وقيمة تسجيل المستفيد عند مراجعة {inKit ? 'الحقيبة' : 'الطلب'}{has(data.pricing.fee) ? ' — وهذه القيم التي حددها:' : '.'}</div></div>}
+      {employeeMode && <div className="tk-note cyan fr-mgr-note"><span className="tk-note-ico">🔒</span><div><b>يعبّئه المدير</b>تنتهي تعبئتك عند «الضيافة والبنود الأخرى». يحدد المدير نسبة الدخل وقيمة تسجيل المستفيد عند {inKit ? 'اعتماد نموذج المالية لورشة من الحقيبة' : 'مراجعة الطلب'}{has(data.pricing.fee) ? ' — وهذه القيم التي حددها:' : '.'}</div></div>}
       <div className="tk-panel">
         <div className="fr-sum">
           <div className="fr-sum-rows">
@@ -770,7 +770,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
             <div>
               <p className="tk-eyebrow"><span>{inKit ? `نموذج المالية للحقيبة · ${noText}` : `طلب صرف مالي · ${noText}`}</span></p>
               <h1 className={h.title ? '' : 'empty'}>{h.title || 'برنامج بلا اسم'}</h1>
-              <p className="tk-band-desc">{inKit ? 'الملف المالي للحقيبة: الاحتياجات، والموارد البشرية، والضيافة، والتسعير، والتمويل — يُحفظ مع الحقيبة ويُعتمد معها.' : 'الملف المالي التفصيلي: احتياجات كل مشروع، والموارد البشرية، والضيافة، والتسعير، والتمويل.'}</p>
+              <p className="tk-band-desc">{inKit ? 'الملف المالي للحقيبة: الاحتياجات، والموارد البشرية، والضيافة — يُحفظ مع الحقيبة، ويصدر للمدير للاعتماد عند إطلاق ورشة منها.' : 'الملف المالي التفصيلي: احتياجات كل مشروع، والموارد البشرية، والضيافة، والتسعير، والتمويل.'}</p>
               {chips.length > 0 && <ul className="tk-chips">{chips.map(c => <li key={c}>{c}</li>)}</ul>}
             </div>
             <dl className="tk-tblock">

@@ -672,7 +672,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
           const done = r ? !r.issues.length : a.files.length > 0;
           return (
           <div className={`tk-att${key ? ' tkf-att' : ''}`} id={`tk-att-${i}`} key={a.label}>
-            <div className="tk-att-name"><span className={`tk-dot ${done ? 'ok' : ''}`}>✓</span><span>{a.label}{key && <small className="tkf-att-kind">{FORM_META[key].ext ? 'نموذج مطلوب · يُعتمد مع الحقيبة' : 'نموذج في النظام'}</small>}</span></div>
+            <div className="tk-att-name"><span className={`tk-dot ${done ? 'ok' : ''}`}>✓</span><span>{a.label}{key && <small className="tkf-att-kind">{FORM_META[key].ext ? 'نموذج مطلوب · يُستخدم عند إطلاق ورشة' : 'نموذج في النظام'}</small>}</span></div>
             <p className="tk-att-inc">{ATTACH_DESC[a.label]}</p>
             <div className="tk-files">
               {key && (
@@ -953,7 +953,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
                 <span className="tk-note-ico">!</span>
                 <div>
                   <b>نماذج مطلوبة قبل الإرسال</b>
-                  تُعتمد هذه النماذج مع الحقيبة، فلا تُرسل الحقيبة حتى تكتمل:
+                  تُستخدم هذه النماذج عند إطلاق ورشة من الحقيبة، فلا تُرسل الحقيبة حتى تكتمل:
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
                     {extMissing.map(k => (
                       <button type="button" key={k} className="tk-btn sm" onClick={() => { setSubmitOpen(false); setFormFocus(null); openForm(k); }}>

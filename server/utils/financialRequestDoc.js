@@ -146,7 +146,9 @@ const renderFinanceDocument = ({ req, version, data, author, files = {}, asKit =
     : dash('');
   const links = [
     has(h.planId) || has(h.planNo) ? `🗓 الخطة التنفيذية ${esc(h.planNo || '')}${has(h.targetName) ? ` — المستهدف «${esc(h.targetName)}»` : ''}` : '',
-    has(h.kitId) || has(h.kitNo) ? `🎒 الحقيبة التدريبية ${esc(h.kitNo || '')}${has(h.kitTitle) ? ` «${esc(h.kitTitle)}»` : ''}` : ''
+    has(h.kitId) || has(h.kitNo) ? `🎒 الحقيبة التدريبية ${esc(h.kitNo || '')}${has(h.kitTitle) ? ` «${esc(h.kitTitle)}»` : ''}` : '',
+    // Issued automatically when a workshop request was sent from the kit.
+    d.source?.kind === 'workshop' ? `📨 صدر تلقائيًا من طلب الورشة ${esc(d.source.wrNo || '')}` : ''
   ].filter(Boolean);
 
   const info = `<table class="kv">

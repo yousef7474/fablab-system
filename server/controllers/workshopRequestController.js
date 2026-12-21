@@ -3,9 +3,18 @@
 // sends it through the shared review flow — project manager, then
 // manager. The manager's approval creates the real Workshop in the
 // workshops system. See reviewFlow.js.
-const { WorkshopRequest, WorkshopRequestVersion, WorkshopRequestFile, TrainingKit, TrainingKitVersion, Workshop } = require('../models');
+//
+// Sending it the first time also issues the kit's finance form as a
+// financial request straight to the manager (issueFinance below): the
+// manager approves it (and may edit the human resources), and its approval
+// opens the design request from the kit's media form for the media
+// supervisor (financialRequestController.onApproved).
+const { WorkshopRequest, WorkshopRequestVersion, WorkshopRequestFile, TrainingKit, TrainingKitVersion, TrainingKitFile, Workshop, FinancialRequest, FinancialRequestFile } = require('../models');
 const { renderWorkshopRequestDocument, fmtWrNo, fmtKitNo } = require('../utils/workshopRequestDoc');
+const { fmtReqNo } = require('../utils/financialRequestDoc');
+const { financeMissing } = require('../utils/trainingKitForms');
 const { createReviewFlow } = require('./reviewFlow');
+const financeFlow = require('./financialRequestController');
 
 const has = (v) => String(v == null ? '' : v).trim() !== '';
 const num = (v) => (v === '' || v == null || !isFinite(+v) ? null : +v);
@@ -83,6 +92,112 @@ const checkSubmit = async (doc, req) => {
   return null;
 };
 
+// ── The finance form, issued when the kit becomes a workshop ──
+
+const ymd = (dt) => dt.toISOString().slice(0, 10);
+const todayRiyadh = () => ymd(new Date(Date.now() + 3 * 3600e3));
+const addDays = (s, n) => { const dt = new Date(`${s}T00:00:00Z`); dt.setUTCDate(dt.getUTCDate() + n); return ymd(dt); };
+const clone = (v) => JSON.parse(JSON.stringify(v == null ? {} : v));
+
+// The design brief: the kit's media form with the workshop's title, dates,
+// times, seats and ages. The design is due a week before the start (today
+// at the earliest); a workshop starting within two weeks is urgent.
+const adFormFor = (media, d) => {
+  const f = clone(media);
+  if (has(d.title)) f.activity = String(d.title).trim();
+  if (has(d.startDate)) {
+    f.dateFrom = d.startDate;
+    f.dateTo = has(d.endDate) ? d.endDate : d.startDate;
+    const today = todayRiyadh();
+    const due = addDays(d.startDate, -7);
+    f.dueDate = due < today ? today : due;
+    if (addDays(today, 14) >= d.startDate) f.urgency = 'مستعجل';
+    else if (!has(f.urgency)) f.urgency = 'غير مستعجل';
+  }
+  if (has(d.startTime)) {
+    f.timeFrom = d.startTime;
+    f.dayPart = Number(String(d.startTime).slice(0, 2)) < 12 ? 'صباحًا' : 'مساءً';
+  }
+  if (has(d.endTime)) f.timeTo = d.endTime;
+  if (int(d.maxParticipants)) f.beneficiaries = String(int(d.maxParticipants));
+  if (has(d.minAge)) f.ageMin = String(d.minAge);
+  if (has(d.maxAge)) f.ageMax = String(d.maxAge);
+  f.cost = '';
+  return f;
+};
+
+// Inside the submit's transaction, the first time the request is sent: the
+// approved kit version's finance form becomes a financial request at the
+// manager (manager_review), with the registration fee (the workshop's
+// price), the date it is needed by (the start date) and a justification
+// filled in, and the design brief («طلب تصميم الإعلان») from the kit's
+// media form — its images copied. Kits without a complete finance form
+// (older ones) issue nothing: the employee can still send one by hand.
+const issueFinance = async ({ doc, employee, transaction }) => {
+  if (doc.financeRequest?.id) {
+    const still = await FinancialRequest.count({ where: { requestId: doc.financeRequest.id }, transaction });
+    if (still) return;
+  }
+  const d = doc.data || {};
+  const kit = await TrainingKit.findOne({ where: { kitId: d.kit?.kitId }, transaction });
+  if (!kit || !kit.approvedVersion) return;
+  const kv = await TrainingKitVersion.findOne({ where: { kitId: kit.kitId, versionNumber: kit.approvedVersion }, transaction });
+  const kd = (kv && kv.data) || {};
+  const fin = kd.forms?.finance;
+  if (!fin || !fin.header || financeMissing(fin).length) return;
+  const kitNo = fmtKitNo(kit.kitNumber);
+  const wrNo = fmtWrNo(doc.requestNumber);
+  const title = String(d.title || fin.header.title || kd.card?.name || '').trim();
+  const data = clone(fin);
+  data.v = data.v || 1;
+  data.header = {
+    ...data.header,
+    title: title || data.header.title,
+    requester: employee?.name || data.header.requester || '',
+    startDate: has(d.startDate) ? d.startDate : (data.header.startDate || ''),
+    endDate: has(d.endDate) ? d.endDate : (has(d.startDate) ? d.startDate : (data.header.endDate || '')),
+    kitId: kit.kitId, kitNo, kitTitle: kd.card?.name || kit.title || ''
+  };
+  const price = num(d.price);
+  // The income rate defaults to 30% as in the finance form (frModel).
+  const pricing = data.pricing || {};
+  data.pricing = { ...pricing, incomeRate: has(pricing.incomeRate) ? pricing.incomeRate : 30, ...(price != null ? { fee: String(price) } : {}) };
+  const funding = data.funding || {};
+  data.funding = {
+    ...funding,
+    neededBy: has(funding.neededBy) ? funding.neededBy : (has(d.startDate) ? d.startDate : ''),
+    justification: has(funding.justification) ? funding.justification : `تنفيذ ورشة «${title}» من الحقيبة التدريبية المعتمدة ${kitNo} — طلب الورشة ${wrNo}.`
+  };
+  data.source = { kind: 'workshop', workshopRequestId: doc.requestId, wrNo, kitId: kit.kitId, kitNo };
+  const media = kd.forms?.media;
+  const issued = { ...data, ad: media ? { wanted: 'yes', form: { ...adFormFor(media, d), images: [] } } : { wanted: 'no' } };
+  const fr = await financeFlow._issue({
+    employeeId: doc.employeeId,
+    data: issued,
+    note: `صدر تلقائيًا عند إرسال طلب الورشة ${wrNo} من الحقيبة ${kitNo}.`,
+    actorName: employee?.name || '',
+    issuedVia: `طلب الورشة ${wrNo}`,
+    transaction,
+    // The media form's images, copied from the kit to the financial
+    // request (the design request copies them again on approval).
+    attach: async (frDoc, t) => {
+      if (!media || !Array.isArray(media.images) || !media.images.length) return issued;
+      const images = [];
+      for (const im of media.images) {
+        if (!im || !im.fileId) continue;
+        const src = await TrainingKitFile.findOne({ where: { kitId: kit.kitId, fileId: im.fileId }, transaction: t });
+        if (!src) continue;
+        const row = await FinancialRequestFile.create({
+          requestId: frDoc.requestId, kind: 'image', name: src.name, mime: src.mime, size: src.size, content: src.content, uploadedBy: doc.employeeId
+        }, { transaction: t });
+        images.push({ ...im, fileId: row.fileId, name: row.name, size: row.size, mime: row.mime || '' });
+      }
+      return { ...issued, ad: { ...issued.ad, form: { ...issued.ad.form, images } } };
+    }
+  });
+  await doc.update({ financeRequest: { id: fr.requestId, no: fmtReqNo(fr.requestNumber) } }, { transaction });
+};
+
 // The manager's approval creates the workshop from the approved version,
 // inside the same transaction (a failure leaves the request unapproved).
 const onApproved = async ({ doc, version, reviewer, transaction }) => {
@@ -147,7 +262,8 @@ const flow = createReviewFlow({
   checkSubmit,
   prepare,
   onApproved,
-  meta: (doc) => ({ workshopId: doc.workshopId || null }),
+  onSubmitted: issueFinance,
+  meta: (doc) => ({ workshopId: doc.workshopId || null, financeRequest: doc.financeRequest || null }),
   // A workshop request has no separate parts — ?part= is a 404.
   render: (o) => (o.part ? null : renderWorkshopRequestDocument({ ...o, request: o.doc })),
   zip: ({ data, byId, add, safeName }) => {

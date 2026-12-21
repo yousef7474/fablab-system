@@ -167,7 +167,12 @@ const EmployeeWorkshopRequests = ({ portalTarget, theme }) => {
         <KitReview api={employeeApi} scope="mine" kitId={viewing} kind={WR_KIND} portalTarget={portalTarget} theme={theme}
           onClose={() => { setViewing(null); load(); }}
           onEdit={(x) => openEditor(x.id)}
-          extraActions={(x) => (x.status === 'approved' && x.workshopId ? <span className="wr-made">✓ أُنشئت الورشة</span> : null)} />
+          extraActions={(x) => (
+            <>
+              {x.financeRequest?.no && <span className="wr-made fin" title="صدر تلقائيًا عند إرسال الطلب، وأُرسل للمدير للاعتماد — تجده في «طلبات الصرف المالي»">💰 نموذج المالية {x.financeRequest.no}</span>}
+              {x.status === 'approved' && x.workshopId && <span className="wr-made">✓ أُنشئت الورشة</span>}
+            </>
+          )} />
       )}
     </div>
   );

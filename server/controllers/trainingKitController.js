@@ -4,12 +4,9 @@
 // a sent kit chooses who reviews it (themselves or the other). See
 // reviewFlow.js.
 const { TrainingKit, TrainingKitVersion, TrainingKitFile, Settings } = require('../models');
-const { Op } = require('sequelize');
 const { sequelize } = require('../config/database');
 const { checkKitObjectives } = require('../utils/objectiveCheck');
-const { createApprovedDesign } = require('./mediaRequestController');
 const { renderKitDocument, renderKitPart, fmtKitNo } = require('../utils/trainingKitDoc');
-const { computeFinance, managerMissing, feeText } = require('../utils/financialRequestDoc');
 const { financeMissing } = require('../utils/trainingKitForms');
 const { mediaMissing } = require('../utils/mediaFormDoc');
 const { createReviewFlow, pmStatus, requirePM, adminSettings, adminSaveSettings, sendMail, commentBox, esc } = require('./reviewFlow');
@@ -22,16 +19,15 @@ const MEDIA_LABEL = 'نموذج التصميم الإعلامي للحقيبة';
 // The media form in a kit: dates optional, the cost from the finance form.
 const KIT_MEDIA = { datesOptional: true, costFromFinance: true };
 
-// The kit's finance form is filled by the employee up to «الضيافة والبنود
-// الأخرى»; the manager fills pricing and funding (and may edit the human
-// resources) while reviewing the kit, before approving it. Kits without
-// the form (older ones) have nothing to fill.
-const kitManagerMissing = (data) => {
-  const fin = data?.forms?.finance;
-  return fin && fin.header ? managerMissing(fin, { datesOptional: true }) : [];
-};
-
-// Both forms are required before a kit is sent (they are approved with it),
+// The kit's finance form (human resources, parts and materials — filled by
+// the employee up to «الضيافة والبنود الأخرى») and media form are not
+// approved with the kit: when a workshop request is sent from the approved
+// kit, the finance form is issued to the manager as a financial request,
+// and its approval opens the design request from the media form
+// (workshopRequestController.issueFinance → financialRequestController).
+//
+// Both forms are required before a kit is sent (they are used for its
+// workshops),
 // and the objectives must follow the rules: each general objective written
 // and detailed into two or more objectives, each a single measurable
 // behaviour (utils/objectiveCheck.js — the editor runs the same check).
@@ -46,47 +42,7 @@ const checkSubmit = async (d) => {
   if (financeMissing(forms.finance).length) miss.push(`«${FIN_LABEL}»`);
   if (mediaMissing(forms.media, KIT_MEDIA).length) miss.push(`«${MEDIA_LABEL}»`);
   if (!miss.length) return null;
-  return { status: 400, message: 'Required forms are incomplete', messageAr: `أكمل ${miss.join(' و')} قبل إرسال الحقيبة — يُعتمدان معها` };
-};
-
-// On the manager's final approval the kit's media form becomes a design
-// request approved with the kit, that goes straight to the media
-// supervisor (mediaRequestController.createApprovedDesign); its images are
-// copied from the kit. The kit's dates and times are optional: without
-// them the request waits as a draft in the employee's «طلبات التصميم» —
-// they add the dates and send it, and it goes straight to the supervisor.
-// After the design: صفحة الإدارة ← مسؤول إدارة المشاريع ← المدير.
-const onApproved = async ({ doc, version, reviewer, transaction }) => {
-  // An edited kit approved again (edit window): its design request was
-  // already made with the first approval.
-  const before = await TrainingKitVersion.count({ where: { kitId: doc.kitId, managerDecision: 'approved', versionNumber: { [Op.lt]: version.versionNumber } }, transaction });
-  if (before) return;
-  const data = version?.data || doc.data || {};
-  const media = data.forms?.media;
-  if (!media || mediaMissing(media, KIT_MEDIA).length) return; // older kits without the form
-  // The program's cost: the registration fee the manager approved in the
-  // kit's finance form.
-  const fin = data.forms?.finance;
-  const fee = fin && fin.header ? computeFinance(fin).fee : null;
-  const form = fee != null ? { ...media, cost: feeText(fee) } : { ...media };
-  const kitNo = fmtKitNo(doc.kitNumber);
-  const files = [];
-  for (const im of (Array.isArray(media.images) ? media.images : [])) {
-    if (!im || !im.fileId) continue;
-    const src = await TrainingKitFile.findOne({ where: { kitId: doc.kitId, fileId: im.fileId }, transaction });
-    if (src) files.push({ name: src.name, mime: src.mime, size: src.size, content: src.content, caption: im.caption || '' });
-  }
-  await createApprovedDesign({
-    employeeId: doc.employeeId,
-    authorName: doc.author?.name || null,
-    title: form.activity || data.card?.name || '',
-    form: { ...form, images: [] },
-    files,
-    source: { planId: '', planNo: '', planTitle: '', targetId: '', targetName: '', kitId: doc.kitId, kitNo, kitTitle: data.card?.name || '', kitApproved: true },
-    via: `الحقيبة التدريبية ${kitNo}`,
-    reviewerName: reviewer?.name,
-    transaction
-  });
+  return { status: 400, message: 'Required forms are incomplete', messageAr: `أكمل ${miss.join(' و')} قبل إرسال الحقيبة — يُستخدمان عند إطلاق ورشة منها` };
 };
 
 // Every fileId the kit data refers to — reference images, attachment
@@ -134,7 +90,6 @@ const flow = createReviewFlow({
   validData: (data) => !!data.card,
   readyToSend: (data) => !!titleOf(data),
   checkSubmit,
-  onApproved,
   editWindow,
   extraCols: (data) => ({ category: categoryOf(data) }),
   meta: (d) => ({ category: d.category || 'training', activityNote: d.activityNote || null }),
@@ -143,7 +98,6 @@ const flow = createReviewFlow({
     if (type !== 'submitted' || !doc.activityNote || !doc.activityNote.changes || doc.activityNote.resentAt) return;
     TrainingKit.update({ activityNote: { ...doc.activityNote, resentAt: new Date().toISOString() } }, { where: { kitId: doc.kitId } }).catch(() => {});
   },
-  managerEdit: { at: 'forms.finance', keys: ['staff', 'hospitality', 'pricing', 'funding'], check: kitManagerMissing },
   render: (o) => (o.part ? renderKitPart({ ...o, kit: o.doc }) : renderKitDocument({ ...o, kit: o.doc })),
   zip: ({ data, byId, add, safeName, renderPart }) => {
     (data.attachments || []).forEach(a => (a.files || []).forEach(f => {
@@ -189,7 +143,7 @@ const flow = createReviewFlow({
     logTag: 'kits',
     zipName: 'kit',
     notReady: 'اكتب اسم البرنامج التدريبي قبل الإرسال',
-    approvedNote: '<p>أصبحت الحقيبة متاحة في «الحقائب التدريبية» لاستخدامها في طلب ورشة لاحقًا.</p>'
+    approvedNote: '<p>أصبحت الحقيبة متاحة في «الحقائب التدريبية» لاستخدامها في طلب ورشة لاحقًا. عند إرسال طلب ورشة منها يصدر نموذج المالية للحقيبة تلقائيًا إلى المدير للاعتماد، وباعتماده يُفتح طلب تصميم الإعلان للمشرف العام على الإعلام.</p>'
   }
 });
 

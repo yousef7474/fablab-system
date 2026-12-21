@@ -24,7 +24,6 @@ import ApprovalsHub from './ApprovalsHub';
 import SuccessStories from './SuccessStories';
 import { ManagerKitsTab } from '../TrainingKits/ManagerKits';
 import { ManagerPlansTab } from '../ExecutionPlans/ManagerPlans';
-import { ManagerRequestsTab } from '../Requests/ManagerRequests';
 import '../shared/ScheduleV2.css';
 import YearCalendar from '../YearCalendar/YearCalendar';
 import AssignedTasksBoard from '../Tasks/AssignedTasksBoard';
@@ -128,6 +127,14 @@ const ManagerDashboard = () => {
   const [selectedCalendarDay, setSelectedCalendarDay] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState(getInitialTab);
+  // «الطلبات» is part of «الاعتمادات والطلبات» now: the old tab (saved,
+  // linked or ?tab=requests) opens the hub's requests queue.
+  const [hubSub, setHubSub] = useState({ id: null, n: 0 });
+  useEffect(() => {
+    if (activeTab !== 'requests') return;
+    setHubSub(s => ({ id: 'requests', n: s.n + 1 }));
+    setActiveTab('approvals');
+  }, [activeTab]);
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     // Start with sidebar open on desktop, closed on mobile
     if (typeof window !== 'undefined') {
@@ -2807,13 +2814,13 @@ const ManagerDashboard = () => {
           <button
             className={`nav-item ${activeTab === 'approvals' ? 'active' : ''}`}
             onClick={() => { setActiveTab('approvals'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
-            title={isRTL ? 'اعتماد الساعات الإضافية' : 'Overtime Approvals'}
+            title={isRTL ? 'الاعتمادات والطلبات — كل ما ينتظر اعتمادك: الساعات الإضافية والزيارات والتطوع والدعم والحقائب والخطط، وطلبات الورش والمالية والتصميم' : 'Approvals & requests'}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M9 11l3 3L22 4"/>
               <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
             </svg>
-            {sidebarOpen && <span>{isRTL ? 'الاعتمادات' : 'Approvals'}</span>}
+            {sidebarOpen && <span>{isRTL ? 'الاعتمادات والطلبات' : 'Approvals & Requests'}</span>}
           </button>
           <button
             className={`nav-item ${activeTab === 'training-kits' ? 'active' : ''}`}
@@ -2838,18 +2845,6 @@ const ManagerDashboard = () => {
               <path d="M8 14h3M8 17h6"/>
             </svg>
             {sidebarOpen && <span>{isRTL ? 'الخطط التنفيذية' : 'Execution Plans'}</span>}
-          </button>
-          <button
-            className={`nav-item ${activeTab === 'requests' ? 'active' : ''}`}
-            onClick={() => { setActiveTab('requests'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
-            title={isRTL ? 'الطلبات — الورش والصرف والتصميم' : 'Workshop, Finance & Design Requests'}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M4 4h16v16H4z"/>
-              <path d="M4 9h16M9 9v11"/>
-              <path d="M12.5 13h5M12.5 16.5h3"/>
-            </svg>
-            {sidebarOpen && <span>{isRTL ? 'الطلبات' : 'Requests'}</span>}
           </button>
           <button
             className={`nav-item ${activeTab === 'success-stories' ? 'active' : ''}`}
@@ -3006,7 +3001,7 @@ const ManagerDashboard = () => {
               : activeTab === 'todos'
               ? (isRTL ? 'مهامي' : 'My Tasks')
               : activeTab === 'approvals'
-              ? (isRTL ? 'الاعتمادات' : 'Approvals')
+              ? (isRTL ? 'الاعتمادات والطلبات' : 'Approvals & Requests')
               : activeTab === 'training-kits'
               ? (isRTL ? 'الحقائب التدريبية' : 'Training Kits')
               : activeTab === 'execution-plans'
@@ -3046,7 +3041,7 @@ const ManagerDashboard = () => {
               : activeTab === 'todos'
               ? (isRTL ? 'قائمة مهامي الشخصية' : 'My personal task list')
               : activeTab === 'approvals'
-              ? (isRTL ? 'اعتماد الساعات الإضافية، طلبات زيارة فاب لاب، والفرص التطوعية' : 'Overtime, FabLab visits, and volunteer opportunity approvals')
+              ? (isRTL ? 'كل الطلبات والاعتمادات في مكان واحد — اعتمادك النهائي، مع تعديل الموارد البشرية في النماذج المالية' : 'Every request and approval in one place')
               : activeTab === 'training-kits'
               ? (isRTL ? 'أرشيف الحقائب التدريبية المعتمدة ومراجعتها' : 'Approved training kits and their reviews')
               : activeTab === 'execution-plans'
@@ -3865,10 +3860,9 @@ const ManagerDashboard = () => {
 
         {/* Volunteers Content */}
         {activeTab === 'volunteers' && <VolunteerManagement />}
-        {activeTab === 'approvals' && <ApprovalsHub />}
+        {activeTab === 'approvals' && <ApprovalsHub sub={hubSub} />}
         {activeTab === 'training-kits' && <ManagerKitsTab />}
         {activeTab === 'execution-plans' && <ManagerPlansTab />}
-        {activeTab === 'requests' && <ManagerRequestsTab />}
         {activeTab === 'success-stories' && <SuccessStories onCount={setStoriesBadge} />}
 
         {/* Interns (University Training) Content */}

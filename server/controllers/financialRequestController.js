@@ -6,6 +6,9 @@
 // «التمويل والصرف», may edit the human resources and hospitality fully,
 // then approves, prints and signs it. On approval the design request goes
 // straight to the media supervisor (mediaRequestController.createApprovedDesign).
+// A training kit's finance form is issued here automatically when a
+// workshop request is sent from the kit (workshopRequestController
+// issueFinance → _issue; data.source.kind 'workshop').
 // See reviewFlow.js (managerOnly, managerEdit).
 const { FinancialRequestVersion, FinancialRequest, FinancialRequestFile } = require('../models');
 const { renderFinanceDocument, fmtReqNo, managerMissing, computeFinance, feeText } = require('../utils/financialRequestDoc');
@@ -43,11 +46,16 @@ const checkSubmit = async (d) => {
 };
 
 // On the manager's approval: the design request, approved with the
-// financial request, straight to the media supervisor.
+// financial request, straight to the media supervisor. One issued from a
+// workshop request may still lack the workshop's times: its design
+// request is made anyway and waits as a draft for the employee to complete
+// (createApprovedDesign).
+const fromWorkshop = (data) => data?.source?.kind === 'workshop';
 const onApproved = async ({ doc, version, reviewer, transaction }) => {
   const data = version?.data || doc.data || {};
   const ad = data.ad;
-  if (!ad || ad.wanted !== 'yes' || mediaMissing(ad.form, AD_OPTS).length) return;
+  const opts = fromWorkshop(data) ? { ...AD_OPTS, datesOptional: true } : AD_OPTS;
+  if (!ad || ad.wanted !== 'yes' || mediaMissing(ad.form, opts).length) return;
   const C = computeFinance(data);
   const no = fmtReqNo(doc.requestNumber);
   const files = [];
@@ -65,7 +73,8 @@ const onApproved = async ({ doc, version, reviewer, transaction }) => {
     files,
     source: {
       planId: h.planId || '', planNo: h.planNo || '', planTitle: '', targetId: h.targetId || '', targetName: h.targetName || '',
-      kitId: h.kitId || '', kitNo: h.kitNo || '',
+      kitId: h.kitId || '', kitNo: h.kitNo || '', kitTitle: h.kitTitle || '',
+      ...(fromWorkshop(data) ? { workshopRequestId: data.source.workshopRequestId || '', wrNo: data.source.wrNo || '' } : {}),
       financeId: doc.requestId, financeNo: no, financeTitle: doc.title || h.title || '', financeFee: C.fee, financeApproved: true
     },
     via: `طلب الصرف ${no}`,
@@ -113,7 +122,7 @@ const flow = createReviewFlow({
     logTag: 'finance',
     zipName: 'finance-request',
     notReady: 'اكتب اسم البرنامج أو النشاط قبل الإرسال',
-    managerEditNote: 'يعبّئ المدير «التكلفة والتسعير» و«التمويل والصرف»، ويمكنه تعديل بنود الموارد البشرية والضيافة، ثم يعتمد الطلب.',
+    managerEditNote: 'يعبّئ المدير «التكلفة والتسعير» و«التمويل والصرف» (ما لم يُعبّأ منها)، ويمكنه تعديل بنود الموارد البشرية والضيافة، ثم يعتمد الطلب.',
     approvedNote: (d) => `<p>يطبع المدير الطلب ويوقّعه ويختمه، ثم يُحال إلى الإدارة المالية للصرف.</p>${d.data?.ad?.wanted === 'yes'
       ? '<p>وأُرسل «طلب تصميم الإعلان» المرفق به مباشرة إلى المشرف العام على الإعلام لتنفيذ التصميم، بتكلفة البرنامج المعتمدة — تابعه من «الطلبات ← طلبات التصميم».</p>'
       : '<p>يمكنك ربطه بطلب تصميم: عند تعبئة طلب التصميم اختر هذا الطلب، فتُؤخذ منه تكلفة البرنامج وبياناته.</p>'}`

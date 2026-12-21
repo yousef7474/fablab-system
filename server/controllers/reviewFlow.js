@@ -54,6 +54,18 @@
 //                          the approved one until the new one is approved).
 //   extraCols(data)      — optional: more columns to store on save (e.g. the
 //                          kit's category, so lists need not load the data)
+//   onSubmitted(o)       — optional; runs inside the submit's transaction
+//                          ({ doc, versionNumber, employee, transaction }).
+//                          Throw an Error with status + messageAr to refuse
+//                          (nothing is sent). The workshop request issues its
+//                          finance request here.
+//   _issue(o)            — (returned) creates a document already sent, for
+//                          another flow: { employeeId, data, note, actorName,
+//                          transaction, attach? } → the new doc (version 1,
+//                          pm_review — or manager_review with managerOnly).
+//                          attach(doc, transaction) → the final data, after
+//                          copying files to the new doc (before version 1 is
+//                          frozen). The manager is told after the commit.
 //   w                    — the wording; w.m = masculine noun (الطلب)
 const path = require('path');
 const sgMail = require('@sendgrid/mail');
@@ -440,32 +452,66 @@ const createReviewFlow = (cfg) => {
           note: note || null, submittedAt: new Date()
         }, { transaction });
         await d.update({ status: mgrOnly ? 'manager_review' : 'pm_review', returnedBy: null, currentVersion: versionNumber, submittedAt: new Date(), ...unlock }, { transaction });
+        if (cfg.onSubmitted) await cfg.onSubmitted({ doc: d, versionNumber, employee: req.employee, transaction });
       });
-      const name = d.title || w.a;
       if (cfg.onEvent) cfg.onEvent('submitted', { doc: d, version: versionNumber, actor: req.employee.name });
       if (mgrOnly) {
-        // The manager's feed + email: it is theirs to review and complete.
-        Notification.create({
-          audience: 'manager', type: `${w.logTag}_submitted`, tone: 'info', actorName: req.employee.name, employeeId: d.employeeId,
-          title: `${req.employee.name} ${g('أرسلت', 'أرسل')} ${w.a} للمراجعة — ${name}`.slice(0, 300),
-          body: `${fmtNo(d[NO])} — الإصدار ${versionNumber}.${cfg.managerEdit ? ' أكمل البنود الخاصة بالمدير ثم اعتمده.' : ''}${note ? ` ما تغيّر: ${note}` : ''}`
-        }).catch(() => {});
-        Admin.findAll({ where: { role: 'manager', isActive: true }, attributes: ['email', 'fullName'] }).then(ms => {
-          const to = ms.map(x => x.email).filter(Boolean);
-          if (to.length) {
-            sendMail(w.mailTag, to, `${w.a} للمراجعة — ${name}`,
-              `<p>أرسل <b>${esc(req.employee.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])} — الإصدار ${versionNumber}) لمراجعتك واعتمادك.</p>
-               ${commentBox('ما الذي تغيّر في هذا الإصدار:', note)}${cfg.managerEdit ? `<p>${w.managerEditNote || ''}</p>` : ''}<p>افتح «الاعتمادات» في لوحة المدير ${g('لمراجعتها', 'لمراجعته')}.</p>`);
-          }
-        }).catch(() => {});
+        tellManager(d, { versionNumber, actorName: req.employee.name, note });
         return res.json(await full(d));
       }
+      const name = d.title || w.a;
       sendMail(w.mailTag, pm.email, `${w.a} للمراجعة — ${name}`,
         `<p>مرحباً ${esc(pm.name)}،</p><p>أرسل <b>${esc(req.employee.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])} — الإصدار ${versionNumber}) لمراجعتك.</p>
          ${commentBox('ما الذي تغيّر في هذا الإصدار:', note)}<p>افتحي «لوحة إدارة المشاريع» من لوحة الموظف ${g('لمراجعتها', 'لمراجعته')}.</p>${direct
         ? `<p style="color:#64748b;font-size:13px">${w.the} ${g('متاحة', 'متاح')} للمدير أيضًا: عند ${g('فتحها', 'فتحه')} تختارين ${g('مراجعتها', 'مراجعته')} بنفسك أو ${g('تحويلها', 'تحويله')} للمدير.</p>` : ''}`);
       res.json(await full(d));
-    } catch (err) { fail(res, 'mySubmit')(err); }
+    } catch (err) {
+      if (err && err.status && err.messageAr) return bad(res, err.status, err.message || 'Refused', err.messageAr, err.code ? { code: err.code } : {});
+      fail(res, 'mySubmit')(err);
+    }
+  };
+
+  // A managerOnly document reached the manager: their feed + email (it is
+  // theirs to review and complete). `issuedVia` — issued by another flow.
+  const tellManager = (d, { versionNumber, actorName, note = '', issuedVia = '' }) => {
+    const name = d.title || w.a;
+    const verb = issuedVia ? `صدر ${w.a} تلقائيًا من ${issuedVia}` : `${actorName} ${g('أرسلت', 'أرسل')} ${w.a} للمراجعة`;
+    Notification.create({
+      audience: 'manager', type: `${w.logTag}_submitted`, tone: 'info', actorName, employeeId: d.employeeId,
+      title: `${verb} — ${name}`.slice(0, 300),
+      body: `${fmtNo(d[NO])} — الإصدار ${versionNumber}.${cfg.managerEdit ? ' أكمل البنود الخاصة بالمدير ثم اعتمده.' : ''}${note ? ` ${issuedVia ? '' : 'ما تغيّر: '}${note}` : ''}`
+    }).catch(() => {});
+    Admin.findAll({ where: { role: 'manager', isActive: true }, attributes: ['email', 'fullName'] }).then(ms => {
+      const to = ms.map(x => x.email).filter(Boolean);
+      if (!to.length) return;
+      const intro = issuedVia
+        ? `<p>صدر ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])}) تلقائيًا من ${esc(issuedVia)} الذي ${g('أرسلته', 'أرسله')} <b>${esc(actorName || '')}</b>، لمراجعتك واعتمادك.</p>`
+        : `<p>أرسل <b>${esc(actorName)}</b> ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])} — الإصدار ${versionNumber}) لمراجعتك واعتمادك.</p>`;
+      sendMail(w.mailTag, to, `${w.a} للمراجعة — ${name}`,
+        `${intro}${issuedVia ? commentBox('ملاحظة:', note) : commentBox('ما الذي تغيّر في هذا الإصدار:', note)}${cfg.managerEdit ? `<p>${w.managerEditNote || ''}</p>` : ''}<p>افتح «الاعتمادات والطلبات» في لوحة المدير ${g('لمراجعتها', 'لمراجعته')}.</p>`);
+    }).catch(() => {});
+  };
+
+  // Another flow issues a document already sent (see _issue above).
+  const issue = async ({ employeeId, data, note = '', actorName = '', issuedVia = '', transaction, attach }) => {
+    await sequelize.query(`SELECT pg_advisory_xact_lock(hashtext('${lock}'))`, { transaction });
+    const number = await assignNumber(transaction);
+    const now = new Date();
+    const d = await Doc.create({
+      [NO]: number, employeeId, title: titleOf(data), data, ...extra(data),
+      completion: 100, status: mgrOnly ? 'manager_review' : 'pm_review', currentVersion: 1, submittedAt: now
+    }, { transaction });
+    let final = data;
+    if (attach) {
+      final = await attach(d, transaction);
+      await d.update({ data: final }, { transaction });
+    }
+    await Version.create({ [ID]: d[ID], versionNumber: 1, data: final, completion: 100, note: note || null, submittedAt: now }, { transaction });
+    transaction.afterCommit(() => {
+      if (cfg.onEvent) cfg.onEvent('submitted', { doc: d, version: 1, actor: actorName });
+      if (mgrOnly) tellManager(d, { versionNumber: 1, actorName, note, issuedVia });
+    });
+    return d;
   };
 
   const myDocument = async (req, res) => {
@@ -796,7 +842,7 @@ const createReviewFlow = (cfg) => {
     pmRelease: releaseFor('pm'), adminRelease: releaseFor('manager'),
     pmClaim: claimFor('pm'), adminClaim: claimFor('manager'),
     // for type-specific review actions (the kits' «تحويل إلى حقيبة أنشطة»)
-    _decideOn: decideOn, _reviewDoc: reviewDoc, _full: full, _summary: summary
+    _decideOn: decideOn, _reviewDoc: reviewDoc, _full: full, _summary: summary, _issue: issue
   };
 };
 

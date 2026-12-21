@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import api from '../../config/api';
 import KitList, { KitFilters } from '../TrainingKits/KitList';
@@ -17,10 +17,12 @@ import '../TrainingKits/TrainingKits.css';
 import '../ExecutionPlans/Plans.css';
 import './workshop/WorkshopRequest.css';
 
-// Manager board: workshop requests (طلبات الورش — approving one creates
-// the workshop), financial requests (طلبات الصرف المالي — approved ones
-// are printed and signed) and design requests (طلبات التصميم — designer ⇄
-// employee first), each after the project manager's review.
+// Manager board («الاعتمادات والطلبات» → «الطلبات»): workshop requests
+// (طلبات الورش — approving one creates the workshop; sending one from a
+// kit issues the kit's finance form as a financial request), financial
+// requests (طلبات الصرف المالي — straight to the manager; approving one
+// opens its design request; approved ones are printed and signed), design
+// requests (طلبات التصميم), product requests and technical meetings.
 export const REQUEST_TYPES = [
   { key: 'workshop', kind: WR_KIND, label: 'طلبات الورش', none: 'لا توجد طلبات ورش' },
   { key: 'finance', kind: FR_KIND, label: 'طلبات الصرف المالي', none: 'لا توجد طلبات صرف' },
@@ -30,17 +32,27 @@ export const REQUEST_TYPES = [
 ];
 // The media request names its manager routes `manager`.
 const adminRoutes = (kind) => kind.routes.admin || kind.routes.manager;
+// Every type's pending queue (the Approvals hub's badge).
+export const REQUEST_PENDING = REQUEST_TYPES.map(t => `${adminRoutes(t.kind).list}?scope=pending`);
 
-// An approved workshop request shows that its workshop was created.
-const madeWorkshop = (d) => (d.workshopId ? <span className="wr-made">✓ أُنشئت الورشة</span> : null);
+// A workshop request shows the finance form it issued, and once approved
+// that its workshop was created.
+const madeWorkshop = (d) => (
+  <>
+    {d.financeRequest?.no && <span className="wr-made fin" title="صدر تلقائيًا عند إرسال طلب الورشة — تجده في «طلبات الصرف المالي»">💰 نموذج المالية {d.financeRequest.no}</span>}
+    {d.workshopId && <span className="wr-made">✓ أُنشئت الورشة</span>}
+  </>
+);
 const extraFor = (kind) => (kind === WR_KIND ? madeWorkshop : undefined);
 
-// The financial request reaches the manager straight from the employee,
-// filled up to «الضيافة والبنود الأخرى»: the manager fills pricing and
-// funding (and may edit the human resources) before approving.
+// The financial request reaches the manager straight from the employee —
+// or issued from a kit when its workshop request is sent — filled up to
+// «الضيافة والبنود الأخرى»: the manager completes pricing and funding (the
+// fee, date and justification come prefilled from the workshop request)
+// and may edit the human resources, then approves.
 const financePart = (theme) => ({
   title: '✏️ بنود المدير — التكلفة والتسعير، والتمويل والصرف',
-  note: 'عبّأ الموظف الطلب حتى «الضيافة والبنود الأخرى». حدد نسبة الدخل وقيمة تسجيل المستفيد، ومصدر التمويل وطريقة الصرف ومبرراته — ولك تعديل بنود الموارد البشرية والضيافة (الحفل الختامي والهدايا والسناكات) بالكامل — ثم اعتمد الطلب.',
+  note: 'عبّأ الموظف الطلب حتى «الضيافة والبنود الأخرى» — أو صدر تلقائيًا من نموذج المالية للحقيبة عند إرسال طلب ورشة منها (وفيه قيمة التسجيل وتاريخ الحاجة والمبررات من طلب الورشة). أكمل ما بقي من التسعير والتمويل، ولك تعديل بنود الموارد البشرية والضيافة بالكامل — ثم اعتمد الطلب: يُفتح طلب تصميم الإعلان المرفق به للمشرف العام على الإعلام.',
   missing: (data) => managerMissing(data).map(x => x.text),
   render: ({ doc, data, onDone }) => (
     <FinanceRequestEditor api={api} theme={theme} doc={{ ...doc, data }} onClose={onDone}
@@ -56,44 +68,6 @@ const Review = ({ kind, id, theme, onClose, onChanged }) => (kind === MEDIA_KIND
 
 const searchText = (kind, d) => `${d.title || ''} ${d.author?.name || ''} ${kind.fmtNo(d.number)}`.toLowerCase();
 
-// Approvals hub: both pending queues on one page.
-export const RequestApprovals = () => {
-  const theme = useHostTheme();
-  const [lists, setLists] = useState({});
-  const [open, setOpen] = useState(null); // { kind, id }
-  const load = useCallback(async () => {
-    const next = {};
-    await Promise.all(REQUEST_TYPES.map(async (t) => {
-      try {
-        const { data } = await api.get(adminRoutes(t.kind).list, { params: { scope: 'pending' } });
-        next[t.key] = Array.isArray(data) ? data : [];
-      } catch (err) {
-        next[t.key] = [];
-        toast.error(errorText(err, `تعذّر تحميل ${t.label}`));
-      }
-    }));
-    setLists(next);
-  }, []);
-  useEffect(() => { load(); }, [load]);
-  return (
-    <div className="tk" data-theme={theme} dir="rtl">
-      <div className="tk-tab-head">
-        <div>
-          <h3>📨 الطلبات بانتظار الاعتماد</h3>
-          <p>طلبات الورش بعد مراجعة مسؤول إدارة المشاريع — واعتمادها يُنشئ الورشة. طلبات الصرف تصلك من الموظف مباشرة: أكمل التسعير والتمويل ثم اعتمدها لتُطبع للتوقيع. وطلب التصميم يصلك بعد موافقة منفذ الطلب على التصميم.</p>
-        </div>
-      </div>
-      {REQUEST_TYPES.map(t => (
-        <section key={t.key} style={{ marginBottom: 22 }}>
-          <h4 className="tk-panel-title" style={{ margin: '0 0 10px' }}>{t.kind.icon} {t.label} <span className="tk-pill muted">{(lists[t.key] || []).length}</span></h4>
-          <KitList kits={lists[t.key] || []} kind={t.kind} showAuthor onOpen={(d) => setOpen({ kind: t.kind, id: d.id })} empty={{ title: `${t.none} بانتظار الاعتماد` }} />
-        </section>
-      ))}
-      {open && <Review kind={open.kind} id={open.id} theme={theme} onClose={() => { setOpen(null); load(); }} onChanged={load} />}
-    </div>
-  );
-};
-
 // kind.managerOnly (طلبات الصرف): older requests still at pm_review wait for the manager too.
 const waitsForManager = (d, kind) => ['manager_review', 'brief_manager'].includes(d.status) || (!!kind?.managerOnly && d.status === 'pm_review');
 const MATCH = {
@@ -103,8 +77,11 @@ const MATCH = {
   all: () => true
 };
 
-// Sidebar tab: archive of both request types, with a type switch.
-export const ManagerRequestsTab = () => {
+// Every request type with a type switch — pending first. onCount(n): the
+// requests waiting for the manager across the types (the hub's badge).
+export const ManagerRequestsTab = ({ onCount }) => {
+  const countRef = useRef(onCount);
+  countRef.current = onCount;
   const theme = useHostTheme();
   const [type, setType] = useState(() => { try { const t = localStorage.getItem('mgrRequestsType'); return REQUEST_TYPES.some(x => x.key === t) ? t : 'workshop'; } catch { return 'workshop'; } });
   const [lists, setLists] = useState({});
@@ -125,6 +102,7 @@ export const ManagerRequestsTab = () => {
       }
     }));
     setLists(next);
+    if (countRef.current) countRef.current(REQUEST_TYPES.reduce((a, t) => a + (next[t.key] || []).filter(d => waitsForManager(d, t.kind)).length, 0));
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -152,9 +130,9 @@ export const ManagerRequestsTab = () => {
       </div>
       <p className="tk-muted-s" style={{ margin: '0 0 12px' }}>
         {type === 'workshop'
-          ? 'طلبات إقامة ورشة من حقيبة تدريبية معتمدة. اعتمادك النهائي يُنشئ الورشة تلقائيًا في نظام الورش.'
+          ? 'طلبات إقامة ورشة من حقيبة تدريبية معتمدة — إرسال الطلب يُصدر نموذج المالية للحقيبة إليك في «طلبات الصرف المالي». اعتمادك النهائي يُنشئ الورشة تلقائيًا في نظام الورش.'
           : type === 'finance'
-            ? 'طلبات الصرف المالي للبرامج والمشاريع تصلك من الموظف مباشرة بعد «الضيافة والبنود الأخرى»: عبّئ التكلفة والتسعير والتمويل والصرف — ولك تعديل الموارد البشرية — ثم اعتمد الطلب واطبعه للتوقيع والختم.'
+            ? 'طلبات الصرف المالي تصلك من الموظف مباشرة، أو تصدر تلقائيًا من نموذج المالية للحقيبة عند إرسال طلب ورشة منها. أكمل التسعير والتمويل — ولك تعديل الموارد البشرية — ثم اعتمد الطلب: يُفتح طلب تصميم الإعلان للمشرف العام على الإعلام، ويُطبع الطلب للتوقيع والختم.'
             : type === 'product'
               ? 'منتجات يصممها الموظفون لتُصنع في الفاب لاب: الهدف والغرض، والتصميم، والمواد والتكلفة، وخطة التنفيذ — بعد مراجعة مسؤول إدارة المشاريع.'
               : type === 'meeting'

@@ -44,3 +44,4 @@
 
 /* the workshop created on approval */
 .wr-made { display: inline-flex; align-items: center; gap: 6px; padding: 5px 13px; border-radius: 999px; background: var(--tk-mint-soft, rgba(40, 176, 112, .16)); color: var(--tk-mint, #3ddc91); border: 1px solid color-mix(in srgb, var(--tk-mint, #3ddc91) 28%, transparent); font-size: 13px; font-weight: 600; }
+.wr-made.fin { background: var(--tk-amber-soft, rgba(245, 158, 11, .16)); color: var(--tk-amber, #f5a524); border-color: color-mix(in srgb, var(--tk-amber, #f5a524) 30%, transparent); }

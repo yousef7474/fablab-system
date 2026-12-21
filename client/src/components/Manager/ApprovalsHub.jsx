@@ -9,7 +9,7 @@ import SupportReviewBoard from '../ProjectSupport/SupportReviewBoard';
 import { useHostTheme } from '../TrainingKits/KitParts';
 import { TrainingKitApprovals } from '../TrainingKits/ManagerKits';
 import { PlanApprovals } from '../ExecutionPlans/ManagerPlans';
-import { RequestApprovals } from '../Requests/ManagerRequests';
+import { ManagerRequestsTab, REQUEST_PENDING } from '../Requests/ManagerRequests';
 import './Approvals.css';
 
 // Segmented switcher for the manager's Approvals tab. Instead of
@@ -28,19 +28,29 @@ const TABS = [
   { id: 'support',   ar: 'طلبات الدعم',       en: 'Support Requests',   icon: '💜', color: '#8b5cf6', solid: '#7c3aed', endpoint: '/project-support/pending' },
   { id: 'kits',      ar: 'الحقائب التدريبية', en: 'Training Kits',      icon: '🎒', color: '#EE2329', solid: '#c81e24', endpoint: '/training-kits/admin/kits?scope=pending' },
   { id: 'plans',     ar: 'الخطط التنفيذية',  en: 'Execution Plans',    icon: '🗓', color: '#0d9488', solid: '#0f766e', endpoint: '/execution-plans/admin/plans?scope=pending' },
-  // Workshop + financial requests share one queue (several endpoints).
-  { id: 'requests',  ar: 'طلبات الورش والصرف والتصميم', en: 'Requests', icon: '📨', color: '#6366f1', solid: '#4338ca', endpoint: ['/workshop-requests/admin/requests?scope=pending', '/financial-requests/admin/requests?scope=pending', '/media-requests/admin/requests?scope=pending'] },
+  // Every request type (workshops, finance — issued from a kit when its
+  // workshop is sent — design, products, meetings) on one board, pending
+  // first; the badge sums their pending queues.
+  { id: 'requests',  ar: 'الطلبات (الورش والمالية والتصميم)', en: 'Requests', icon: '📨', color: '#6366f1', solid: '#4338ca', endpoint: REQUEST_PENDING },
   // Archive isn't a "queue" — it's the audit trail of every request
   // ever sent to the manager, so no pending-count endpoint. Rendered
   // as an ordinary tab that shows the historical list w/ reprint.
   { id: 'archive',   ar: 'الأرشيف',           en: 'Archive',            icon: '🗂', color: '#475569', solid: '#475569', endpoint: null }
 ];
 
-const ApprovalsHub = () => {
+// `sub` ({ id, n }): open a queue from outside (the dashboard's old
+// «الطلبات» tab and links to it) — n changes on every request.
+const HUB_KEY = 'approvalsHubTab';
+const ApprovalsHub = ({ sub }) => {
   const { i18n } = useTranslation();
   const isRTL = i18n.language === 'ar';
 
-  const [active, setActive] = useState('overtime');
+  const [active, setActiveState] = useState(() => {
+    if (sub?.id && TABS.some(t => t.id === sub.id)) return sub.id;
+    try { const s = localStorage.getItem(HUB_KEY); return TABS.some(t => t.id === s) ? s : 'overtime'; } catch { return 'overtime'; }
+  });
+  const setActive = useCallback((id) => { setActiveState(id); try { localStorage.setItem(HUB_KEY, id); } catch { /* ignore */ } }, []);
+  useEffect(() => { if (sub?.id && TABS.some(t => t.id === sub.id)) setActive(sub.id); }, [sub?.id, sub?.n, setActive]);
   const [counts, setCounts] = useState({});
   const theme = useHostTheme();
 
@@ -119,7 +129,7 @@ const ApprovalsHub = () => {
         {active === 'support'   && <SupportReviewBoard api={api} mode="manager" theme={theme} onCount={(n) => setCounts(c => (c.support === n ? c : { ...c, support: n }))} />}
         {active === 'kits'      && <TrainingKitApprovals />}
         {active === 'plans'     && <PlanApprovals />}
-        {active === 'requests'  && <RequestApprovals />}
+        {active === 'requests'  && <ManagerRequestsTab onCount={(n) => setCounts(c => (c.requests === n ? c : { ...c, requests: n }))} />}
         {active === 'archive'   && <ApprovalArchiveTab />}
       </div>
     </div>

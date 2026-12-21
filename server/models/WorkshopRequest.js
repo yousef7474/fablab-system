@@ -66,6 +66,12 @@ const WorkshopRequest = sequelize.define('WorkshopRequest', {
   workshopId: {
     type: DataTypes.UUID,
     allowNull: true
+  },
+  // The financial request issued from the kit's finance form when the
+  // request was first sent: { id, no } (see workshopRequestController).
+  financeRequest: {
+    type: DataTypes.JSON,
+    allowNull: true
   }
 }, {
   tableName: 'workshop_requests',

@@ -208,7 +208,7 @@ const WorkshopRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose
   const openSubmit = () => {
     const need = !has(data.kit.kitId) ? 'wr-s1' : !has(data.title) ? idOf('title') : !has(data.presenter) ? idOf('presenter') : !has(data.startDate) ? idOf('startDate') : null;
     if (need) { toast.error('اختر الحقيبة وأكمل عنوان الورشة والمقدم وتاريخ البداية قبل الإرسال'); goto(need); return; }
-    if (kitFull && kitFull.status !== 'approved') { toast.error(`الحقيبة ${data.kit.kitNo} لم تعد معتمدة — لا يمكن إرسال الطلب`); return; }
+    if (kitFull && !(kitFull.approvedVersion > 0)) { toast.error(`الحقيبة ${data.kit.kitNo} لم تعد معتمدة — لا يمكن إرسال الطلب`); return; }
     setSubmitOpen(true);
   };
   const submit = async () => {
@@ -218,6 +218,9 @@ const WorkshopRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose
       if (!(await persist())) throw new Error('save');
       const { data: updated } = await api.post(R.submit(id), { note: note.trim() });
       toast.success(`أُرسل الطلب إلى ${doc.pm || 'مسؤول إدارة المشاريع'} — الإصدار ${updated.currentVersion}`);
+      if (updated.financeRequest?.no && !doc.financeRequest?.no) {
+        toast.info(`صدر نموذج المالية للحقيبة (${updated.financeRequest.no}) تلقائيًا وأُرسل للمدير للاعتماد — تجده في «طلبات الصرف المالي».`, { autoClose: 9000 });
+      }
       setSubmitOpen(false);
       onSubmitted?.(updated);
     } catch (err) {
@@ -548,6 +551,7 @@ const WorkshopRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose
           <Modal onClose={() => !sending && setSubmitOpen(false)} labelledBy="wr-submit-title">
             <h3 id="wr-submit-title">{resubmission ? `إعادة إرسال الطلب — الإصدار ${doc.currentVersion + 1}` : 'إرسال طلب الورشة للمراجعة'}</h3>
             <p>يُرسل الطلب إلى <b>{doc.pm || 'مسؤول إدارة المشاريع'}</b> للمراجعة، ثم إلى المدير. عند اعتماد المدير تُنشأ الورشة «{data.title}» في نظام الورش تلقائيًا. لا يمكن تعديل الطلب أثناء المراجعة.</p>
+            {!doc.financeRequest?.no && <p className="tk-muted-s">ومع الإرسال يصدر <b>نموذج المالية للحقيبة</b> تلقائيًا إلى المدير للاعتماد (بقيمة التسجيل وتاريخ الورشة من هذا الطلب)، وباعتماده يُفتح طلب تصميم الإعلان من نموذج التصميم في الحقيبة ويُرسل للمشرف العام على الإعلام.</p>}
             <div className="tk-stat-row">
               <b>{A.pct}%</b>
               <div>
