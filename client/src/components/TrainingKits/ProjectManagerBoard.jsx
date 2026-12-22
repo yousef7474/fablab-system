@@ -18,6 +18,7 @@ import PlanProgress from '../ExecutionPlans/PlanProgress';
 import TaskFormModal from '../Tasks/TaskFormModal';
 import NotificationsPanel, { useUnreadNotifications } from '../Tasks/NotificationsPanel';
 import CustodyBoard from '../Custody/CustodyBoard';
+import WorkshopObjectivesBoard, { waitingForMeasure } from '../Workshops/WorkshopObjectivesBoard';
 import '../Employee/Employee.css';
 import './TrainingKits.css';
 import '../ExecutionPlans/Plans.css';
@@ -54,6 +55,7 @@ const TYPE_ICON_PATHS = {
 // Sidebar entries that are not review queues: the tasks she assigned and
 // the live feed of employees' answers / updates.
 const EXTRA = [
+  { key: 'objectives', label: 'قياس أهداف الورش' },
   { key: 'progress', label: 'سير الخطط والتقارير الشهرية' },
   { key: 'custody', label: 'العهد' },
   { key: 'tasks', label: 'المهام المسندة' },
@@ -62,6 +64,7 @@ const EXTRA = [
   { key: 'chat', label: 'المحادثات' }
 ];
 TYPE_ICON_PATHS.progress = ['M3 3v18h18', 'M7 15l4-4 3 3 5-6'];
+TYPE_ICON_PATHS.objectives = ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M12 12h.01'];
 TYPE_ICON_PATHS.support = ['M4 12a4 4 0 0 1 4-4h1l3-3 3 3h1a4 4 0 0 1 4 4v2H4z', 'M4 14h16v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M12 3v5'];
 TYPE_ICON_PATHS.custody = ['M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2', 'M9 3h6v4H9z', 'M9 14l2 2 4-4'];
 TYPE_ICON_PATHS.tasks = ['M9 11l3 3L22 4', 'M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'];
@@ -111,6 +114,8 @@ const ProjectManagerBoard = () => {
   // Custody records waiting for an entry / exit approval.
   const [custodyWaiting, setCustodyWaiting] = useState(0);
   const [supportOpen, setSupportOpen] = useState(0); // project support requests awaiting a decision
+  // Workshops from training kits that ended and wait for their objectives to be measured.
+  const [objWaiting, setObjWaiting] = useState(0);
   // «المحادثات» unread messages for the sidebar badge.
   const [chatUnread, setChatUnread] = useState(0);
   useEffect(() => {
@@ -143,6 +148,7 @@ const ProjectManagerBoard = () => {
     // board only follows them), so no count here.
     setSupportOpen(0);
     employeeApi.get('/custody/pm').then(({ data }) => setCustodyWaiting((data.records || []).filter(r => ['entry_pending', 'exit_pending'].includes(r.status)).length)).catch(() => {});
+    employeeApi.get('/workshops/pm/objectives-board').then(({ data }) => setObjWaiting((data.workshops || []).filter(waitingForMeasure).length)).catch(() => {});
   }, []);
   useEffect(() => { if (me?.isPM) load(); }, [me, load]);
 
@@ -193,6 +199,7 @@ const ProjectManagerBoard = () => {
                 <span className="emp-tab-label">{t.label}</span>
                 {t.key === 'notifications' && unread > 0 && <span className="c" title="غير مقروءة">{unread > 99 ? '99+' : unread}</span>}
                 {t.key === 'custody' && custodyWaiting > 0 && <span className="c" title="بانتظار الاعتماد">{custodyWaiting}</span>}
+                {t.key === 'objectives' && objWaiting > 0 && <span className="c" title="ورش انتهت بانتظار قياس أهدافها">{objWaiting}</span>}
                 {t.key === 'support' && supportOpen > 0 && <span className="c" title="بانتظار القرار">{supportOpen}</span>}
                 {t.key === 'chat' && chatUnread > 0 && <span className="c" title="رسائل غير مقروءة">{chatUnread > 99 ? '99+' : chatUnread}</span>}
               </button>
@@ -253,7 +260,9 @@ const ProjectManagerBoard = () => {
         </div>
       ) : extra ? (
         <div className="emp-content">
-          {type === 'progress'
+          {type === 'objectives'
+            ? <div className="tk" data-theme={theme}><WorkshopObjectivesBoard api={employeeApi} listUrl="/workshops/pm/objectives-board" itemBase="/workshops/pm" onCount={setObjWaiting} /></div>
+            : type === 'progress'
             ? <PlanProgress api={employeeApi} scope="pm" theme={theme} />
             : type === 'custody'
             ? <CustodyBoard api={employeeApi} base="/custody/pm" theme={theme} target={dashRoot} onWaiting={setCustodyWaiting} />

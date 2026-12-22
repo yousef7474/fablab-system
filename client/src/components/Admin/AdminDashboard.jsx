@@ -7488,9 +7488,11 @@ const AdminDashboard = () => {
                           className={`wsv2-action-btn ${wsObjOpen ? 'success' : ''}`}
                           aria-expanded={wsObjOpen}
                           onClick={() => setWsObjOpen(v => !v)}
-                          title={isRTL ? 'قياس تحقق أهداف الورشة: بالكامل / جزئيًا / لم يتحقق' : 'Measure the workshop objectives'}
+                          title={adminData?.role === 'manager'
+                            ? (isRTL ? 'قياس تحقق أهداف الورشة: بالكامل / جزئيًا / لم يتحقق' : 'Measure the workshop objectives')
+                            : (isRTL ? 'نتائج قياس الأهداف — يقيسها مسؤول إدارة المشاريع أو المدير' : 'Objective results')}
                         >
-                          📏 {isRTL ? 'قياس الأهداف' : 'Objectives'}
+                          📏 {adminData?.role === 'manager' ? (isRTL ? 'قياس الأهداف' : 'Objectives') : (isRTL ? 'نتائج الأهداف' : 'Objectives')}
                         </button>
                         <button
                           className="wsv2-action-btn"

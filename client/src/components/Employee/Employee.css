@@ -1001,6 +1001,8 @@
 .emp-status-badge.cancelled::before { background: var(--ink-muted); }
 .emp-status-badge.uncompleted { background: var(--signal-red-soft); color: var(--signal-red-glow); border-color: rgba(238, 35, 41, 0.35); }
 .emp-status-badge.uncompleted::before { background: var(--signal-red); box-shadow: 0 0 6px var(--signal-red); }
+.emp-status-badge.overdue { background: var(--signal-red-soft); color: var(--signal-red-glow); border-color: rgba(238, 35, 41, 0.35); }
+.emp-status-badge.overdue::before { background: var(--signal-red); box-shadow: 0 0 6px var(--signal-red); }
 .emp-status-badge.pending_review { background: var(--signal-violet-soft); color: var(--signal-violet); border-color: rgba(167, 139, 250, 0.35); }
 .emp-status-badge.pending_review::before { background: var(--signal-violet); box-shadow: 0 0 6px var(--signal-violet); animation: term-blink 1.4s infinite; }
 
@@ -2712,6 +2714,7 @@
 .employee-dashboard[data-theme="light"] .emp-status-badge.completed    { color: #15803d; }
 .employee-dashboard[data-theme="light"] .emp-status-badge.cancelled    { color: #475569; }
 .employee-dashboard[data-theme="light"] .emp-status-badge.uncompleted  { color: #b91c1c; }
+.employee-dashboard[data-theme="light"] .emp-status-badge.overdue      { color: #b91c1c; }
 .employee-dashboard[data-theme="light"] .emp-status-badge.pending_review { color: #6d28d9; }
 
 .employee-dashboard[data-theme="light"] .emp-priority-tag.high   { color: #b91c1c; }

@@ -18,8 +18,8 @@ import EmployeeProductRequests from '../Products/EmployeeProductRequests';
 import OnlineMeetings from '../OnlineMeetings/OnlineMeetings';
 import ConsultantDesk from '../Consultation/ConsultantDesk';
 import FollowUpBoard from '../ProjectSupport/FollowUpBoard';
-import WorkshopObjectives from '../Workshops/WorkshopObjectives';
 import Print3DTab from '../Admin/Print3DTab';
+import { UpcomingAppointments, RecentTasks } from './OverviewAgenda';
 import './Employee.css';
 import './Employee.fx.css';
 // Dashboard theme — imported last so it sits on top of the CSS above.
@@ -275,8 +275,6 @@ const EmployeeDashboard = () => {
   // doesn't affect others. Also tracks in-flight PATCH keys to disable
   // toggles during a network roundtrip.
   const [attMode, setAttMode] = useState({});           // { [workshopId]: 'rollcall' | 'matrix' }
-  // «📏 قياس الأهداف» opened per workshop card.
-  const [objOpen, setObjOpen] = useState({});
   const [attSearch, setAttSearch] = useState({});       // { [workshopId]: string }
   const [attBusy, setAttBusy] = useState(() => new Set()); // Set of `${studentId}:${date}` in flight
 
@@ -1240,6 +1238,32 @@ const EmployeeDashboard = () => {
                 </div>
               </motion.div>
 
+              {/* What is coming up (instead of opening the schedule) + the latest tasks */}
+              <motion.div variants={itemVariants} className="emp-agenda">
+                <UpcomingAppointments
+                  schedule={schedule}
+                  workshops={myWorkshops}
+                  isRTL={isRTL}
+                  sectionLabels={sectionLabels}
+                  sectionColors={SECTION_COLORS}
+                  fmtTime={formatTimeAMPM}
+                  mySections={(Array.isArray(employeeData?.sections) && employeeData.sections.length ? employeeData.sections : [employeeData?.section]).filter(s => s && sectionLabels[s])}
+                  onOpenAppointment={setApptModal}
+                  onOpenDay={(iso) => { const d = new Date(`${iso}T00:00:00`); setCalendarDate(d); setSelectedDay(d); setActiveTab('schedule'); }}
+                  onOpenWorkshops={() => setActiveTab('workshops')}
+                  onOpenSchedule={() => setActiveTab('schedule')}
+                />
+                <RecentTasks
+                  tasks={tasks}
+                  isRTL={isRTL}
+                  statusLabels={statusLabels}
+                  sectionLabels={sectionLabels}
+                  sectionColors={SECTION_COLORS}
+                  fmtTime={formatTimeAMPM}
+                  onOpenTasks={() => setActiveTab('tasks')}
+                />
+              </motion.div>
+
               {/* Weekly Activity */}
               {activityStats && (
                 <motion.div className="emp-section-card" variants={itemVariants}>
@@ -1333,31 +1357,8 @@ const EmployeeDashboard = () => {
                 </motion.div>
               )}
 
-              {/* Recent Tasks + Ratings — side by side on large screens */}
+              {/* Ratings */}
               <motion.div variants={itemVariants} style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 22 }}>
-                <div className="emp-section-card">
-                  <h3>{isRTL ? 'آخر المهام' : 'Recent Tasks'}</h3>
-                  <div className="emp-task-list">
-                    {tasks.slice(0, 5).map(task => (
-                      <div key={task.taskId} className={`emp-task-item priority-${task.priority}`}>
-                        <div className="emp-task-header">
-                          <span className="emp-task-title">{task.title}</span>
-                          <span className={`emp-status-badge ${task.acceptance === 'awaiting' ? 'pending_review' : task.status}`}>{task.acceptance === 'awaiting' ? statusLabels.awaiting : statusLabels[task.status]}</span>
-                        </div>
-                        <div className="emp-task-meta">
-                          {task.section && (
-                            <span className="emp-section-tag" style={{ backgroundColor: SECTION_COLORS[task.section] || '#666' }}>
-                              {sectionLabels[task.section] || task.section}
-                            </span>
-                          )}
-                          <span className="emp-task-date">{task.startDate}</span>
-                        </div>
-                      </div>
-                    ))}
-                    {tasks.length === 0 && <p className="emp-empty">{isRTL ? '— لا توجد مهام —' : '— No tasks yet —'}</p>}
-                  </div>
-                </div>
-
                 <div className="emp-section-card">
                   <h3>{isRTL ? '★ آخر التقييمات' : '★ Recent Ratings'}</h3>
                   <div className="emp-ratings-list">
@@ -2617,12 +2618,6 @@ const EmployeeDashboard = () => {
                     <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--ink-secondary)', marginBottom: 12, fontFamily: 'JetBrains Mono, monospace', letterSpacing: 0.5, textTransform: 'uppercase' }}>
                       ▸ {isRTL ? 'الطلاب المسجلون' : 'Enrolled Students'}: <span style={{ color: '#EE2329' }}>{workshop.students?.length || 0}</span>
                     </div>
-
-                    <button type="button" className="emp-obj-toggle" aria-expanded={!!objOpen[workshop.workshopId]}
-                      onClick={() => setObjOpen(o => ({ ...o, [workshop.workshopId]: !o[workshop.workshopId] }))}>
-                      📏 {isRTL ? 'قياس تحقق الأهداف' : 'Measure objectives'} {objOpen[workshop.workshopId] ? '▴' : '▾'}
-                    </button>
-                    {objOpen[workshop.workshopId] && <WorkshopObjectives api={employeeApi} base="/workshops/employee" workshopId={workshop.workshopId} />}
 
                     {(() => {
                       // Compute the workshop day range once (used by both

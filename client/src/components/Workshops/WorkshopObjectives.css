@@ -1,5 +1,5 @@
-/* «قياس تحقق الأهداف» — sits inside the employee's and the admin's
-   workshop screens (dark or light): colours mix with the text colour. */
+/* «قياس تحقق الأهداف» — sits in the admin's workshop details and the
+   «قياس أهداف الورش» board (dark or light): colours mix with the text colour. */
 .wobj {
   --wobj-line: color-mix(in srgb, currentColor 14%, transparent);
   --wobj-soft: color-mix(in srgb, currentColor 5%, transparent);
@@ -59,13 +59,3 @@
   .wobj-opts { width: 100%; }
   .wobj-opt { flex: 1 1 auto; }
 }
-
-/* The employee's workshop card: the toggle that opens the panel. */
-.emp-obj-toggle {
-  font: inherit; font-size: .85rem; font-weight: 700; cursor: pointer;
-  padding: 8px 14px; border-radius: 10px; margin: 0 0 12px;
-  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
-  background: color-mix(in srgb, currentColor 5%, transparent); color: inherit;
-}
-.emp-obj-toggle:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
-.emp-obj-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

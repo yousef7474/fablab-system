@@ -3,49 +3,105 @@
 // workshop's results and numbers, then one sheet per workshop with all its
 // data (details, numbers, objectives, registrants, teachers).
 const XLSX = require('xlsx');
+const { Op } = require('sequelize');
 const models = require('../models');
-const { Workshop, WorkshopStudent, WorkshopTeacher, Employee, Settings } = models;
+const { Workshop, WorkshopStudent, WorkshopTeacher, WorkshopRequest, TrainingKit, Employee, Settings } = models;
 const survey = require('../utils/workshopSurvey');
-const { STATUS_AR, summarize, loadItems, mergeItems } = require('../utils/workshopObjectives');
+const { isPM } = require('./reviewFlow');
+const { STATUS_AR, summarize, loadItems, mergeItems, itemsFromText } = require('../utils/workshopObjectives');
 
 const bad = (res, status, message, messageAr) => res.status(status).json({ message, messageAr });
 const fail = (res, fn) => (err) => { console.error(`workshop reports ${fn}:`, err); res.status(500).json({ message: 'Server error', messageAr: 'خطأ في الخادم' }); };
 
 // ─────────────── Objectives ───────────────
+//
+// Measuring is for مسؤول إدارة المشاريع (scope 'pm', an employee login)
+// and the manager (scope 'admin' with the admin role 'manager'); whichever
+// of them measures is recorded. Other admins see the results only, and
+// the employee running the workshop does not measure it.
 
-const findFor = async (req, scope) => {
-  const w = await Workshop.findByPk(req.params.id);
-  if (!w) return null;
-  // The employee measures the workshops assigned to them.
-  if (scope === 'employee' && w.assignedEmployeeId !== req.employee.employeeId) return null;
-  return w;
+const ONLY_AR = 'قياس أهداف الورش لمسؤول إدارة المشاريع والمدير فقط';
+const ROLE_AR = { pm: 'مسؤول إدارة المشاريع', manager: 'المدير', employee: 'الموظف المسؤول', admin: 'الإدارة' };
+
+const access = async (req, scope) => {
+  if (scope === 'pm') { const pm = await isPM(req.employee); return { see: pm, edit: pm }; }
+  return { see: !!req.admin, edit: req.admin?.role === 'manager' };
 };
 
-const payload = async (w) => {
+const payload = async (w, canEdit) => {
   const items = await loadItems(w, models);
   const e = w.objectivesEval || {};
-  return { workshopId: w.workshopId, title: w.title, items, summary: summarize(items), by: e.by || null, byRole: e.byRole || null, at: e.at || null };
+  return {
+    workshopId: w.workshopId, title: w.title, items, summary: summarize(items), canEdit: !!canEdit,
+    by: e.by || null, byRole: e.byRole || null, byRoleAr: ROLE_AR[e.byRole] || null, at: e.at || null
+  };
 };
 
 const getObjectives = (scope) => async (req, res) => {
   try {
-    const w = await findFor(req, scope);
+    const a = await access(req, scope);
+    if (!a.see) return bad(res, 403, 'Project manager or manager only', ONLY_AR);
+    const w = await Workshop.findByPk(req.params.id);
     if (!w) return bad(res, 404, 'Workshop not found', 'الورشة غير موجودة');
-    res.json(await payload(w));
+    res.json(await payload(w, a.edit));
   } catch (err) { fail(res, 'getObjectives')(err); }
 };
 
 const saveObjectives = (scope) => async (req, res) => {
   try {
-    const w = await findFor(req, scope);
+    const a = await access(req, scope);
+    if (!a.edit) return bad(res, 403, 'Project manager or manager only', ONLY_AR);
+    const w = await Workshop.findByPk(req.params.id);
     if (!w) return bad(res, 404, 'Workshop not found', 'الورشة غير موجودة');
     if (!Array.isArray(req.body?.items)) return bad(res, 400, 'items required', 'أرسل نتائج الأهداف');
     const items = mergeItems(await loadItems(w, models), req.body.items);
     if (!items.length) return bad(res, 409, 'No objectives', 'لا توجد أهداف مسجلة لهذه الورشة');
-    const by = scope === 'employee' ? req.employee.name : (req.admin?.fullName || req.admin?.username || 'الإدارة');
-    await w.update({ objectivesEval: { items, by, byRole: scope === 'employee' ? 'employee' : 'admin', at: new Date().toISOString() } });
-    res.json(await payload(w));
+    const by = scope === 'pm' ? req.employee.name : (req.admin.fullName || req.admin.username || 'المدير');
+    await w.update({ objectivesEval: { items, by, byRole: scope === 'pm' ? 'pm' : 'manager', at: new Date().toISOString() } });
+    res.json(await payload(w, true));
   } catch (err) { fail(res, 'saveObjectives')(err); }
+};
+
+// The board: every workshop with objectives. Those made from a training
+// kit wait for measuring once they end («بانتظار القياس»); a workshop made
+// by hand with an objectives text can be measured too but is not counted.
+const todayRiyadh = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
+
+const board = (scope) => async (req, res) => {
+  try {
+    const a = await access(req, scope);
+    if (!a.see) return bad(res, 403, 'Project manager or manager only', ONLY_AR);
+    const list = await Workshop.findAll({
+      where: { status: { [Op.ne]: 'cancelled' } },
+      attributes: ['workshopId', 'title', 'status', 'startDate', 'endDate', 'startTime', 'endTime', 'presenter', 'objectives', 'objectivesEval', 'isEducation'],
+      include: [{ model: Employee, as: 'assignedEmployee', attributes: ['employeeId', 'name'] }],
+      order: [['startDate', 'DESC'], ['title', 'ASC']]
+    });
+    const ids = list.map(w => w.workshopId);
+    const wrs = ids.length ? await WorkshopRequest.findAll({ where: { workshopId: ids }, attributes: ['workshopId', 'data', 'updatedAt'], order: [['updatedAt', 'DESC']] }) : [];
+    const kitOf = new Map();
+    wrs.forEach(r => { const k = r.data?.kit; if (k?.kitId && !kitOf.has(r.workshopId)) kitOf.set(r.workshopId, k.kitId); });
+    const kits = kitOf.size ? await TrainingKit.findAll({ where: { kitId: [...new Set(kitOf.values())] }, attributes: ['kitId', 'kitNumber', 'title'], paranoid: false }) : [];
+    const kitById = new Map(kits.map(k => [k.kitId, k]));
+    const today = todayRiyadh();
+    const out = [];
+    for (const w of list) {
+      const stored = Array.isArray(w.objectivesEval?.items) && w.objectivesEval.items.length ? w.objectivesEval.items : null;
+      const kit = kitOf.has(w.workshopId) ? kitById.get(kitOf.get(w.workshopId)) : null;
+      const items = stored || (kitOf.has(w.workshopId) ? await loadItems(w, models) : itemsFromText(w.objectives));
+      if (!items.length) continue;
+      const last = w.endDate || w.startDate;
+      const e = w.objectivesEval || {};
+      out.push({
+        workshopId: w.workshopId, title: w.title, status: w.status, startDate: w.startDate, endDate: w.endDate,
+        startTime: w.startTime, endTime: w.endTime, presenter: w.presenter || null, employee: w.assignedEmployee?.name || null,
+        fromKit: kitOf.has(w.workshopId), kit: kit ? { number: kit.kitNumber, title: kit.title } : null,
+        ended: w.status === 'completed' || (!!last && last < today), started: !!w.startDate && w.startDate <= today,
+        summary: summarize(items), by: e.by || null, byRole: e.byRole || null, byRoleAr: ROLE_AR[e.byRole] || null, at: e.at || null
+      });
+    }
+    res.json({ canEdit: a.edit, today, workshops: out });
+  } catch (err) { fail(res, 'objectivesBoard')(err); }
 };
 
 // ─────────────── Excel export ───────────────
@@ -253,8 +309,10 @@ const exportXlsx = async (req, res) => {
 module.exports = {
   adminObjectives: getObjectives('admin'),
   adminSaveObjectives: saveObjectives('admin'),
-  employeeObjectives: getObjectives('employee'),
-  employeeSaveObjectives: saveObjectives('employee'),
+  adminObjectivesBoard: board('admin'),
+  pmObjectives: getObjectives('pm'),
+  pmSaveObjectives: saveObjectives('pm'),
+  pmObjectivesBoard: board('pm'),
   exportXlsx,
   _statsOf: statsOf
 };

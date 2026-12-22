@@ -80,14 +80,17 @@ router.delete('/admin/coupons/:code', adminAuth, requireManager, controller.dele
 
 // Employee routes (must be before /:id to avoid conflicts)
 router.get('/employee/my-workshops', employeeAuth, controller.getMyWorkshops);
-// Measuring the objectives of a workshop assigned to the employee.
-router.get('/employee/:id/objectives', employeeAuth, reports.employeeObjectives);
-router.put('/employee/:id/objectives', employeeAuth, reports.employeeSaveObjectives);
+// Measuring the workshops' objectives: مسؤول إدارة المشاريع (here) and the
+// manager (below) only.
+router.get('/pm/objectives-board', employeeAuth, reports.pmObjectivesBoard);
+router.get('/pm/:id/objectives', employeeAuth, reports.pmObjectives);
+router.put('/pm/:id/objectives', employeeAuth, reports.pmSaveObjectives);
 router.patch('/employee/students/:id/attendance', employeeAuth, controller.markAttendanceEmployee);
 router.patch('/employee/students/:id/rate', employeeAuth, controller.rateStudentEmployee);
 
 // Admin: selected workshops as an Excel workbook; measuring objectives.
 router.post('/export-xlsx', adminAuth, reports.exportXlsx);
+router.get('/objectives-board', adminAuth, reports.adminObjectivesBoard);
 router.get('/:id/objectives', adminAuth, reports.adminObjectives);
 router.put('/:id/objectives', adminAuth, reports.adminSaveObjectives);
 

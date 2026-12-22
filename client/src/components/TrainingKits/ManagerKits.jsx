@@ -5,6 +5,7 @@ import { KitFilters, KitGroups } from './KitList';
 import KitReview from './KitReview';
 import { useHostTheme } from './KitParts';
 import { errorText } from './kitApi';
+import WorkshopObjectivesBoard, { waitingForMeasure } from '../Workshops/WorkshopObjectivesBoard';
 import './TrainingKits.css';
 
 // The kit's «نموذج المالية للحقيبة» is not approved with the kit: it is
@@ -128,6 +129,9 @@ export const ManagerKitsTab = () => {
   const [filter, setFilter] = useState('approved');
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(null);
+  // «قياس أهداف الورش»: workshops launched from kits that ended and wait
+  // for their objectives to be measured (by the manager or the PM).
+  const [objWaiting, setObjWaiting] = useState(0);
   const load = useCallback(async () => {
     try {
       const { data } = await api.get('/training-kits/admin/kits');
@@ -137,10 +141,14 @@ export const ManagerKitsTab = () => {
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    api.get('/workshops/objectives-board').then(({ data }) => setObjWaiting((data.workshops || []).filter(waitingForMeasure).length)).catch(() => {});
+  }, []);
 
   const counts = useMemo(() => Object.fromEntries(Object.keys(MATCH).map(f => [f, kits.filter(MATCH[f]).length])), [kits]);
   const q = search.trim().toLowerCase();
-  const shown = kits.filter(k => MATCH[filter](k)
+  const measuring = filter === 'objectives';
+  const shown = measuring ? [] : kits.filter(k => MATCH[filter](k)
     && (!q || `${k.title || ''} ${k.author?.name || ''} TK-${String(k.kitNumber).padStart(3, '0')}`.toLowerCase().includes(q)));
 
   return (
@@ -149,7 +157,7 @@ export const ManagerKitsTab = () => {
         <div>
           <p>أرشيف الحقائب التي أعدّها الموظفون: المعتمدة محفوظة هنا للرجوع إليها مستقبلًا، مع كل إصداراتها وملاحظات المراجعة وملفاتها.</p>
         </div>
-        <input className="tk-in" style={{ maxWidth: 280 }} placeholder="بحث بالاسم أو الموظف أو الرقم…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="بحث" />
+        {!measuring && <input className="tk-in" style={{ maxWidth: 280 }} placeholder="بحث بالاسم أو الموظف أو الرقم…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="بحث" />}
       </div>
       <PmSetting />
       <EditWindowSetting />
@@ -157,9 +165,12 @@ export const ManagerKitsTab = () => {
         { key: 'approved', label: 'المعتمدة', count: counts.approved },
         { key: 'pending', label: 'بانتظار اعتمادي', count: counts.pending },
         { key: 'progress', label: 'لدى إدارة المشاريع أو للتعديل', count: counts.progress },
-        { key: 'all', label: 'الكل', count: counts.all }
+        { key: 'all', label: 'الكل', count: counts.all },
+        { key: 'objectives', label: '📏 قياس أهداف الورش', count: objWaiting }
       ]} />
-      <KitGroups kits={shown} waiting={MATCH.pending} onOpen={(k) => setOpen(k.kitId)} empty={{ title: filter === 'approved' ? 'لا توجد حقائب معتمدة بعد' : 'لا توجد حقائب هنا' }} />
+      {measuring
+        ? <WorkshopObjectivesBoard api={api} listUrl="/workshops/objectives-board" itemBase="/workshops" onCount={setObjWaiting} />
+        : <KitGroups kits={shown} waiting={MATCH.pending} onOpen={(k) => setOpen(k.kitId)} empty={{ title: filter === 'approved' ? 'لا توجد حقائب معتمدة بعد' : 'لا توجد حقائب هنا' }} />}
       {open && <KitReview api={api} scope="admin" kitId={open} theme={theme} onClose={() => { setOpen(null); load(); }} onChanged={load} />}
     </div>
   );
