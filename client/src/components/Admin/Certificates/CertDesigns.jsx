@@ -18,7 +18,7 @@ const Thumb = ({ t }) => {
   );
 };
 
-const CertDesigns = ({ onEditing }) => {
+const CertDesigns = ({ onEditing, onUse }) => {
   const [data, setData] = useState(null); // { templates, fonts, fields }
   const [open, setOpen] = useState(null); // templateId
   const [busy, setBusy] = useState(false);
@@ -114,6 +114,7 @@ const CertDesigns = ({ onEditing }) => {
                 </small>
               </div>
               <div className="crt-design-tools">
+                {onUse && <button type="button" className="ffa-btn primary sm crt-use" onClick={() => onUse(t.templateId)} title="شهادات جديدة تبدأ بهذا التصميم">🎓 إصدار شهادات به</button>}
                 {t.builtIn ? (
                   <button type="button" className="ffa-btn sm" onClick={() => copy(t)} disabled={busy}>{COPY}نسخ وتعديل</button>
                 ) : (

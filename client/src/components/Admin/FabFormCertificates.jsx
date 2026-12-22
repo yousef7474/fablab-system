@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { toast } from 'react-toastify';
 import api from '../../config/api';
 import './FabFormCertificates.css';
+import CertDesignPicker from './Certificates/CertDesignPicker';
 
 // Admin "نماذج فاب لاب" → «الشهادات»: the FabLab certificate (the Canva
 // design, A4 landscape) for the form's people — each printed with the
@@ -202,14 +203,9 @@ const FabFormCertificates = ({ formId, manager, onBack }) => {
                 : <small>يحفظها المدير — تعديلاتك هنا للطباعة الآن فقط</small>}
             </header>
 
-            <label className="ffa-field">
-              <span>التصميم</span>
-              <select value={draft.templateId} onChange={(e) => set('templateId', e.target.value)}>
-                {(meta.templates || []).map(t => <option key={t.templateId} value={t.templateId}>{t.name}{t.orientation === 'portrait' ? ' · طولي' : ''}</option>)}
-                {!(meta.templates || []).some(t => t.templateId === draft.templateId) && <option value={draft.templateId}>التصميم الأساسي (المحفوظ حُذف)</option>}
-              </select>
-              <small>تُضاف التصاميم من تبويب «الشهادات» ← «تصاميم الشهادات».</small>
-            </label>
+            <CertDesignPicker value={draft.templateId} onChange={(id) => set('templateId', id)} templates={meta.templates || []}
+              onTemplates={(templates) => setMeta(m => (m ? { ...m, templates } : m))}
+              label="التصميم" hint="تُضاف التصاميم من تبويب «الشهادات» ← «تصاميم الشهادات» — أحدثها أولًا." />
             <div className="ffa-field">
               <span>نوع الشهادة</span>
               <div className="ffa-seg ffa-cert-kinds" role="radiogroup" aria-label="نوع الشهادة">

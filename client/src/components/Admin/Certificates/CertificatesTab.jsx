@@ -19,6 +19,7 @@ const CertificatesTab = () => {
   const [view, setView] = useState(() => (localStorage.getItem('certTabView') === 'designs' ? 'designs' : 'batches'));
   const [batches, setBatches] = useState(null);
   const [open, setOpen] = useState(null); // batchId | 'new'
+  const [newTpl, setNewTpl] = useState(null); // «إصدار شهادات بهذا التصميم»
   const [q, setQ] = useState('');
   const [type, setType] = useState('all');
   const [designing, setDesigning] = useState(false);
@@ -58,7 +59,7 @@ const CertificatesTab = () => {
   if (open) {
     return (
       <div className="ffa ffa-cert crt">
-        <CertBatchEditor batchId={open === 'new' ? null : open} onBack={() => { setOpen(null); load(); }} onCreated={(id) => setOpen(id)} />
+        <CertBatchEditor batchId={open === 'new' ? null : open} initialTemplateId={open === 'new' ? newTpl : null} onBack={() => { setOpen(null); setNewTpl(null); load(); }} onCreated={(id) => { setNewTpl(null); setOpen(id); }} />
       </div>
     );
   }
@@ -73,7 +74,7 @@ const CertificatesTab = () => {
           <p>شهادات لأي ورشة أو لقاء أو فعالية: أضف الأسماء (كتابة، لصق قائمة، ملف Excel، طلاب ورشة، أو مسجّلي نموذج فاب لاب)، واختر نوع الشهادة وتصميمها، ثم اطبعها كلها أو لشخص واحد.</p>
         </div>
         <div className="ffa-header-actions">
-          {view === 'batches' && <button type="button" className="ffa-btn primary big" onClick={() => setOpen('new')}>{PLUS}شهادات جديدة</button>}
+          {view === 'batches' && <button type="button" className="ffa-btn primary big" onClick={() => { setNewTpl(null); setOpen('new'); }}>{PLUS}شهادات جديدة</button>}
         </div>
       </header>
 
@@ -83,7 +84,7 @@ const CertificatesTab = () => {
       </div>
       </>)}
 
-      {view === 'designs' ? <CertDesigns onEditing={setDesigning} /> : (
+      {view === 'designs' ? <CertDesigns onEditing={setDesigning} onUse={(id) => { setNewTpl(id); setView('batches'); setOpen('new'); }} /> : (
         <>
           <div className="ffa-kpis">
             <div className="ffa-kpi"><b>{totals.batches}</b><span>ورشة ولقاء</span></div>

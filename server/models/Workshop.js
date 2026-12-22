@@ -145,6 +145,13 @@ const Workshop = sequelize.define('Workshop', {
   objectivesEval: {
     type: DataTypes.JSON,
     allowNull: true
+  },
+  // The certificate design for its students (certificate print, PDF and
+  // email): the built-in FabLab design 'fablab' or an added design's id
+  // («الشهادات» → «تصاميم الشهادات»); null = the classic workshop certificate.
+  certificateTemplateId: {
+    type: DataTypes.STRING(64),
+    allowNull: true
   }
 }, {
   tableName: 'workshops',

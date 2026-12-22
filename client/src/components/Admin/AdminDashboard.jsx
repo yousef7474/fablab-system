@@ -50,6 +50,7 @@ import InstitutionSupportTab from './InstitutionSupportTab';
 import ProjectSupportTab from './ProjectSupportTab';
 import { EDUCATION_SCHEDULE_1448, normalizeArabicTitle } from './educationSchedule1448';
 import WorkshopObjectives from '../Workshops/WorkshopObjectives';
+import CertDesignPicker from './Certificates/CertDesignPicker';
 // Dashboard theme — imported last so it sits on top of the CSS above.
 import '../../styles/fx.css';
 import '../../styles/fx-admin.css';
@@ -310,6 +311,10 @@ const AdminDashboard = () => {
   // Workshop details: «📏 قياس الأهداف» panel; Excel export of the selected workshops.
   const [wsObjOpen, setWsObjOpen] = useState(false);
   const [wsExporting, setWsExporting] = useState(false);
+  // Workshop details: «🎓 تصميم الشهادة» — the design its students'
+  // certificates use (print, PDF, email); the designs list.
+  const [wsCertOpen, setWsCertOpen] = useState(false);
+  const [certTemplates, setCertTemplates] = useState(null);
   const [bulkRegBusy, setBulkRegBusy] = useState(false);
   const [bankSaving, setBankSaving] = useState(false);
   const [selectedWorkshop, setSelectedWorkshop] = useState(null);
@@ -1053,6 +1058,30 @@ const AdminDashboard = () => {
     }
   };
 
+  // The certificate designs (for «🎓 تصميم الشهادة»), loaded with the
+  // first workshop opened; the picker refreshes them.
+  useEffect(() => {
+    if (!viewingWorkshopStudents?.workshopId || certTemplates) return;
+    api.get('/certificates/meta').then(({ data }) => setCertTemplates(data.templates || [])).catch(() => setCertTemplates([]));
+  }, [viewingWorkshopStudents?.workshopId, certTemplates]);
+  const setWorkshopCertDesign = async (templateId) => {
+    const ws = viewingWorkshopStudents;
+    if (!ws) return;
+    const prev = ws.certificateTemplateId || null;
+    const next = templateId || null;
+    if (prev === next) return;
+    setViewingWorkshopStudents(w => (w && w.workshopId === ws.workshopId ? { ...w, certificateTemplateId: next } : w));
+    try {
+      await api.put(`/workshops/${ws.workshopId}/certificate-design`, { templateId: next });
+      const name = next ? (certTemplates || []).find(t => t.templateId === next)?.name : null;
+      toast.success(isRTL ? `شهادات هذه الورشة الآن: ${name || 'الشهادة الكلاسيكية للورش'}` : 'Certificate design saved');
+    } catch (e) {
+      setViewingWorkshopStudents(w => (w && w.workshopId === ws.workshopId ? { ...w, certificateTemplateId: prev } : w));
+      const d = e.response?.data;
+      toast.error((isRTL ? d?.messageAr : d?.message) || (isRTL ? 'تعذّر حفظ تصميم الشهادة' : 'Could not save the design'));
+    }
+  };
+
   // The selected workshops as one Excel workbook: a summary sheet with
   // every workshop's results and numbers, and one sheet per workshop.
   const exportWorkshopsXlsx = async () => {
@@ -1167,6 +1196,20 @@ const AdminDashboard = () => {
     }
     if (!student.surveySubmittedAt) {
       toast.error(isRTL ? 'لم يعبّئ الطالب استبيان الورشة بعد — تُصدر الشهادة بعد تعبئة الاستبيان' : 'The student has not filled in the workshop survey yet — the certificate is issued after the survey');
+      return;
+    }
+    // A design chosen for the workshop: the server renders it.
+    if (workshop.certificateTemplateId) {
+      const w = window.open('', '_blank');
+      if (w) w.document.write('<p dir="rtl" style="font-family:sans-serif;padding:24px">جارٍ تجهيز الشهادة للطباعة…</p>');
+      api.get(`/workshops/students/${student.studentId}/certificate-html`, { responseType: 'text' })
+        .then(({ data }) => { if (w) { w.document.open(); w.document.write(data); w.document.close(); } })
+        .catch((e2) => {
+          if (w) w.close();
+          let d = e2.response?.data;
+          try { d = typeof d === 'string' ? JSON.parse(d) : d; } catch { d = null; }
+          toast.error((isRTL ? d?.messageAr : d?.message) || (isRTL ? 'تعذّر تجهيز الشهادة' : 'Could not prepare the certificate'));
+        });
       return;
     }
     const printWindow = window.open('', '_blank');
@@ -7429,6 +7472,19 @@ const AdminDashboard = () => {
                       </div>
                       <div className="wsv2-actions" style={{ marginInlineStart: 'auto' }}>
                         <button
+                          className={`wsv2-action-btn ${wsCertOpen ? 'success' : ''}`}
+                          aria-expanded={wsCertOpen}
+                          onClick={() => setWsCertOpen(v => !v)}
+                          title={isRTL ? 'التصميم الذي تُطبع وتُرسل به شهادات طلاب هذه الورشة' : 'The design of this workshop\'s certificates'}
+                        >
+                          🎓 {isRTL ? 'تصميم الشهادة' : 'Certificate design'}
+                          <span style={{ fontSize: '0.72rem', opacity: 0.8, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {viewingWorkshopStudents.certificateTemplateId
+                              ? ((certTemplates || []).find(t => t.templateId === viewingWorkshopStudents.certificateTemplateId)?.name || '…')
+                              : (isRTL ? 'الكلاسيكية' : 'classic')}
+                          </span>
+                        </button>
+                        <button
                           className={`wsv2-action-btn ${wsObjOpen ? 'success' : ''}`}
                           aria-expanded={wsObjOpen}
                           onClick={() => setWsObjOpen(v => !v)}
@@ -7554,6 +7610,21 @@ const AdminDashboard = () => {
                         )}
                       </div>
                     </motion.div>
+                    {wsCertOpen && (
+                      <section className="wsv2-cert-design" aria-label={isRTL ? 'تصميم شهادات الورشة' : 'Workshop certificate design'}>
+                        {!certTemplates ? <p style={{ margin: 0 }}>{isRTL ? 'جارٍ تحميل التصاميم…' : 'Loading…'}</p> : (
+                          <CertDesignPicker
+                            value={viewingWorkshopStudents.certificateTemplateId || ''}
+                            onChange={setWorkshopCertDesign}
+                            templates={certTemplates}
+                            onTemplates={setCertTemplates}
+                            label={isRTL ? '🎓 تصميم شهادات هذه الورشة — للطباعة وملف PDF والإرسال بالبريد' : 'Certificate design'}
+                            extra={{ templateId: '', name: isRTL ? 'الشهادة الكلاسيكية للورش' : 'Classic workshop certificate', note: isRTL ? 'الحالية' : 'current', icon: '📜' }}
+                            hint={isRTL ? 'تُرفع التصاميم من «الشهادات» ← «تصاميم الشهادات». بتصميم مرفوع تُكتب الشهادة «شهادة إتمام» باسم الورشة وتاريخها وساعاتها.' : ''}
+                          />
+                        )}
+                      </section>
+                    )}
                     {wsObjOpen && <WorkshopObjectives api={api} base="/workshops" workshopId={viewingWorkshopStudents.workshopId} />}
                     {viewingWorkshopStudents.isEducation && (
                       <EduTeachersSection

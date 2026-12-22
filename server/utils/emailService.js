@@ -1108,10 +1108,17 @@ body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;background:linear-gradient(1
 <div class="fs"><div><div class="ci">${certId}</div><div class="cd">${new Date().toLocaleDateString('ar-SA')}</div></div><div class="of">فاب لاب الأحساء — مختبر التصنيع الرقمي<br/>FABLAB Al-Ahsa</div><div style="width:140px;"></div></div>
 </div></div></body></html>`;
 
-  // Generate PDF and attach
+  // Generate PDF and attach — in the design chosen for the workshop
+  // («تصميم الشهادة»), else the classic certificate above.
   try {
     const { generatePdfFromHtml } = require('./pdfGenerator');
-    const pdfBuffer = await generatePdfFromHtml(certHtml, { landscape: true });
+    const designed = await require('../controllers/certificateController').workshopCertificate(student, workshop).catch((e) => {
+      console.error('Certificate design failed, using the classic one:', e.message);
+      return null;
+    });
+    const pdfBuffer = designed
+      ? await generatePdfFromHtml(designed.html, { landscape: designed.landscape })
+      : await generatePdfFromHtml(certHtml, { landscape: true });
     msg.attachments = [{
       content: pdfBuffer.toString('base64'),
       filename: `certificate.pdf`,

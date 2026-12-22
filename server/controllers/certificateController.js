@@ -99,10 +99,13 @@ const listTemplates = async () => {
   const rows = await CertificateTemplate.findAll({ attributes: { exclude: ['art'] }, order: [['createdAt', 'ASC']] });
   return [builtinInfo(), ...rows.map(info)];
 };
-// For pickers: { templateId, name, orientation }.
+// For pickers: { templateId, name, orientation, artUrl (thumbnail), createdAt }.
 exports.templateChoices = async () => {
-  const rows = await CertificateTemplate.findAll({ attributes: ['templateId', 'name', 'orientation'], order: [['createdAt', 'ASC']], raw: true });
-  return [{ templateId: BUILTIN_ID, name: C.BUILTIN.name, orientation: C.BUILTIN.orientation }, ...rows];
+  const rows = await CertificateTemplate.findAll({ attributes: ['templateId', 'name', 'orientation', 'createdAt', 'updatedAt'], order: [['createdAt', 'ASC']], raw: true });
+  return [
+    { templateId: BUILTIN_ID, name: C.BUILTIN.name, orientation: C.BUILTIN.orientation, builtIn: true, artUrl: `/certificates/templates/${BUILTIN_ID}/art`, createdAt: null },
+    ...rows.map(t => ({ templateId: t.templateId, name: t.name, orientation: t.orientation, artUrl: `/certificates/templates/${t.templateId}/art?v=${new Date(t.updatedAt).getTime()}`, createdAt: t.createdAt }))
+  ];
 };
 // The design to render with (the built-in one when gone).
 const templateFor = async (id) => {
@@ -116,6 +119,47 @@ const templateFor = async (id) => {
   };
 };
 exports.templateFor = templateFor;
+
+// ── a workshop student's certificate in the design chosen for the
+//    workshop (Workshop.certificateTemplateId; null = the classic workshop
+//    certificate built in workshopController / emailService) ──
+const hoursText = (h) => {
+  const n = Number(h);
+  if (!(n > 0)) return '';
+  const v = Number.isInteger(n) ? n : Math.round(n * 10) / 10;
+  if (v === 1) return 'ساعة تدريبية واحدة';
+  if (v === 2) return 'ساعتين تدريبيتين';
+  if (Number.isInteger(v) && v >= 3 && v <= 10) return `${v} ساعات تدريبية`;
+  return `${v} ساعة تدريبية`;
+};
+const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+// Is this a design a workshop can use? (the built-in one or an added one)
+exports.isTemplateId = async (id) => {
+  if (id === BUILTIN_ID) return true;
+  return UUID_RE.test(String(id || '')) && !!(await CertificateTemplate.findByPk(id, { attributes: ['templateId'] }));
+};
+// → { html, landscape } or null when the workshop uses the classic certificate.
+exports.workshopCertificate = async (students, workshop, { autoPrint = false } = {}) => {
+  const id = workshop && workshop.certificateTemplateId;
+  if (!id) return null;
+  const tpl = await templateFor(id);
+  const title = String(workshop.title || '').trim();
+  const start = DAY_ONLY.test(String(workshop.startDate || '')) ? String(workshop.startDate) : '';
+  const end = DAY_ONLY.test(String(workshop.endDate || '')) ? String(workshop.endDate) : '';
+  const what = /^ورشة/.test(title) ? '{اسم الفعالية}' : 'ورشة «{اسم الفعالية}»';
+  const when = end && start && end !== start
+    ? `خلال الفترة من ${C.fmtDay(start)} إلى ${C.fmtDay(end)}`
+    : 'يوم {يوم الفعالية} الموافق {تاريخ الفعالية}';
+  const hours = hoursText(workshop.totalHours);
+  const body = `[أتمّ/أتمّت] بنجاح ${what} التي أقامها فاب لاب الأحساء ${when}${hours ? `، بواقع ${hours}` : ''}.\n\nوتقديرًا [لجهده/لجهدها] [وحرصه/وحرصها]، يسر فاب لاب الأحساء [منحه/منحها] هذه الشهادة، مع خالص التمنيات بدوام التوفيق.`;
+  const cert = C.normalizeCertificate({ kind: 'completion', templateId: tpl.templateId, body }, null, { event: { title } });
+  const people = (Array.isArray(students) ? students : [students]).map(s => C.eventPersonLines(cert, { title, day: start }, {
+    name: `${s.firstName || ''} ${s.lastName || ''}`.replace(/\s+/g, ' ').trim(),
+    gender: C.genderOf(s.gender) || ''
+  }));
+  const html = C.renderCertificates({ cert, people, tpl, autoPrint, docTitle: `${cert.title} — ${title}` });
+  return { html, landscape: tpl.orientation !== 'portrait', name: tpl.name };
+};
 const findTemplate = async (req, res) => {
   if (!UUID_RE.test(req.params.id)) { bad(res, 404, 'Design not found', 'التصميم غير موجود'); return null; }
   const t = await CertificateTemplate.findByPk(req.params.id);

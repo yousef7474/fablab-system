@@ -3,19 +3,22 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-toastify';
 import api from '../../../config/api';
 import CertImport from './CertImport';
+import CertDesignPicker, { newestDesign } from './CertDesignPicker';
 import { I, PRINTER, EYE, PLUS, TRASH, BACK, UPLOAD, errMsg, fold, dayLabel, newId, openRender } from './certShared';
 
 // Admin «الشهادات» → one workshop / meeting: the event, the wording and
 // design, and the people; live preview; print everyone, a selection or one.
 
-const blank = (meta) => ({
+// A new set starts with the design chosen from «تصاميم الشهادات», else
+// the last uploaded one, else the built-in design.
+const blank = (meta, templateId) => ({
   title: '', eventType: 'workshop', eventDay: '',
-  certificate: { ...meta.defaults, kind: 'attendance', title: meta.kinds.find(k => k.key === 'attendance')?.title || 'شهادة حضور', body: meta.kinds.find(k => k.key === 'attendance')?.body || '' },
+  certificate: { ...meta.defaults, templateId: templateId || newestDesign(meta.templates)?.templateId || meta.defaults.templateId, kind: 'attendance', title: meta.kinds.find(k => k.key === 'attendance')?.title || 'شهادة حضور', body: meta.kinds.find(k => k.key === 'attendance')?.body || '' },
   people: [], source: { type: 'manual', id: '', label: '' }
 });
 const snapshot = (d) => JSON.stringify({ title: d.title, eventType: d.eventType, eventDay: d.eventDay || '', certificate: d.certificate, people: d.people, source: d.source });
 
-const CertBatchEditor = ({ batchId, onBack, onCreated }) => {
+const CertBatchEditor = ({ batchId, onBack, onCreated, initialTemplateId }) => {
   const [meta, setMeta] = useState(null);
   const [draft, setDraft] = useState(null);
   const [savedJson, setSavedJson] = useState('');
@@ -39,15 +42,16 @@ const CertBatchEditor = ({ batchId, onBack, onCreated }) => {
         batchId ? api.get(`/certificates/batches/${batchId}`).then(r => r.data) : Promise.resolve(null)
       ]);
       setMeta(m);
-      const d = b ? { title: b.title, eventType: b.eventType, eventDay: b.eventDay || '', certificate: b.certificate, people: b.people || [], source: b.source || {} } : blank(m);
+      const d = b ? { title: b.title, eventType: b.eventType, eventDay: b.eventDay || '', certificate: b.certificate, people: b.people || [], source: b.source || {} } : blank(m, initialTemplateId);
       setDraft(d);
       setSavedJson(b ? snapshot(d) : '');
     } catch (err) {
       toast.error(errMsg(err, 'تعذّر التحميل'));
       backRef.current();
     }
-  }, [batchId]);
+  }, [batchId, initialTemplateId]);
   useEffect(() => { load(); }, [load]);
+  const setTemplates = useCallback((templates) => setMeta(m => (m ? { ...m, templates } : m)), []);
 
   const dirty = !!draft && snapshot(draft) !== savedJson;
   const cert = draft?.certificate;
@@ -208,20 +212,15 @@ const CertBatchEditor = ({ batchId, onBack, onCreated }) => {
               ))}
             </div>
           </div>
-          <div className="ffa-cert-two">
-            <label className="ffa-field">
-              <span>التاريخ</span>
-              <input type="date" value={draft.eventDay || ''} onChange={(e) => set('eventDay', e.target.value)} />
-              <small>{draft.eventDay ? dayLabel(draft.eventDay) : usesDate ? '⚠️ حدّد التاريخ — النص يستخدمه' : 'اختياري'}</small>
-            </label>
-            <label className="ffa-field">
-              <span>التصميم</span>
-              <select value={cert.templateId} onChange={(e) => setC('templateId', e.target.value)}>
-                {meta.templates.map(t => <option key={t.templateId} value={t.templateId}>{t.name}{t.orientation === 'portrait' ? ' · طولي' : ''}</option>)}
-                {!tpl && <option value={cert.templateId}>التصميم الأساسي (المحفوظ حُذف)</option>}
-              </select>
-            </label>
-          </div>
+          <label className="ffa-field">
+            <span>التاريخ</span>
+            <input type="date" value={draft.eventDay || ''} onChange={(e) => set('eventDay', e.target.value)} />
+            <small>{draft.eventDay ? dayLabel(draft.eventDay) : usesDate ? '⚠️ حدّد التاريخ — النص يستخدمه' : 'اختياري'}</small>
+          </label>
+
+          <div className="crt-sep" />
+          <CertDesignPicker value={cert.templateId} onChange={(id) => setC('templateId', id)} templates={meta.templates} onTemplates={setTemplates}
+            label="تصميم الشهادة" hint="تُرفع التصاميم من «تصاميم الشهادات» — أحدثها أولًا." />
 
           <div className="crt-sep" />
           <div className="ffa-field">

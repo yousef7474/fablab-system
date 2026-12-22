@@ -109,8 +109,11 @@
 :root:root .fx .crt-thumb-ph { width: 40%; height: 6px; border-radius: 4px; background: var(--fx-surface-3); }
 :root:root .fx .crt-design-info h4 { font: 600 14.5px/1.5 var(--fx-font); }
 :root:root .fx .crt-design-info small { font-size: 12px; color: var(--fx-ink-3); }
-:root:root .fx .crt-design-tools { display: flex; align-items: center; gap: 6px; }
+:root:root .fx .crt-design-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 :root:root .fx .crt-design-tools .ffa-btn:first-child { flex: 1; }
+/* «🎓 إصدار شهادات به» on its own line; the next button fills the row below. */
+:root:root .fx .crt-design-tools .ffa-btn.crt-use { flex: 1 1 100%; justify-content: center; }
+:root:root .fx .crt-design-tools .crt-use + .ffa-btn { flex: 1; }
 :root:root .fx .crt-design-add {
   grid-template-rows: none; align-content: center; justify-items: center; gap: 6px; min-height: 220px; cursor: pointer;
   border-style: dashed; border-width: 1.5px; background: var(--fx-surface-2); color: var(--fx-ink-2); font: inherit; box-shadow: none;
@@ -196,4 +199,45 @@
   :root:root .fx .crt-guide { grid-template-columns: minmax(0, 1fr); }
   :root:root .fx .crt-cols { grid-template-columns: minmax(0, 1fr); }
   :root:root .fx .crt .crt-add { flex-wrap: wrap; }
+}
+
+/* ── Choosing a design (CertDesignPicker): a gallery of the designs ── */
+:root:root .fx .crt-pick { display: grid; gap: 8px; }
+:root:root .fx .crt-pick-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+:root:root .fx .crt-pick-head > span { font-weight: 700; font-size: .86rem; color: var(--fx-ink-2); }
+:root:root .fx .crt-pick-refresh {
+  font: inherit; font-size: .78rem; font-weight: 700; cursor: pointer; white-space: nowrap;
+  padding: 6px 12px; border-radius: 999px; border: 1px solid var(--fx-line); background: var(--fx-surface); color: var(--fx-ink-2);
+}
+:root:root .fx .crt-pick-refresh:hover:not(:disabled) { border-color: var(--fx-line-2); color: var(--fx-ink); }
+:root:root .fx .crt-pick-refresh:focus-visible { outline: 2px solid var(--fx-navy); outline-offset: 2px; }
+:root:root .fx .crt-pick-refresh:disabled { opacity: .6; cursor: default; }
+:root:root .fx .crt-pick-list {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr)); gap: 10px;
+  max-height: 330px; overflow-y: auto; padding: 2px;
+}
+:root:root .fx .crt-pick-item {
+  display: grid; gap: 5px; align-content: start; text-align: start; font: inherit; color: var(--fx-ink);
+  padding: 6px; border-radius: 12px; border: 1.5px solid var(--fx-line); background: var(--fx-surface); cursor: pointer;
+  position: relative; transition: border-color .15s, box-shadow .15s;
+}
+:root:root .fx .crt-pick-item:hover:not(:disabled) { border-color: var(--fx-line-2); }
+:root:root .fx .crt-pick-item:focus-visible { outline: 2px solid var(--fx-navy); outline-offset: 2px; }
+:root:root .fx .crt-pick-item.on { border-color: var(--fx-navy); box-shadow: 0 0 0 3px var(--fx-navy-soft); }
+:root:root .fx .crt-pick-item.on::after {
+  content: '✓'; position: absolute; top: 10px; inset-inline-start: 10px; width: 22px; height: 22px; border-radius: 50%;
+  display: grid; place-items: center; font-size: .75rem; font-weight: 800; background: var(--fx-navy); color: var(--fx-surface);
+}
+:root:root .fx .crt-pick-item .crt-thumb { border-radius: 8px; }
+:root:root .fx .crt-pick-item b { font-size: .78rem; line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+:root:root .fx .crt-pick-item small { font-size: .7rem; color: var(--fx-ink-3); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+:root:root .fx .crt-pick-item small em { font-style: normal; font-weight: 800; color: var(--fx-red-ink); background: var(--fx-red-soft); padding: 1px 7px; border-radius: 999px; }
+:root:root .fx .crt-pick-ph { font-size: 1.6rem; }
+:root:root .fx .crt-pick-warn { margin: 0; font-size: .78rem; color: var(--fx-red-ink); }
+:root:root .fx .crt-pick-hint { font-size: .75rem; color: var(--fx-ink-3); }
+
+/* Workshop details (الورش): «🎓 تصميم الشهادة» panel. */
+:root:root .fx .wsv2-cert-design {
+  margin: 14px 0; padding: 14px 16px; border-radius: 14px;
+  border: 1px solid var(--fx-line); background: var(--fx-surface-2);
 }

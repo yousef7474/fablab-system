@@ -20,6 +20,8 @@ router.post('/students/:id/send-survey', adminAuth, controller.sendSurveyOne);
 router.get('/:id/survey-results', adminAuth, controller.getSurveyResults);
 router.post('/:id/send-surveys', adminAuth, controller.sendSurveys);
 router.get('/students/:id/certificate-pdf', adminAuth, controller.downloadCertificatePdf);
+router.get('/students/:id/certificate-html', adminAuth, controller.certificateHtml);
+router.put('/:id/certificate-design', adminAuth, controller.setCertificateDesign);
 router.get('/students/:id/invoice-pdf', adminAuth, controller.downloadInvoicePdf);
 router.get('/students/:id/attendance-id', adminAuth, controller.getAttendanceIdHtml);
 

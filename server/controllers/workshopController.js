@@ -1750,6 +1750,43 @@ exports.clearWorkshopAttendanceToday = async (req, res) => {
 };
 
 // Download certificate as PDF
+// PUT /workshops/:id/certificate-design { templateId } — the design its
+// students' certificates use (print, PDF, email); '' / null = the classic one.
+exports.setCertificateDesign = async (req, res) => {
+  try {
+    const w = await Workshop.findByPk(req.params.id);
+    if (!w) return res.status(404).json({ message: 'Workshop not found', messageAr: 'الورشة غير موجودة' });
+    const raw = req.body ? req.body.templateId : null;
+    const id = raw == null || raw === '' ? null : String(raw).slice(0, 64);
+    if (id && !(await require('./certificateController').isTemplateId(id))) {
+      return res.status(400).json({ message: 'Design not found', messageAr: 'التصميم غير موجود — ربما حُذف، حدّث القائمة' });
+    }
+    await w.update({ certificateTemplateId: id });
+    res.json({ workshopId: w.workshopId, certificateTemplateId: id });
+  } catch (error) {
+    console.error('Error setting the certificate design:', error);
+    res.status(500).json({ message: 'Server error', messageAr: 'خطأ في الخادم' });
+  }
+};
+
+// GET /workshops/students/:id/certificate-html — the student's certificate
+// in the workshop's design, ready to print (409 when the workshop uses the
+// classic certificate, printed by the admin page itself).
+exports.certificateHtml = async (req, res) => {
+  try {
+    const student = await WorkshopStudent.findByPk(req.params.id, { include: [{ model: Workshop, as: 'workshop' }] });
+    if (!student) return res.status(404).json({ message: 'Student not found', messageAr: 'الطالب غير موجود' });
+    const blocked = survey.certificateBlock(student, student.workshop);
+    if (blocked) return res.status(400).json(blocked);
+    const designed = await require('./certificateController').workshopCertificate(student, student.workshop, { autoPrint: req.query.print !== '0' });
+    if (!designed) return res.status(409).json({ message: 'Classic certificate', messageAr: 'الورشة تستخدم الشهادة الكلاسيكية' });
+    res.set('Content-Type', 'text/html; charset=utf-8').set('Cache-Control', 'no-store').send(designed.html);
+  } catch (error) {
+    console.error('Error rendering the certificate:', error);
+    res.status(500).json({ message: 'Server error', messageAr: 'خطأ في الخادم' });
+  }
+};
+
 exports.downloadCertificatePdf = async (req, res) => {
   try {
     const { id } = req.params;
@@ -1767,6 +1804,17 @@ exports.downloadCertificatePdf = async (req, res) => {
     const attendedDays = Array.isArray(student.attendanceDates) ? student.attendanceDates.length : 0;
     const startDateF = student.workshop.startDate ? student.workshop.startDate.split('-').reverse().join('/') : '';
     const workshop = student.workshop;
+
+    // The design chosen for the workshop («تصميم الشهادة»), unless plain.
+    if (!(req.query.plain === '1' || req.query.plain === 'true')) {
+      const designed = await require('./certificateController').workshopCertificate(student, workshop);
+      if (designed) {
+        const { generatePdfFromHtml } = require('../utils/pdfGenerator');
+        const pdf = await generatePdfFromHtml(designed.html, { landscape: designed.landscape });
+        res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="certificate.pdf"; filename*=UTF-8''${encodeURIComponent(`شهادة - ${name}.pdf`)}`, 'Content-Length': pdf.length });
+        return res.end(pdf);
+      }
+    }
 
     // "Plain" mode = content-only, meant to be printed on top of a
     // preprinted A4 landscape shell that already has the letterhead,
