@@ -14,7 +14,9 @@ import '../../ExecutionPlans/Plans.css';
 // (read-only here; unlink it to type one).
 // costKit — in a training kit: the cost is the registration fee the
 // manager sets in the kit's finance form ({ value: '150 ريال' | '' }).
-const MediaFormFields = ({ f, base, c, locked, images, datesOptional = false, costFrom = '', costKit = null }) => {
+// fixedAxes — in a training kit: the axes are the kit's general objectives
+// (titles read-only, kept in step by the kit; the description is free).
+const MediaFormFields = ({ f, base, c, locked, images, datesOptional = false, costFrom = '', costKit = null, fixedAxes = false }) => {
   const p = (k) => `${base}.${k}`;
   // In a training kit the dates and times are optional (not known yet).
   const dReq = datesOptional ? 0 : 1;
@@ -43,20 +45,23 @@ const MediaFormFields = ({ f, base, c, locked, images, datesOptional = false, co
       </div>
 
       <div className="ep-sub">
-        <div className="ep-sub-head"><b>المحاور</b><span className="tk-req">*</span><small>عنوان كل محور ووصف مختصر لما يحدث فيه.</small></div>
+        <div className="ep-sub-head"><b>المحاور</b><span className="tk-req">*</span><small>{fixedAxes ? 'المحاور هي الأهداف العامة للحقيبة — تتغير بتغييرها في «بطاقة البرنامج». أضف لكل محور وصفًا مختصرًا للإعلان (اختياري).' : 'عنوان كل محور ووصف مختصر لما يحدث فيه.'}</small></div>
         <div className="ep-axes" id={c.id(p('axes'))}>
+          {fixedAxes && !f.axes.length && <p className="tk-empty">اكتب الأهداف العامة في «بطاقة البرنامج ← أهداف البرنامج»، فتظهر هنا محاورَ للإعلان.</p>}
           {f.axes.map((a, j) => (
             <div className="ep-axis" key={a.id}>
               <span className="ep-pn">{j + 1}</span>
               <div className="ep-axis-body">
-                {c.text(p(`axes.${j}.title`), { ph: 'عنوان المحور — مثال: القص والحفر باستخدام آلة الليزر', label: `عنوان المحور ${j + 1}` })}
-                {c.area(p(`axes.${j}.desc`), { ph: 'وصف مختصر', label: `وصف المحور ${j + 1}` })}
+                {fixedAxes
+                  ? <p className="ep-axis-fixed" title="من الأهداف العامة للحقيبة">🎯 {a.title}</p>
+                  : c.text(p(`axes.${j}.title`), { ph: 'عنوان المحور — مثال: القص والحفر باستخدام آلة الليزر', label: `عنوان المحور ${j + 1}` })}
+                {c.area(p(`axes.${j}.desc`), { ph: fixedAxes ? 'وصف مختصر للإعلان (اختياري)' : 'وصف مختصر', label: `وصف المحور ${j + 1}` })}
               </div>
-              {!locked && <button type="button" className="tk-ibtn danger" onClick={() => c.update(n => { c.get(n, base).axes.splice(j, 1); })} aria-label={`حذف المحور ${j + 1}`} title="حذف المحور">🗑</button>}
+              {!locked && !fixedAxes && <button type="button" className="tk-ibtn danger" onClick={() => c.update(n => { c.get(n, base).axes.splice(j, 1); })} aria-label={`حذف المحور ${j + 1}`} title="حذف المحور">🗑</button>}
             </div>
           ))}
         </div>
-        {!locked && <div className="tk-list-foot"><button type="button" className="tk-add" onClick={() => c.update(n => { c.get(n, base).axes.push(makeAxis()); })}>＋ إضافة محور</button></div>}
+        {!locked && !fixedAxes && <div className="tk-list-foot"><button type="button" className="tk-add" onClick={() => c.update(n => { c.get(n, base).axes.push(makeAxis()); })}>＋ إضافة محور</button></div>}
       </div>
 
       <div className="ep-sub">

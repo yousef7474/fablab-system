@@ -199,7 +199,7 @@ const ProjectManagerBoard = () => {
                 <span className="emp-tab-label">{t.label}</span>
                 {t.key === 'notifications' && unread > 0 && <span className="c" title="غير مقروءة">{unread > 99 ? '99+' : unread}</span>}
                 {t.key === 'custody' && custodyWaiting > 0 && <span className="c" title="بانتظار الاعتماد">{custodyWaiting}</span>}
-                {t.key === 'objectives' && objWaiting > 0 && <span className="c" title="ورش انتهت بانتظار قياس أهدافها">{objWaiting}</span>}
+                {t.key === 'objectives' && objWaiting > 0 && <span className="c" title="ورش انتهت بانتظار تقييمك لأهدافها">{objWaiting}</span>}
                 {t.key === 'support' && supportOpen > 0 && <span className="c" title="بانتظار القرار">{supportOpen}</span>}
                 {t.key === 'chat' && chatUnread > 0 && <span className="c" title="رسائل غير مقروءة">{chatUnread > 99 ? '99+' : chatUnread}</span>}
               </button>

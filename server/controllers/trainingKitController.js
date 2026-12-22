@@ -9,6 +9,7 @@ const { checkKitObjectives } = require('../utils/objectiveCheck');
 const { renderKitDocument, renderKitPart, fmtKitNo } = require('../utils/trainingKitDoc');
 const { financeMissing } = require('../utils/trainingKitForms');
 const { mediaMissing } = require('../utils/mediaFormDoc');
+const { checkName, blockMessage } = require('../utils/marketingNames');
 const { createReviewFlow, pmStatus, requirePM, adminSettings, adminSaveSettings, sendMail, commentBox, esc } = require('./reviewFlow');
 
 const titleOf = (data) => String(data?.card?.name || '').trim().slice(0, 250) || null;
@@ -30,13 +31,20 @@ const KIT_MEDIA = { datesOptional: true, costFromFinance: true };
 // workshops),
 // and the objectives must follow the rules: each general objective written
 // and detailed into two or more objectives, each a single measurable
-// behaviour (utils/objectiveCheck.js — the editor runs the same check).
+// behaviour and not a manufacturing step (utils/objectiveCheck.js — the
+// editor runs the same check). The marketing name is required and must not
+// be the same as, or similar to, the name of a kit already sent
+// (utils/marketingNames.js).
 const checkSubmit = async (d) => {
   const oc = checkKitObjectives(d.data?.card);
   if (oc.blocking.length) {
     const first = oc.blocking.slice(0, 3).map(b => `• ${b.msg}`).join('\n');
     return { status: 400, message: 'Objectives need fixing', messageAr: `صحّح صياغة الأهداف قبل إرسال الحقيبة (${oc.blocking.length}):\n${first}` };
   }
+  const mname = String(d.data?.card?.marketingName || '').trim();
+  if (!mname) return { status: 400, message: 'Marketing name required', messageAr: 'اختر المسمى التسويقي للحقيبة قبل إرسالها — يمكنك طلب 3 اقتراحات بالذكاء الاصطناعي بجانب الخانة' };
+  const mc = await checkName(mname, d.kitId);
+  if (mc.blocking) return { status: 409, message: 'Marketing name taken', messageAr: blockMessage(mc) };
   const forms = d.data?.forms || {};
   const miss = [];
   if (financeMissing(forms.finance).length) miss.push(`«${FIN_LABEL}»`);
@@ -234,8 +242,28 @@ const adminSaveEditWindow = async (req, res) => {
   } catch (err) { console.error('kits edit window save:', err); res.status(500).json({ message: 'Server error' }); }
 };
 
+// ── Marketing name check (utils/marketingNames.js) ──
+// The employee, as they type: POST /mine/:id/marketing-check { name }.
+const myMarketingCheck = async (req, res) => {
+  try {
+    const d = await TrainingKit.findOne({ where: { kitId: req.params.id, employeeId: req.employee.employeeId }, attributes: ['kitId'] });
+    if (!d) return res.status(404).json({ message: 'Not found', messageAr: 'الحقيبة غير موجودة' });
+    const r = await checkName(String(req.body?.name || '').slice(0, 200), d.kitId);
+    res.json({ ...r, message: blockMessage(r) });
+  } catch (err) { console.error('kits marketing check:', err); res.status(500).json({ message: 'Server error' }); }
+};
+// The reviewers (project manager, manager): the kit's current name.
+const reviewMarketingCheck = async (req, res) => {
+  try {
+    const d = await TrainingKit.findByPk(req.params.id, { attributes: ['kitId', 'data'] });
+    if (!d) return res.status(404).json({ message: 'Not found', messageAr: 'الحقيبة غير موجودة' });
+    const r = await checkName(d.data?.card?.marketingName, d.kitId);
+    res.json({ ...r, message: blockMessage(r) });
+  } catch (err) { console.error('kits marketing check:', err); res.status(500).json({ message: 'Server error' }); }
+};
+
 module.exports = {
   ...flow, pmStatus, requirePM, adminSettings, adminSaveSettings,
   pmActivity: activityFor('pm'), adminActivity: activityFor('manager'), myActivitySeen, myActivityCount,
-  adminEditWindow, adminSaveEditWindow
+  adminEditWindow, adminSaveEditWindow, myMarketingCheck, reviewMarketingCheck
 };

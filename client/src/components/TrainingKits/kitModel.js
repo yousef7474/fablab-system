@@ -5,7 +5,7 @@
 // The attachment forms (data.forms) are defined in kitForms.js.
 import { FORM_OF, blankForms, normalizeForms, analyzeForm, flattenForms } from './kitForms';
 import { uid, has, num, getPath, setPath } from './kitUtil';
-import { checkKitObjectives } from './objectiveCheck';
+import { checkKitObjectives, goalAxes } from './objectiveCheck';
 
 export { uid, has, num, getPath, setPath };
 const NF = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
@@ -64,6 +64,7 @@ export const CHECKS = [
   { t: 'جميع الحقول الأساسية مكتملة', g: ['fields'] },
   { t: 'الأهداف مفصّلة وكل هدف واحد وقابل للقياس — شرط للإرسال', g: ['objectives'] },
   { t: 'المخرجات موصوفة وصورها مرفقة', g: ['outputs'] },
+  { t: 'كل هدف مرتبط بمخرج يثبته ونتيجة قابلة للقياس، وكل مخرج يقيس هدفًا', g: ['measures'] },
   { t: 'خطة الأيام مرتبطة بالأهداف والمخرجات', g: ['plan'] },
   { t: 'الاحتياجات محسوبة حسب عدد المشاركين', g: ['needs'] },
   { t: 'جميع الملفات مرفقة ومجربة', g: ['files'], manual: 'filesTested', ml: 'تمت تجربة جميع الملفات المرفقة' },
@@ -87,7 +88,12 @@ export const MAKE = {
   goal: () => ({ id: uid(), text: '' }),
   objective: (goalId = '') => ({ id: uid(), text: '', goalId }),
   output: () => ({ id: uid(), name: '', type: '', desc: '', count: '', owner: '' }),
-  measure: () => ({ id: uid(), outputId: '', what: '', result: '', proof: '' }),
+  // قياس الأهداف عبر المخرجات: one row per detailed objective — the
+  // outputs that prove it, the result required and how it is proved
+  // (syncKit keeps the rows in step with the objectives). Older kits had
+  // rows per output (outputId, what) — shown apart until moved to an
+  // objective.
+  measure: (objectiveId = '') => ({ id: uid(), objectiveId, outputIds: [], result: '', proof: '', outputId: '', what: '' }),
   image: () => ({ id: uid(), outputId: '', fileId: '', name: '', caption: '' }),
   day: () => ({ id: uid(), learn: '', topics: '', objectives: [], outputs: [], execution: '', verify: '' }),
   staff: () => ({ id: uid(), role: '', fixed: false, count: '', expertise: '', tasks: '' }),
@@ -102,7 +108,7 @@ export const blankState = () => ({
     author: '', version: '', versionDate: '', costPerson: '', costGroup: '', costNote: '', setup: '', other: ''
   },
   outputs: [MAKE.output()],
-  measures: [MAKE.measure()],
+  measures: [],
   images: [],
   plan: [MAKE.day()],
   staff: STAFF.map(r => ({ ...MAKE.staff(), role: r, fixed: true })),
@@ -136,7 +142,11 @@ export const normalize = (d) => {
   if (!s.card.objectives.length) s.card.objectives = [MAKE.objective(s.card.goals[0].id)];
   if (!s.card.category) s.card.category = 'training';
   s.outputs = list(d.outputs, MAKE.output, b.outputs);
-  s.measures = list(d.measures, MAKE.measure, b.measures);
+  s.measures = list(d.measures, MAKE.measure, []);
+  s.measures.forEach(m => {
+    if (!Array.isArray(m.outputIds)) m.outputIds = [];
+    if (m.objectiveId && !m.outputIds.length && m.outputId) m.outputIds = [m.outputId];
+  });
   s.images = list(d.images, MAKE.image, []).filter(x => x.fileId);
   s.plan = list(d.plan, MAKE.day, b.plan);
   s.plan.forEach(p => { if (!Array.isArray(p.objectives)) p.objectives = []; if (!Array.isArray(p.outputs)) p.outputs = []; });
@@ -150,8 +160,25 @@ export const normalize = (d) => {
     return x;
   });
   s.forms = normalizeForms(d.forms, s);
+  return syncKit(s);
+};
+
+// Kept in step on every change (the editor's update) and on load:
+//   • one measurement row per detailed objective, in objective order,
+//     then the older per-output rows that still hold something;
+//   • links only to outputs that exist;
+//   • the media form's axes = the general objectives (goalAxes).
+export const syncKit = (s) => {
+  const rows = Array.isArray(s.measures) ? s.measures : [];
+  const byObj = new Map(rows.filter(m => m && m.objectiveId).map(m => [m.objectiveId, m]));
+  const legacy = rows.filter(m => m && !m.objectiveId && (has(m.what) || has(m.result) || has(m.proof)));
+  const outIds = new Set(s.outputs.map(o => o.id));
+  s.measures = [...s.card.objectives.map(o => byObj.get(o.id) || MAKE.measure(o.id)), ...legacy];
+  s.measures.forEach(m => { m.outputIds = (Array.isArray(m.outputIds) ? m.outputIds : []).filter(x => outIds.has(x)); });
+  if (s.forms && s.forms.media) s.forms.media.axes = goalAxes(s.card, s.forms.media.axes);
   return s;
 };
+export const measureOf = (s, objectiveId) => s.measures.find(m => m.objectiveId === objectiveId) || null;
 
 // Derived numbers used by the editor and its checks.
 export const derive = (s) => {
@@ -180,7 +207,7 @@ export const analyze = (s) => {
     x.total++;
     if (ok) x.done++; else issues.push({ sec: k, text, target, group });
   };
-  [['name', 'المسمى العلمي للبرنامج'], ['description', 'وصف البرنامج التدريبي'], ['type', 'نوع البرنامج'], ['level', 'المستوى'], ['practical', 'نوع التطبيق العملي'],
+  [['name', 'المسمى العلمي للبرنامج'], ['marketingName', 'المسمى التسويقي'], ['description', 'وصف البرنامج التدريبي'], ['type', 'نوع البرنامج'], ['level', 'المستوى'], ['practical', 'نوع التطبيق العملي'],
     ['delivery', 'آلية تقديم البرنامج'], ['language', 'لغة البرنامج'], ['primaryDomain', 'المجال الأساسي'], ['tools', 'الأجهزة والبرامج'], ['target', 'الفئة المستهدفة'],
     ['ageMin', 'الحد الأدنى للعمر'], ['ageMax', 'الحد الأعلى للعمر'], ['partMin', 'الحد الأدنى للمشاركين'], ['partMax', 'الحد الأعلى للمشاركين'],
     ['days', 'عدد أيام البرنامج'], ['hours', 'الساعات اليومية'], ['prereq', 'شروط الالتحاق'], ['author', 'مُعدّ المحتوى العلمي'], ['version', 'رقم الإصدار']]
@@ -205,10 +232,18 @@ export const analyze = (s) => {
     const code = `م${i + 1}`;
     const miss = [['name', 'الاسم'], ['type', 'النوع'], ['count', 'العدد'], ['owner', 'الملكية'], ['desc', 'الوصف']].filter(f => !has(o[f[0]]));
     chk('outputs', !miss.length, `المخرج ${code}: أكمل ${miss.map(f => f[1]).join('، ')}`, idOf(`outputs.${i}.${miss[0] ? miss[0][0] : 'name'}`), 'outputs');
-    chk('outputs', s.measures.some(m => m.outputId === o.id && has(m.what) && has(m.result) && has(m.proof)), `المخرج ${code} يحتاج معيار قياس مكتملًا`, 'tk-list-measures', 'measures');
     if (isTech(o.type)) chk('outputs', s.images.some(im => im.outputId === o.id), `المخرج ${code} تقني ويحتاج صورة مرجعية`, 'tk-list-images', 'outputs');
   });
-  s.measures.forEach((m, i) => { if (!m.outputId && (has(m.what) || has(m.result) || has(m.proof))) chk('outputs', false, `حدد المخرج المرتبط بمعيار القياس ${i + 1}`, idOf(`measures.${i}.outputId`), 'measures'); });
+  // Measuring the objectives through the outputs: every objective proved
+  // by an output with a measurable result, every output measuring one.
+  c.objectives.forEach((o, i) => {
+    if (!has(o.text)) return;
+    const mi = s.measures.findIndex(m => m.objectiveId === o.id);
+    const m = s.measures[mi] || {};
+    const miss = [[!(m.outputIds || []).length, 'المخرج الذي يثبته', 'outputIds'], [!has(m.result), 'النتيجة المطلوبة', 'result'], [!has(m.proof), 'كيف نثبت تحققه', 'proof']].filter(x => x[0]);
+    chk('outputs', !miss.length, `الهدف ه${i + 1}: حدد ${miss.map(x => x[1]).join('، ')}`, miss.length && mi >= 0 ? idOf(`measures.${mi}.${miss[0][2]}`) : 'tk-list-measures', 'measures');
+  });
+  s.outputs.forEach((o, i) => chk('outputs', s.measures.some(m => m.objectiveId && m.outputIds.includes(o.id)), `المخرج م${i + 1} لا يقيس أي هدف — اربطه بهدف في «قياس الأهداف عبر المخرجات»`, 'tk-list-measures', 'measures'));
   s.images.forEach((im, i) => { if (!im.outputId) chk('outputs', false, `حدد رقم المخرج للصورة ${i + 1}`, idOf(`images.${i}.outputId`), 'outputs'); });
 
   const d = num(c.days);
@@ -289,6 +324,13 @@ export const flatten = (raw) => {
   s.outputs.forEach((o, i) => Object.entries(OUT).forEach(([k, l]) => put(`out.${o.id}.${k}`, `المخرجات › م${i + 1} › ${l}`, o[k])));
   const MS = { what: 'ما الذي سنقيسه', result: 'النتيجة المطلوبة', proof: 'كيف نثبت تحققها' };
   s.measures.forEach((m, i) => {
+    if (m.objectiveId) {
+      const code = objCode(m.objectiveId);
+      put(`ms.${m.id}.outs`, `قياس الأهداف › ${code} › المخرجات`, m.outputIds.map(outCode));
+      put(`ms.${m.id}.result`, `قياس الأهداف › ${code} › النتيجة المطلوبة`, m.result);
+      put(`ms.${m.id}.proof`, `قياس الأهداف › ${code} › كيف نثبت تحققه`, m.proof);
+      return;
+    }
     put(`ms.${m.id}.out`, `قياس المخرجات › معيار ${i + 1} › المخرج`, outCode(m.outputId));
     Object.entries(MS).forEach(([k, l]) => put(`ms.${m.id}.${k}`, `قياس المخرجات › معيار ${i + 1} › ${l}`, m[k]));
   });

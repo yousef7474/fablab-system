@@ -81,8 +81,8 @@ const formSkeleton = (key, s) => {
 };
 
 const KIT_SECTIONS = {
-  card: { label: 'بطاقة البرنامج', get: (s) => ({ card: s.card }), hint: 'عدد أيام البرنامج card.days والساعات اليومية card.hours أرقام. الأهداف: هدف عام أو اثنان في card.goals ({id, text})، ولكل هدف عام هدفان تفصيليان أو أكثر في card.objectives ({id, text, goalId} حيث goalId معرّف الهدف العام). كل هدف تفصيلي سلوك واحد قابل للقياس: «أن + فعل واحد يمكن ملاحظته + المحتوى + معيار الأداء» — بلا «و» تربط فعلين، وبلا أفعال مثل يفهم/يعرف/يتعرف/يكتسب، وبلا موضوعات عامة مثل السلامة أو التعليم وحدها.' },
-  outputs: { label: 'المخرجات ومعايير قياسها', get: (s) => ({ outputs: s.outputs, measures: s.measures }), hint: 'لكل مخرج معيار قياس واحد على الأقل في measures مرتبط به عبر outputId.' },
+  card: { label: 'بطاقة البرنامج', get: (s) => ({ card: s.card }), hint: 'عدد أيام البرنامج card.days والساعات اليومية card.hours أرقام. الأهداف: هدف عام أو اثنان في card.goals ({id, text})، ولكل هدف عام هدفان تفصيليان أو أكثر في card.objectives ({id, text, goalId} حيث goalId معرّف الهدف العام). كل هدف تفصيلي سلوك واحد قابل للقياس: «أن + فعل واحد يمكن ملاحظته + المحتوى + معيار الأداء» — بلا «و» تربط فعلين، وبلا أفعال مثل يفهم/يعرف/يتعرف/يكتسب، وبلا موضوعات عامة مثل السلامة أو التعليم وحدها، وليس خطوة تصنيع (يقص/يطبع/يلصق/يجمّع/يركّب القطع) ولا تصنيع منتج (يصنع/ينتج) — بل المهارة أو القرار وراءها. الأهداف العامة تصبح محاور الإعلان، فاكتبها جملًا واضحة. المسمى التسويقي card.marketingName لا تملأه (يختاره الموظف من اقتراحات خاصة).' },
+  outputs: { label: 'المخرجات وقياس الأهداف عبرها', get: (s) => ({ outputs: s.outputs, measures: s.measures }), hint: 'measures صف لكل هدف تفصيلي (objectiveId معرّف الهدف — لا تضف صفوفًا ولا تحذفها ولا تغيّر objectiveId): املأ outputIds بمعرّفات المخرجات التي تثبت تحقق الهدف، وresult النتيجة المطلوبة القابلة للقياس، وproof كيف نثبت تحققه. كل مخرج يجب أن يظهر في outputIds لهدف واحد على الأقل. اترك outputId و what فارغين.' },
   plan: { label: 'خطة التنفيذ', get: (s) => ({ plan: s.plan }), hint: 'عدد أيام الخطة يساوي card.days. اربط كل يوم بأهداف (objectives: معرّفات الأهداف) ومخرجات (outputs: معرّفات المخرجات) بحيث يغطي كل هدف وكل مخرج يومًا واحدًا على الأقل.' },
   resources: { label: 'الاحتياجات والموارد', get: (s) => ({ staff: s.staff, needs: s.needs, readiness: s.readiness }), hint: 'الاحتياجات المادية والتقنية بالكميات حسب أساس الحساب basis. بنود الجاهزية ثابتة: املأ prepare و lead لكل بند.' },
   approval: { label: 'الشهادة', get: (s) => ({ cert: s.cert }) }
@@ -110,6 +110,8 @@ export const AI_FORMS = Object.keys(FORM_HINTS);
 export const importTemplate = () => {
   const b = blankState();
   ['attachments', 'images', 'manual', 'v'].forEach(k => delete b[k]);
+  // one measurement row per objective (the shape for the AI to follow)
+  b.measures = b.card.objectives.map(o => ({ id: uid(), objectiveId: o.id, outputIds: [], result: '', proof: '' }));
   delete b.forms.finance; delete b.forms.media;
   return stripFiles(b);
 };
@@ -176,7 +178,11 @@ const sanitize = (raw) => {
   const objIds = new Set(s.card.objectives.map(o => o.id));
   const outIds = new Set(s.outputs.map(o => o.id));
   s.plan.forEach(d => { d.objectives = d.objectives.filter(x => objIds.has(x)); d.outputs = d.outputs.filter(x => outIds.has(x)); });
-  s.measures.forEach(m => { if (m.outputId && !outIds.has(m.outputId)) m.outputId = ''; });
+  s.measures.forEach(m => {
+    if (m.outputId && !outIds.has(m.outputId)) m.outputId = '';
+    if (m.objectiveId && !objIds.has(m.objectiveId)) m.objectiveId = '';
+    m.outputIds = (Array.isArray(m.outputIds) ? m.outputIds : []).filter(x => outIds.has(x));
+  });
   const pick = (v, list) => (list.includes(v) ? v : '');
   const c = s.card;
   c.type = pick(c.type, OPT.type); c.level = pick(c.level, OPT.level); c.practical = pick(c.practical, OPT.practical);

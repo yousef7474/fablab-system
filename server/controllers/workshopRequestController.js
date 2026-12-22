@@ -14,6 +14,7 @@ const { renderWorkshopRequestDocument, fmtWrNo, fmtKitNo } = require('../utils/w
 const { fmtReqNo } = require('../utils/financialRequestDoc');
 const { financeMissing } = require('../utils/trainingKitForms');
 const { itemsFromKit } = require('../utils/workshopObjectives');
+const { goalAxes } = require('../utils/objectiveCheck');
 const { createReviewFlow } = require('./reviewFlow');
 const financeFlow = require('./financialRequestController');
 
@@ -171,7 +172,9 @@ const issueFinance = async ({ doc, employee, transaction }) => {
   };
   data.source = { kind: 'workshop', workshopRequestId: doc.requestId, wrNo, kitId: kit.kitId, kitNo };
   const media = kd.forms?.media;
-  const issued = { ...data, ad: media ? { wanted: 'yes', form: { ...adFormFor(media, d), images: [] } } : { wanted: 'no' } };
+  // The ad's axes are the kit's general objectives (objectiveCheck.goalAxes).
+  const axes = media ? goalAxes(kd.card, media.axes) : [];
+  const issued = { ...data, ad: media ? { wanted: 'yes', form: { ...adFormFor(media, d), ...(axes.length ? { axes } : {}), images: [] } } : { wanted: 'no' } };
   const fr = await financeFlow._issue({
     employeeId: doc.employeeId,
     data: issued,
@@ -222,7 +225,8 @@ const onApproved = async ({ doc, version, reviewer, transaction }) => {
     const kit = await TrainingKit.findByPk(d.kit.kitId, { paranoid: false, transaction });
     const vn = Number(d.kit.approvedVersion) || kit?.approvedVersion;
     const kv = vn ? await TrainingKitVersion.findOne({ where: { kitId: d.kit.kitId, versionNumber: vn }, transaction }) : null;
-    const items = itemsFromKit((kv && kv.data && kv.data.card) || kit?.data?.card);
+    const kd = (kv && kv.data && kv.data.card) ? kv.data : kit?.data;
+    const items = itemsFromKit(kd?.card, kd);
     if (items.length) objectivesEval = { items };
   }
   const price = num(d.price);

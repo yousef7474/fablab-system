@@ -1,5 +1,7 @@
 /* «قياس تحقق الأهداف» — sits in the admin's workshop details and the
-   «قياس أهداف الورش» board (dark or light): colours mix with the text colour. */
+   «قياس أهداف الورش» board (dark or light): colours mix with the text colour.
+   Two evaluations per objective (إدارة المشاريع، المدير) and the final
+   percentage, their average. */
 .wobj {
   --wobj-line: color-mix(in srgb, currentColor 14%, transparent);
   --wobj-soft: color-mix(in srgb, currentColor 5%, transparent);
@@ -18,13 +20,17 @@
 .wobj-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .wobj-head h4 { margin: 0 0 4px; font-size: 1rem; border: none; padding: 0; }
 .wobj-head p { margin: 0; font-size: .82rem; color: var(--wobj-mute); max-width: 560px; line-height: 1.6; }
-.wobj-sum { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; }
-.wobj-sum li { font-size: .78rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--wobj-line); }
-.wobj-sum .full { color: var(--wobj-full); border-color: color-mix(in srgb, var(--wobj-full) 35%, transparent); }
-.wobj-sum .partial { color: var(--wobj-partial); border-color: color-mix(in srgb, var(--wobj-partial) 35%, transparent); }
-.wobj-sum .none { color: var(--wobj-none); border-color: color-mix(in srgb, var(--wobj-none) 35%, transparent); }
-.wobj-sum .pending { color: var(--wobj-mute); }
-.wobj-sum .pct { background: color-mix(in srgb, currentColor 10%, transparent); }
+.wobj-final { display: grid; justify-items: center; gap: 2px; min-width: 120px; padding: 8px 14px; border-radius: 14px; border: 1px solid var(--wobj-line); background: color-mix(in srgb, currentColor 6%, transparent); text-align: center; }
+.wobj-final small { font-size: .72rem; color: var(--wobj-mute); font-weight: 700; }
+.wobj-final b { font-size: 1.45rem; line-height: 1.1; }
+.wobj-final span { font-size: .78rem; font-weight: 700; color: var(--wobj-partial); }
+.wobj-sum { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; padding: 0; }
+.wobj-esum { display: inline-flex; align-items: baseline; gap: 8px; font-size: .8rem; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--wobj-line); }
+.wobj-esum b { font-weight: 800; }
+.wobj-esum span { font-weight: 800; }
+.wobj-esum small { font-weight: 600; color: var(--wobj-mute); }
+.wobj-esum .muted { color: var(--wobj-mute); font-weight: 600; }
+.wobj-esum.done { border-color: color-mix(in srgb, var(--wobj-full) 45%, transparent); }
 .wobj-empty { margin: 4px 0; font-size: .85rem; color: var(--wobj-mute); }
 .wobj-group + .wobj-group { margin-top: 12px; }
 .wobj-goal { margin: 6px 0; font-size: .88rem; line-height: 1.6; }
@@ -48,6 +54,20 @@
 .wobj-opt.full.on { background: var(--wobj-full); border-color: var(--wobj-full); color: #fff; }
 .wobj-opt.partial.on { background: var(--wobj-partial); border-color: var(--wobj-partial); color: #fff; }
 .wobj-opt.none.on { background: var(--wobj-none); border-color: var(--wobj-none); color: #fff; }
+.wobj-avg { font-size: .74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, currentColor 10%, transparent); white-space: nowrap; }
+.wobj-link { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; font-size: .78rem; line-height: 1.6; color: var(--wobj-mute); }
+.wobj-evals { display: grid; gap: 6px; margin-top: 8px; }
+.wobj-eval { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 8px; border-radius: 10px; background: color-mix(in srgb, currentColor 4%, transparent); }
+.wobj-eval.mine { background: color-mix(in srgb, currentColor 7%, transparent); }
+.wobj-who { font-size: .75rem; font-weight: 800; min-width: 92px; color: var(--wobj-mute); }
+.wobj-eval.mine .wobj-who { color: inherit; }
+.wobj-chip { font-size: .76rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--wobj-line); }
+.wobj-chip.full { color: var(--wobj-full); border-color: color-mix(in srgb, var(--wobj-full) 40%, transparent); }
+.wobj-chip.partial { color: var(--wobj-partial); border-color: color-mix(in srgb, var(--wobj-partial) 40%, transparent); }
+.wobj-chip.none { color: var(--wobj-none); border-color: color-mix(in srgb, var(--wobj-none) 40%, transparent); }
+.wobj-chip.pending { color: var(--wobj-mute); border-style: dashed; }
+.wobj-onote { font-size: .76rem; color: var(--wobj-mute); }
+.wobj-eval .wobj-note { flex: 1 1 220px; margin-top: 0; width: auto; }
 .wobj-note {
   width: 100%; box-sizing: border-box; margin-top: 7px; font: inherit; font-size: .8rem;
   padding: 6px 10px; border-radius: 8px; border: 1px dashed var(--wobj-line); background: transparent; color: inherit;
@@ -56,6 +76,8 @@
 .wobj-by { margin: 10px 0 0; font-size: .75rem; color: var(--wobj-mute); }
 @media (max-width: 600px) {
   .wobj { padding: 12px; }
+  .wobj-final { width: 100%; }
+  .wobj-who { min-width: 0; width: 100%; }
   .wobj-opts { width: 100%; }
   .wobj-opt { flex: 1 1 auto; }
 }

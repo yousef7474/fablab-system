@@ -141,6 +141,32 @@ const renderKitDocument = ({ kit, version, data, author, images = {}, files = {}
   const objCode = (id) => { const i = (c.objectives || []).findIndex(o => o.id === id); return i < 0 ? '' : `ه${i + 1}`; };
   const outCode = (id) => { const i = outputs.findIndex(o => o.id === id); return i < 0 ? '' : `م${i + 1}`; };
   const outLabel = (id) => { const i = outputs.findIndex(o => o.id === id); return i < 0 ? '—' : `م${i + 1} — ${esc(outputs[i].name || 'مخرج بلا اسم')}`; };
+  // Measuring the objectives through the outputs: one row per detailed
+  // objective; older kits measured each output (outputId, what) — shown as
+  // they were.
+  const measuresHtml = () => {
+    const rows = Array.isArray(d.measures) ? d.measures : [];
+    const byObj = rows.filter(m => m && m.objectiveId);
+    const old = rows.filter(m => m && !m.objectiveId && (has(m.what) || has(m.result) || has(m.proof)));
+    const objText = (id) => { const o = (c.objectives || []).find(x => x.id === id); return o ? esc(o.text || '') : ''; };
+    const outs = (m) => {
+      const ids = Array.isArray(m.outputIds) && m.outputIds.length ? m.outputIds : (m.outputId ? [m.outputId] : []);
+      return ids.map(outLabel).filter(x => x !== '—').join('<br>') || '<span class="nil">—</span>';
+    };
+    let html = '';
+    if (byObj.length || !old.length) {
+      html += `<h3>قياس الأهداف عبر المخرجات</h3>
+    ${table(['الهدف', 'المخرج الذي يثبته', 'النتيجة المطلوبة', 'كيف نثبت تحققه؟'], (c.objectives || []).filter(o => has(o.text)).map(o => {
+        const m = byObj.find(x => x.objectiveId === o.id) || {};
+        return `<tr><td><b>${objCode(o.id)}</b> ${objText(o.id)}</td><td>${outs(m)}</td><td>${dash(m.result)}</td><td>${dash(m.proof)}</td></tr>`;
+      }))}`;
+    }
+    if (old.length) {
+      html += `<h3>قياس تحقق المخرجات${byObj.length ? ' (معايير سابقة)' : ''}</h3>
+    ${table(['رقم واسم المخرج', 'ما الذي سنقيسه؟', 'النتيجة المطلوبة', 'كيف نثبت تحققها؟'], old.map(m => `<tr><td>${outLabel(m.outputId)}</td><td>${dash(m.what)}</td><td>${dash(m.result)}</td><td>${dash(m.proof)}</td></tr>`))}`;
+    }
+    return html;
+  };
 
   const days = num(c.days); const hours = num(c.hours);
   const pmin = num(c.partMin); const pmax = num(c.partMax); const gs = num(c.groupSize);
@@ -195,8 +221,7 @@ const renderKitDocument = ({ kit, version, data, author, images = {}, files = {}
   const imgs = (d.images || []).filter(im => im.fileId);
   const sec2 = `
     ${table(['رقم', 'اسم المخرج', 'النوع', 'الوصف المختصر', 'العدد', 'الملكية'], outputs.map((o, i) => `<tr><td class="code">م${i + 1}</td><td>${dash(o.name)}</td><td>${dash(o.type)}</td><td>${dash(o.desc)}</td><td>${dash(o.count)}</td><td>${dash(o.owner)}</td></tr>`))}
-    <h3>قياس تحقق المخرجات</h3>
-    ${table(['رقم واسم المخرج', 'ما الذي سنقيسه؟', 'النتيجة المطلوبة', 'كيف نثبت تحققها؟'], (d.measures || []).map(m => `<tr><td>${outLabel(m.outputId)}</td><td>${dash(m.what)}</td><td>${dash(m.result)}</td><td>${dash(m.proof)}</td></tr>`))}
+    ${measuresHtml()}
     <h3>الصور المرجعية للمخرجات التقنية</h3>
     ${imgs.length ? `<div class="imgs">${imgs.map(im => `<figure>${images[im.fileId] ? `<img src="${images[im.fileId]}" alt="">` : '<div class="noimg">الصورة غير متاحة</div>'}<figcaption><b>${esc(outCode(im.outputId) || '—')}</b> ${esc(im.caption || '')}</figcaption></figure>`).join('')}</div>` : '<p class="nil">لا توجد صور مرجعية.</p>'}`;
 

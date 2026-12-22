@@ -31,9 +31,9 @@
 .wob-side { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
 .wob-mini { display: inline-flex; gap: 8px; font-size: 12px; font-weight: 700; font-style: normal; }
 .wob-mini i { font-style: normal; }
-.wob-mini .full { color: #16a34a; }
-.wob-mini .partial { color: #d97706; }
-.wob-mini .none { color: #dc2626; }
+.wob-mini i { color: var(--tk-muted); }
+.wob-mini i.part { color: var(--tk-amber); }
+.wob-mini i.done { color: var(--tk-mint); }
 .wob-chev { color: var(--tk-ink-2); transition: transform .2s; }
 .wob-card.open .wob-chev { transform: rotate(180deg); }
 .wob-body { padding: 0 18px 4px; border-top: 1px dashed var(--tk-line); color: var(--tk-ink); }

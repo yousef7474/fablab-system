@@ -7,7 +7,7 @@
 
 const { computeFinance } = require('./financialRequestDoc');
 const { normalizeMediaForm, mediaBody } = require('./mediaFormDoc');
-const { kitGoals } = require('./objectiveCheck');
+const { kitGoals, goalAxes } = require('./objectiveCheck');
 
 const NF2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const esc = (v) => String(v == null ? '' : v)
@@ -69,6 +69,13 @@ const TECH = ['منتج مصنّع', 'دائرة إلكترونية', 'برنا�
 // ─────────────── What's filled ───────────────
 
 const formOf = (data, key) => obj(obj(data).forms)[key];
+// The media form with its axes = the kit's general objectives (older kits
+// without written goals keep the axes they had).
+const kitMedia = (data) => {
+  const f = normalizeMediaForm(formOf(data, 'media'));
+  const axes = goalAxes(obj(data).card, f.axes);
+  return axes.length ? { ...f, axes } : f;
+};
 
 const started = (key, f) => {
   if (!f || typeof f !== 'object') return false;
@@ -133,7 +140,7 @@ const summaryOf = (data, key) => {
       return `تكلفة البرنامج ${NF2.format(C.cost)} ر.س · المبلغ المطلوب ${NF2.format(C.amount)} ر.س${C.fee != null ? ` · التسجيل ${NF2.format(C.fee)} ر.س` : ''}`;
     }
     case 'media': {
-      const m = normalizeMediaForm(f);
+      const m = kitMedia(data);
       return [esc(m.activity || ''), `${arr(m.axes).filter(a => has(a.title)).length} محاور`, `${m.images.length} صور`, has(m.dueDate) ? `التصميم قبل ${esc(fmtDate(m.dueDate))}` : ''].filter(Boolean).join(' · ');
     }
     default: return null;
@@ -362,7 +369,7 @@ const renderFormBody = (key, data, { images = {}, version = null, audience = nul
     case 'rubric': return renderRubric(data);
     case 'survey': return renderSurvey(data, { internal });
     case 'finance': return renderFinanceSummary(formOf(data, 'finance'));
-    case 'media': return mediaBody(normalizeMediaForm(formOf(data, 'media')), images);
+    case 'media': return mediaBody(kitMedia(data), images);
     default: return null;
   }
 };

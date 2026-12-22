@@ -243,7 +243,7 @@ export const ContentForm = ({ ctx }) => {
         <SecHead n="3" title="المخرج التقني المرجعي" desc="لكل مخرج تقني: وصفه وصورته المرجعية من الحقيبة، ومعايير قبوله. ملفات التصميم والأكواد تُرفع في مرفق «ملفات المخرجات التقنية»." />
         {!techs.length && <p className="tk-empty">لا توجد مخرجات تقنية في الحقيبة (منتج مصنّع، دائرة إلكترونية، برنامج أو كود، تصميم رقمي).</p>}
         {techs.map(o => {
-          const measure = s.measures.find(m => m.outputId === o.id && has(m.result));
+          const measure = s.measures.find(m => ((m.outputIds || []).includes(o.id) || m.outputId === o.id) && has(m.result));
           const imgs = s.images.filter(im => im.outputId === o.id);
           return (
             <Panel key={o.id} title={<><span className="tk-code out tkf-inline-code">{o.code}</span> {o.name || 'مخرج بلا اسم'}</>}>
@@ -256,7 +256,7 @@ export const ContentForm = ({ ctx }) => {
                 <Field label="معايير القبول" req wide htmlFor={C.id(`outputs.${o.id}.criteria`)} hint="معايير اكتماله وجودته وعمله وسلامته.">
                   {C.area(`outputs.${o.id}.criteria`, { rows: 2 })}
                   {measure && !has((c.outputs[o.id] || {}).criteria) && (
-                    <div><PrefillBtn locked={locked} onClick={() => setF(`outputs.${o.id}.criteria`, measure.result)} title="من «قياس تحقق المخرجات» في الحقيبة">استخدم النتيجة المطلوبة من معيار القياس</PrefillBtn></div>
+                    <div><PrefillBtn locked={locked} onClick={() => setF(`outputs.${o.id}.criteria`, measure.result)} title="من «قياس الأهداف عبر المخرجات» في الحقيبة">استخدم النتيجة المطلوبة من قياس الهدف</PrefillBtn></div>
                   )}
                 </Field>
               </div>

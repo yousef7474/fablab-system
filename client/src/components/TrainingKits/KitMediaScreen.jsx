@@ -127,7 +127,7 @@ const KitMediaScreen = ({ data, update, locked, api, kit, theme, focus, save, on
 
         <section className="tk-panel">
           <div className="tk-panel-head"><h3 className="tk-panel-title">بيانات الإعلان</h3><p className="tk-panel-note">الحقول المعلَّمة بـ * مطلوبة قبل إرسال الحقيبة.</p></div>
-          <MediaFormFields f={f} base={base} c={C} locked={locked} images={images} datesOptional costKit={{ value: mediaFromFinance(data.forms.finance).cost }} />
+          <MediaFormFields f={f} base={base} c={C} locked={locked} images={images} datesOptional fixedAxes costKit={{ value: mediaFromFinance(data.forms.finance).cost }} />
         </section>
 
         <div className="tkf-done-bar">

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'react-toastify';
 import {
   OPT, OUT_TYPES, isTech, ATTACH_DESC, CHECKS, SECTIONS, MAKE,
-  normalize, analyze, derive, idOf, getPath, setPath, has, ar, fmt,
+  normalize, syncKit, analyze, derive, idOf, getPath, setPath, has, ar, fmt,
   DAYS, HOURS, GROUPS, PEOPLE, NOTES, fmtKitNo, fmtDay, humanSize, statusOf, CATEGORY_LABEL
 } from './kitModel';
 import { checkKitObjectives } from './objectiveCheck';
@@ -13,7 +13,7 @@ import KitFormScreen from './KitFormScreen';
 import KitMediaScreen from './KitMediaScreen';
 import FinanceRequestEditor from '../Requests/finance/FinanceRequestEditor';
 import { AiDialog, AiChat } from './KitAiPanels';
-import { aiStatus, AI_KIT_SECTIONS } from './kitAi';
+import { aiStatus, runAi, AI_KIT_SECTIONS } from './kitAi';
 import './TrainingKits.css';
 
 const clone = (x) => (typeof structuredClone === 'function' ? structuredClone(x) : JSON.parse(JSON.stringify(x)));
@@ -44,6 +44,8 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
   const [formFocus, setFormFocus] = useState(null); // { id } inside the form
   const [aiOn, setAiOn] = useState(false); // Gemini configured on the server
   const [aiTask, setAiTask] = useState(null); // { mode: 'complete', key } | { mode: 'import', file }
+  const [names, setNames] = useState({ busy: false, list: [] }); // AI marketing names
+  const [mcheck, setMcheck] = useState(null); // { name, matches, blocking, message }
   const [chatOpen, setChatOpen] = useState(false);
   const [chat, setChat] = useState([]);
   const excelInput = useRef(null);
@@ -66,7 +68,9 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
 
   // ── state updates ──
   const update = useCallback((fn) => {
-    setData(prev => { const n = clone(prev); fn(n); return n; });
+    // syncKit: one measurement row per objective, the ad's axes = the
+    // general objectives (kitModel.js).
+    setData(prev => { const n = clone(prev); fn(n); return syncKit(n); });
     dirty.current = true;
   }, []);
   const set = useCallback((path, value) => update(n => setPath(n, path, value)), [update]);
@@ -107,6 +111,35 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
   useEffect(() => { try { localStorage.setItem(HINTS_KEY, hints ? '1' : '0'); } catch { /* ignore */ } }, [hints]);
 
   useEffect(() => { aiStatus(api).then(setAiOn); }, [api]);
+
+  // ── marketing name: compared, as it is typed, with the names of the
+  // kits already sent (the server stops a same / similar one on sending) ──
+  const mname = String(data.card.marketingName || '').trim();
+  useEffect(() => {
+    if (!mname) { setMcheck(null); return undefined; }
+    let live = true;
+    const t = setTimeout(() => {
+      api.post(`/training-kits/mine/${kit.kitId}/marketing-check`, { name: mname })
+        .then(({ data: r }) => { if (live) setMcheck(r); })
+        .catch(() => { if (live) setMcheck(null); });
+    }, 600);
+    return () => { live = false; clearTimeout(t); };
+  }, [api, kit.kitId, mname]);
+  // Three names from the AI, built from the scientific name, the
+  // description and the general objectives; the employee picks one.
+  const suggestNames = async () => {
+    const c0 = data.card;
+    if (!has(c0.name)) { toast.info('اكتب المسمى العلمي أولًا — تُقترح الأسماء التسويقية منه'); return; }
+    setNames({ busy: true, list: names.list });
+    try {
+      const card = Object.fromEntries(['name', 'description', 'category', 'type', 'level', 'target', 'ageMin', 'ageMax', 'primaryDomain', 'tools'].map(k => [k, c0[k]]));
+      const r = await runAi(api, kit.kitId, { mode: 'names', card, goals: c0.goals.map(g => g.text).filter(has) });
+      setNames({ busy: false, list: Array.isArray(r?.suggestions) ? r.suggestions : [] });
+    } catch (err) {
+      setNames(s => ({ ...s, busy: false }));
+      toast.error(errorText(err, 'تعذّر اقتراح الأسماء — حاول مرة أخرى'));
+    }
+  };
   // AI suggestions the employee accepted: the whole merged kit.
   const applyAi = (after) => update(n => { Object.keys(after).forEach(k => { n[k] = after[k]; }); });
   const pickExcel = (file) => {
@@ -191,6 +224,45 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
     const k = arr.indexOf(value);
     if (k > -1) arr.splice(k, 1); else arr.push(value);
   });
+  // Older kits measured each output on its own: move such a row to the
+  // objective it measures (its output, result and proof fill the
+  // objective's empty cells), or delete it.
+  const moveLegacy = (id, objectiveId) => update(n => {
+    const at = n.measures.findIndex(m => m.id === id);
+    const L = n.measures[at];
+    const T = n.measures.find(m => m.objectiveId === objectiveId);
+    if (!L || !T) return;
+    if (!has(T.result)) T.result = has(L.result) ? L.result : L.what;
+    if (!has(T.proof)) T.proof = L.proof || '';
+    if (L.outputId && !T.outputIds.includes(L.outputId)) T.outputIds.push(L.outputId);
+    n.measures.splice(at, 1);
+  });
+  const renderLegacyMeasures = () => {
+    const rows = data.measures.filter(m => !m.objectiveId);
+    if (!rows.length) return null;
+    const outName = (id) => { const j = data.outputs.findIndex(o => o.id === id); return j < 0 ? 'بلا مخرج' : `م${j + 1} ${data.outputs[j].name || ''}`.trim(); };
+    return (
+      <div className="tk-legacy">
+        <p className="tk-legacy-head"><b>↪ معايير قياس سابقة لكل مخرج</b> صار القياس لكل هدف تفصيلي. انقل كل معيار إلى الهدف الذي يقيسه (يُنسخ مخرجه ونتيجته وطريقة إثباته إلى خانات الهدف الفارغة)، أو احذفه.</p>
+        <ul>
+          {rows.map(m => (
+            <li key={m.id}>
+              <div><b>{outName(m.outputId)}</b>{has(m.what) && <span> — {m.what}</span>}{has(m.result) && <span> · النتيجة: {m.result}</span>}{has(m.proof) && <span> · الإثبات: {m.proof}</span>}</div>
+              {!locked && (
+                <div className="tk-legacy-act">
+                  <select className="tk-in" value="" aria-label="نقل المعيار إلى هدف" onChange={(e) => e.target.value && moveLegacy(m.id, e.target.value)}>
+                    <option value="">نقل إلى الهدف…</option>
+                    {data.card.objectives.map((o, oi) => <option key={o.id} value={o.id}>{`ه${oi + 1} — ${String(o.text || 'هدف بلا نص').slice(0, 60)}`}</option>)}
+                  </select>
+                  <button type="button" className="tk-ibtn danger" title="حذف المعيار" aria-label="حذف المعيار" onClick={() => update(n => { n.measures = n.measures.filter(x => x.id !== m.id); })}>🗑</button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  };
 
   // ── files ──
   const markBusy = (key, name, on) => setBusy(b => {
@@ -339,6 +411,42 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
     <div className="tk-panel-head"><h3 className="tk-panel-title">{t}</h3>{note && <p className="tk-panel-note">{note}</p>}</div>
   );
 
+  // ── marketing name: the field, the AI's three names, the check ──
+  const renderMarketingName = () => {
+    const blockingHit = mcheck && mcheck.name === mname && mcheck.blocking;
+    const close = mcheck && mcheck.name === mname && !mcheck.blocking ? mcheck.matches.filter(m => m.level === 'close') : [];
+    return (
+      <div className="tk-mname">
+        <div className="tk-mname-row">
+          {text('card.marketingName', { ph: 'مثال: البيت الذكي المصغّر' })}
+          {aiOn && !locked && (
+            <button type="button" className="tk-btn sm ai" onClick={suggestNames} disabled={names.busy} title="يقترح 3 مسميات من المسمى العلمي والوصف والأهداف، لا تشبه مسميات الحقائب الأخرى">
+              {names.busy ? '⏳ جارٍ الاقتراح…' : names.list.length ? '✨ اقتراحات أخرى' : '✨ اقترح 3 أسماء'}
+            </button>
+          )}
+        </div>
+        {names.list.length > 0 && !locked && (
+          <div className="tk-mname-sug" role="group" aria-label="مسميات مقترحة">
+            {names.list.map(x => (
+              <button key={x.name} type="button" className={`tk-mname-opt${x.name === mname ? ' on' : ''}`} aria-pressed={x.name === mname}
+                onClick={() => set('card.marketingName', x.name)}>
+                <b>{x.name === mname ? '✓ ' : ''}{x.name}</b>
+                {x.why && <small>{x.why}</small>}
+              </button>
+            ))}
+          </div>
+        )}
+        {mname && mcheck && mcheck.name === mname && (
+          blockingHit
+            ? <p className="tk-mname-check bad" role="alert">⛔ {mcheck.message}</p>
+            : close.length
+              ? <p className="tk-mname-check warn">⚠ قريب من: {close.slice(0, 2).map(m => `«${m.name}» (${m.kitNo})`).join('، ')} — يُقبل، لكن تأكد أنه مميز بما يكفي.</p>
+              : <p className="tk-mname-check ok">✓ لا يطابق ولا يشبه أي مسمى تسويقي لحقيبة أخرى في المنصة.</p>
+        )}
+      </div>
+    );
+  };
+
   // ── 1. card ──
   const c = data.card; const p = 'card.';
   const renderCard = () => (
@@ -348,7 +456,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
         {panelHead('التعريف بالبرنامج')}
         <div className="tk-grid">
           {field({ key: 'name', label: 'المسمى العلمي للبرنامج', req: 1, for: idOf(`${p}name`), hint: 'الاسم العلمي الدقيق للبرنامج كما يُعتمد في الحقيبة.', control: text(`${p}name`, { ph: 'مثال: أساسيات أنظمة التحكم في المنزل الذكي' }) })}
-          {field({ key: 'mname', label: 'المسمى التسويقي (اختياري)', for: idOf(`${p}marketingName`), hint: 'اسم جذاب للإعلان — يُستخدم في الإعلان وعنوان الورشة إن وُجد، ويبقى المسمى العلمي في الحقيبة.', control: text(`${p}marketingName`, { ph: 'مثال: البيت الذكي المصغّر' }) })}
+          {field({ key: 'mname', label: 'المسمى التسويقي', req: 1, for: idOf(`${p}marketingName`), hint: 'اسم جذاب للإعلان وعنوان الورشة، ويبقى المسمى العلمي في الحقيبة. اطلب 3 اقتراحات من الذكاء الاصطناعي واختر منها، أو اكتبه. لا يُقبل مسمى يطابق أو يشبه مسمى حقيبة أخرى في المنصة.', control: renderMarketingName() })}
           {field({ key: 'cat', label: 'نوع الحقيبة', req: 1, wide: 1, labelId: 'tkl-cat', hint: 'حقيبة تدريبية لبرنامج تدريبي، أو حقيبة أنشطة لفعاليات وأنشطة تطبيقية. يمكن لمسؤول إدارة المشاريع أو المدير تحويلها إلى حقيبة أنشطة أثناء المراجعة.', control: kit.activityNote ? <span className="tk-cat" style={{ justifySelf: 'start', fontSize: 13, padding: '4px 12px' }}>🎯 حقيبة أنشطة — حوّلها {kit.activityNote.by || 'المراجع'}</span> : seg(`${p}category`, OPT.category, 'tkl-cat') })}
           {field({ key: 'desc', label: 'وصف البرنامج التدريبي', req: 1, wide: 1, for: idOf(`${p}description`), hint: 'سطران يوضحان فكرة البرنامج والتجربة التي سيخوضها المشارك.', control: area(`${p}description`, { rows: 2 }) })}
           {field({ key: 'type', label: 'نوع البرنامج', req: 1, wide: 1, labelId: 'tkl-type', hint: 'قصير / ممتد / معسكر / سلسلة تدريبية ضمن عضوية.', control: seg(`${p}type`, OPT.type, 'tkl-type') })}
@@ -367,13 +475,14 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
         </div>
       </div>
       <div className="tk-panel" id="tk-objectives">
-        {panelHead(<>أهداف البرنامج <span className="tk-req">*</span></>, 'هدف عام أو أكثر، يُفصَّل كل منها إلى هدفين تفصيليين أو أكثر. تُستخدم أرقام الأهداف التفصيلية (ه) لربط أيام الخطة والاختبارات بها.')}
+        {panelHead(<>أهداف البرنامج <span className="tk-req">*</span></>, 'هدف عام أو أكثر، يُفصَّل كل منها إلى هدفين تفصيليين أو أكثر. الأهداف العامة هي محاور الإعلان في طلب التصميم، وأرقام الأهداف التفصيلية (ه) تربط بها أيام الخطة والمخرجات والاختبارات.')}
         <div className="tk-obj-guide">
           <b>كل هدف تفصيلي = سلوك واحد قابل للقياس</b>
           <span>أن + فعل واحد يمكن ملاحظته + المحتوى + معيار الأداء</span>
           <span className="ok">✓ أن يبرمج المتدرب لوحة Arduino لقراءة حساس المسافة وعرض القيمة خلال 15 دقيقة</span>
           <span className="no">✕ أن يصمم المتدرب الدائرة ويبرمجها — هدفان في سطر واحد</span>
           <span className="no">✕ أن يفهم المتدرب الإلكترونيات · السلامة · التعليم — غير قابلة للقياس</span>
+          <span className="no">✕ أن يقص المتدرب القطع بالليزر · أن يصنع حاملًا للجوال — خطوات تصنيع أو منتج، لا أهداف</span>
           <small>تراجع المنصة صياغة كل هدف أثناء الكتابة وتوضح المشكلة، ولا تُرسل الحقيبة للاعتماد قبل تصحيحها.</small>
         </div>
         {c.goals.map((g, gi) => {
@@ -496,26 +605,36 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
         <div className="tk-list-foot">{addBtn('outputs', MAKE.output, 'إضافة مخرج')}</div>
       </div>
       <div className="tk-panel">
-        {panelHead('قياس تحقق المخرجات', 'معيار مكتمل واحد على الأقل لكل مخرج.')}
-        <div style={{ '--cols': 'minmax(0,1.1fr) minmax(0,1.3fr) minmax(0,1.3fr) minmax(0,1.3fr) 36px' }}>
-          <div className="tk-rt-head"><span>رقم واسم المخرج</span><span>ما الذي سنقيسه؟</span><span>النتيجة المطلوبة</span><span>كيف نثبت تحققها؟</span><span /></div>
+        {panelHead('قياس الأهداف عبر المخرجات', 'قياس المخرجات هو قياس الأهداف: لكل هدف تفصيلي المخرج الذي يثبت تحققه، والنتيجة المطلوبة القابلة للقياس، وطريقة إثباتها — وكل مخرج يقيس هدفًا واحدًا على الأقل. بعد كل ورشة يقيّم مسؤول إدارة المشاريع والمدير كل هدف: تحقق بالكامل أو جزئيًا أو لم يتحقق.')}
+        <div style={{ '--cols': 'minmax(0,1.3fr) minmax(0,1.2fr) minmax(0,1.3fr) minmax(0,1.3fr)' }}>
+          <div className="tk-rt-head"><span>الهدف التفصيلي</span><span>المخرج الذي يثبته</span><span>النتيجة المطلوبة</span><span>كيف نثبت تحققه؟</span></div>
           <div className="tk-rt-body" id="tk-list-measures">
-            {!data.measures.length && <p className="tk-empty">لا توجد معايير قياس بعد.</p>}
-            {data.measures.map((m, i) => {
+            {c.objectives.map((o, oi) => {
+              const i = data.measures.findIndex(m => m.objectiveId === o.id);
+              const m = data.measures[i];
+              if (!m) return null;
               const q = `measures.${i}.`;
               return (
                 <div className="tk-rt-row" key={m.id}>
-                  <div className="tk-cell"><span className="tk-cell-lbl">رقم واسم المخرج</span>{outputSelect(`${q}outputId`, 'رقم واسم المخرج')}</div>
-                  <div className="tk-cell"><span className="tk-cell-lbl">ما الذي سنقيسه؟</span>{area(`${q}what`, { label: 'ما الذي سنقيسه؟' })}</div>
-                  <div className="tk-cell"><span className="tk-cell-lbl">النتيجة المطلوبة</span>{area(`${q}result`, { label: 'النتيجة المطلوبة' })}</div>
-                  <div className="tk-cell"><span className="tk-cell-lbl">كيف نثبت تحققها؟</span>{area(`${q}proof`, { label: 'كيف نثبت تحققها؟' })}</div>
-                  <div className="tk-cell act">{rm('measures', i, 'حذف معيار القياس')}</div>
+                  <div className="tk-cell"><span className="tk-cell-lbl">الهدف التفصيلي</span><p className="tk-mobj"><span className="tk-code">ه{oi + 1}</span>{has(o.text) ? o.text : <i>اكتب الهدف في بطاقة البرنامج أولًا</i>}</p></div>
+                  <div className="tk-cell"><span className="tk-cell-lbl">المخرج الذي يثبته</span>
+                    <div className="tk-picker" id={idOf(`${q}outputIds`)} role="group" aria-label={`المخرجات التي تثبت ه${oi + 1}`}>
+                      {!data.outputs.length && <span className="tk-muted-s">أضف المخرجات أعلاه أولًا.</span>}
+                      {data.outputs.map((x, j) => (
+                        <button key={x.id} type="button" className="tk-pk out" aria-pressed={m.outputIds.includes(x.id)} title={x.name || ''} disabled={locked} onClick={() => toggleIn(`${q}outputIds`, x.id)}>
+                          <b>م{j + 1}</b>{x.name && <span className="t">{x.name}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="tk-cell"><span className="tk-cell-lbl">النتيجة المطلوبة</span>{area(`${q}result`, { label: `النتيجة المطلوبة لـ ه${oi + 1}`, ph: 'ما يجب أن يظهر في المخرج — مثال: يعمل النموذج 20 لفة متصلة دون خروج أي قطعة' })}</div>
+                  <div className="tk-cell"><span className="tk-cell-lbl">كيف نثبت تحققه؟</span>{area(`${q}proof`, { label: `كيف نثبت تحقق ه${oi + 1}`, ph: 'مثال: تشغيل أمام المدرب وتسجيل النتيجة في بطاقة الفريق' })}</div>
                 </div>
               );
             })}
           </div>
         </div>
-        <div className="tk-list-foot">{addBtn('measures', () => ({ ...MAKE.measure(), outputId: (data.outputs.find(o => !data.measures.some(m => m.outputId === o.id)) || {}).id || '' }), 'إضافة معيار قياس')}</div>
+        {renderLegacyMeasures()}
       </div>
       <div className="tk-panel">
         {panelHead('الصور المرجعية للمخرجات التقنية', 'تُصغَّر الصور تلقائيًا وتُحفظ مع الحقيبة.')}
@@ -751,7 +870,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
     );
   };
   const renderDone = () => {
-    const others = A.issues.filter(x => ['measures', 'resources', 'approval'].includes(x.group));
+    const others = A.issues.filter(x => ['resources', 'approval'].includes(x.group));
     return (
       <section className="tk-sec" id="tk-s7">
         {secHead('7', 'اكتمال الحقيبة', 'تُفحص البنود آليًا من بيانات الحقيبة، ويبقى التأكيد النهائي لمُعدّ الحقيبة.', 'done')}

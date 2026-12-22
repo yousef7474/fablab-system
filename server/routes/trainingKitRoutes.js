@@ -21,6 +21,7 @@ router.post('/mine/:id/restore',           employeeAuth, ctrl.myRestore);
 router.post('/mine/:id/files',             employeeAuth, rawFile, ctrl.myUpload);
 router.delete('/mine/:id/files/:fileId',   employeeAuth, ctrl.myDeleteFile);
 router.post('/mine/:id/submit',            employeeAuth, ctrl.mySubmit);
+router.post('/mine/:id/marketing-check',   employeeAuth, ctrl.myMarketingCheck);
 router.post('/mine/:id/activity-seen',     employeeAuth, ctrl.myActivitySeen);
 router.get('/mine/:id/document',           employeeAuth, ctrl.myDocument);
 router.get('/mine/:id/zip',                employeeAuth, ctrl.myZip);
@@ -42,6 +43,7 @@ router.post('/pm/kits/:id/release',        employeeAuth, ctrl.requirePM, ctrl.pm
 // Convert to an activity kit (حقيبة أنشطة) while reviewing — { reason, changes? }
 router.post('/pm/kits/:id/activity',       employeeAuth, ctrl.requirePM, ctrl.pmActivity);
 router.get('/pm/kits/:id/document',        employeeAuth, ctrl.requirePM, ctrl.reviewDocument);
+router.get('/pm/kits/:id/marketing-check', employeeAuth, ctrl.requirePM, ctrl.reviewMarketingCheck);
 router.get('/pm/kits/:id/zip',             employeeAuth, ctrl.requirePM, ctrl.reviewZip);
 
 // ── Manager board ──
@@ -60,6 +62,7 @@ router.post('/admin/kits/:id/claim',       adminAuth, requireManager, ctrl.admin
 router.post('/admin/kits/:id/release',     adminAuth, requireManager, ctrl.adminRelease);
 router.post('/admin/kits/:id/activity',    adminAuth, requireManager, ctrl.adminActivity);
 router.get('/admin/kits/:id/document',     adminAuth, requireManager, ctrl.reviewDocument);
+router.get('/admin/kits/:id/marketing-check', adminAuth, requireManager, ctrl.reviewMarketingCheck);
 router.get('/admin/kits/:id/zip',          adminAuth, requireManager, ctrl.reviewZip);
 router.delete('/admin/kits/:id',           adminAuth, requireManager, ctrl.adminDelete);
 

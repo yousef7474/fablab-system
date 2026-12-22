@@ -381,7 +381,7 @@ export const analyzeForm = (key, s) => {
   if (key === 'media') {
     const miss = mediaMissing(f, 'forms.media', KIT_MEDIA);
     return {
-      issues: miss.map(m => ({ text: `أكمل «${m.label}»`, target: mediaFid(m.path) })),
+      issues: miss.map(m => ({ text: m.label === 'المحاور' ? 'المحاور هي الأهداف العامة للحقيبة — اكتبها في «بطاقة البرنامج ← أهداف البرنامج»' : `أكمل «${m.label}»`, target: mediaFid(m.path) })),
       done: 0, total: 0, pct: Math.floor(((MEDIA_CHECKS - Math.min(MEDIA_CHECKS, miss.length)) / MEDIA_CHECKS) * 100), started: formStarted(key, f)
     };
   }
@@ -480,8 +480,8 @@ const FIN_STAFF = { 'المدرب': 'مدرب', 'المدرب المساعد': '
 /**
  * Fills the empty fields of «نموذج المالية للحقيبة» / «نموذج التصميم
  * الإعلامي للحقيبة» from what the kit already holds (name, days,
- * participants, staff, needs with their computed totals, plan days as
- * the ad's axes). Never overwrites. `s` is a mutable normalized kit;
+ * participants, staff, needs with their computed totals; the ad's axes are
+ * the general objectives, kept by syncKit). Never overwrites. `s` is a mutable normalized kit;
  * `needTotal` comes from kitModel.derive(s).
  */
 export const prefillExtForm = (key, s, needTotal) => {
@@ -524,9 +524,7 @@ export const prefillExtForm = (key, s, needTotal) => {
     put('dateFrom', s.forms.guide.dateFrom); put('dateTo', s.forms.guide.dateTo);
     const fee = num(s.forms.finance.pricing.fee);
     put('cost', fee == null ? '' : fee === 0 ? 'مجاني' : `${fee} ر.س`);
-    if (!m.axes.some(a => has(a.title) || has(a.desc)) && s.plan.some(d => has(d.learn))) {
-      m.axes = s.plan.filter(d => has(d.learn)).map(d => ({ id: uid(), title: d.learn, desc: d.topics || '' }));
-    }
+    // The axes are the kit's general objectives (kitModel.syncKit).
   }
 };
 

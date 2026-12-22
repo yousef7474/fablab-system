@@ -85,5 +85,7 @@ export const KIT_KIND = {
     ...s.plan.flatMap((d, i) => (s.forms?.content?.days?.[d.id]?.images || []).map(im => ({ ...im, code: `اليوم ${i + 1}` })))
   ],
   // Printable parts (the attachment forms): [{ key, label, audiences? }]
-  partsOf: formParts
+  partsOf: formParts,
+  // The marketing name compared with the other kits' (reviewers only).
+  marketingCheck: { pm: (id) => `/training-kits/pm/kits/${id}/marketing-check`, admin: (id) => `/training-kits/admin/kits/${id}/marketing-check` }
 };

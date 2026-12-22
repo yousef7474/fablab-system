@@ -99,6 +99,7 @@
 .ep-axis { display: grid; grid-template-columns: 30px minmax(0, 1fr) 36px; gap: 8px; align-items: start; }
 .ep-axis-body { display: grid; gap: 6px; min-width: 0; }
 .ep-axis .ep-pn { margin-top: 8px; }
+.ep-axis-fixed { margin: 0; padding: 8px 12px; border-radius: 10px; font-weight: 700; font-size: 14px; line-height: 1.6; background: var(--tk-violet-soft, rgba(124, 58, 237, .1)); border: 1px solid color-mix(in srgb, var(--tk-violet, #7c3aed) 30%, transparent); }
 .ep-role { padding: 14px 16px; border: 1px solid var(--tk-line); border-radius: 16px; background: var(--tk-panel); box-shadow: var(--tk-shadow-sm); }
 .ep-role-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
 .ep-role-head .ep-pn { margin-top: 0; }

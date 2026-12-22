@@ -718,3 +718,40 @@ select.tk-in option { background: var(--tk-panel); color: var(--tk-ink); }
 .tk-act { border-color: color-mix(in srgb, var(--tk-violet) 35%, transparent); }
 .tk-act-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
 .tk-act-head h3 { margin: 0; }
+
+/* ── Measuring the objectives through the outputs (one row per objective) ── */
+.tk-mobj { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 13.5px; line-height: 1.7; color: var(--tk-ink-2); }
+.tk-mobj .tk-code { min-width: 38px; height: 30px; font-size: 12.5px; border-radius: 10px; flex: none; }
+.tk-mobj i { color: var(--tk-muted); }
+.tk-legacy { margin-top: 14px; padding: 12px 14px; border: 1px dashed color-mix(in srgb, var(--tk-amber) 55%, transparent); border-radius: 14px; background: var(--tk-amber-soft); }
+.tk-legacy-head { margin: 0 0 8px; font-size: 13px; line-height: 1.7; color: var(--tk-ink-2); }
+.tk-legacy-head b { color: var(--tk-ink); margin-inline-end: 6px; }
+.tk-legacy ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.tk-legacy li { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; font-size: 13px; line-height: 1.6; padding: 8px 10px; border-radius: 10px; background: var(--tk-panel); border: 1px solid var(--tk-line); }
+.tk-legacy li > div:first-child { flex: 1 1 280px; min-width: 0; }
+.tk-legacy-act { display: flex; gap: 6px; align-items: center; }
+.tk-legacy-act .tk-in { min-width: 220px; }
+
+/* ── Marketing name: the AI's three names and the check ── */
+.tk-mname { display: grid; gap: 8px; }
+.tk-mname-row { display: flex; gap: 8px; align-items: center; }
+.tk-mname-row .tk-in { flex: 1 1 auto; min-width: 0; }
+.tk-mname-row .tk-btn { flex: none; white-space: nowrap; }
+.tk-mname-sug { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.tk-mname-opt { display: grid; gap: 3px; text-align: start; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--tk-field-line); background: var(--tk-field); color: var(--tk-ink); cursor: pointer; font: inherit; transition: border-color .2s, transform .25s var(--tk-spring), box-shadow .25s; }
+.tk-mname-opt:hover { transform: translateY(-2px); border-color: var(--tk-violet); }
+.tk-mname-opt:focus-visible { outline: 2px solid var(--tk-violet); outline-offset: 2px; }
+.tk-mname-opt b { font-size: 14px; font-weight: 800; }
+.tk-mname-opt small { font-size: 12px; line-height: 1.55; color: var(--tk-muted); }
+.tk-mname-opt.on { border-color: transparent; background: var(--tk-grad-navy); color: #fff; box-shadow: var(--tk-glow-navy); }
+.tk-mname-opt.on small { color: rgba(255, 255, 255, .82); }
+.tk-mname-check { margin: 0; font-size: 12.5px; line-height: 1.6; padding: 6px 10px; border-radius: 10px; }
+.tk-mname-check.ok { color: var(--tk-mint); background: color-mix(in srgb, var(--tk-mint) 12%, transparent); }
+.tk-mname-check.warn { color: var(--tk-amber); background: var(--tk-amber-soft); }
+.tk-mname-check.bad { color: var(--tk-red-ink); background: var(--tk-red-soft); font-weight: 700; }
+@media (max-width: 560px) {
+  .tk-mname-row { flex-wrap: wrap; }
+  .tk-mname-row .tk-btn { width: 100%; justify-content: center; }
+}
+.tk-mcheck-list { margin: 6px 0 0; padding-inline-start: 18px; display: grid; gap: 3px; font-size: 13px; }
+.tk-mcheck-list b { font-weight: 800; margin-inline-end: 4px; }

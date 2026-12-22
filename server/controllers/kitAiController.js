@@ -4,6 +4,9 @@
 //   chat     — answer the employee's questions about the kit
 //   import   — read a kit written in Excel (sent as sheet text by the
 //              browser) and map it onto the kit's fields
+//   names    — three marketing names (المسمى التسويقي) from the kit's
+//              name, description and goals, none the same as or similar to
+//              a name already on the platform (utils/marketingNames.js)
 // The browser sends the section JSON / kit context / template it already
 // has (kitModel.js is the single definition of the fields); the AI returns
 // JSON in the same shape and the browser merges it into EMPTY fields only,
@@ -16,6 +19,7 @@ const crypto = require('crypto');
 const path = require('path');
 const { TrainingKit } = require('../models');
 const { generateWithFallback } = require('../utils/geminiModels');
+const { takenNames, similarTo, compareNames, BLOCKING } = require('../utils/marketingNames');
 
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
@@ -45,15 +49,15 @@ const enabled = () => String(process.env.GEMINI_API_KEY || '').trim().length > 0
 
 // ─────────────── Gemini ───────────────
 
-const ask = async (prompt, { json = true, maxTokens = 16384, label = 'kit-ai' } = {}) => {
+const ask = async (prompt, { json = true, maxTokens = 16384, label = 'kit-ai', deadlineMs = 240000, callTimeoutMs = 180000 } = {}) => {
   const { GoogleGenerativeAI } = require('@google/generative-ai');
   const client = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
   const { result } = await generateWithFallback(client, {
     parts: [{ text: prompt }],
     generationConfig: { temperature: json ? 0.4 : 0.6, maxOutputTokens: maxTokens, ...(json ? { responseMimeType: 'application/json' } : {}) },
     thinkingConfig: { thinkingLevel: 'low' },
-    deadlineMs: 240000,
-    callTimeoutMs: 180000,
+    deadlineMs,
+    callTimeoutMs,
     label
   });
   const text = String(result?.response?.text?.() || '').trim();
@@ -79,7 +83,9 @@ const RULES = `
 5. التزم بالقيم المسموحة في "القيم المسموحة" حرفيًا عندما يكون للحقل قائمة خيارات.
 6. اكتب بالعربية الفصحى الواضحة، بأسلوب عملي قابل للتنفيذ في المعمل ومناسب للفئة العمرية والمستوى. الأرقام تُكتب أرقامًا.
 7. لا تخترع أسماء أشخاص أو أرقام هواتف أو روابط أو تواريخ محددة أو أسعارًا — اترك هذه الحقول فارغة إن لم تكن معروفة من الحقيبة.
-8. إن لم يكن لديك ما يكفي لملء حقل بثقة فاتركه فارغًا.`;
+8. إن لم يكن لديك ما يكفي لملء حقل بثقة فاتركه فارغًا.
+9. الأهداف التفصيلية مهارات يتعلمها المتدرب ويمكن قياسها، لا خطوات تصنيع ولا تصنيع منتج: لا «أن يقص / يطبع / يلصق / يجمّع / يركّب القطع» ولا «أن يصنع منتجًا». اكتب القرار أو المهارة وراء الخطوة، مثل: أن يضبط إعدادات القص حسب الخامة، أن يصمم…، أن يبرمج…، أن يختار…، أن يحسب….
+10. قياس الأهداف عبر المخرجات: لكل هدف تفصيلي صف واحد في measures (objectiveId معرّف الهدف) فيه outputIds معرّفات المخرجات التي تثبت تحققه، وresult النتيجة المطلوبة القابلة للقياس، وproof طريقة إثباتها. كل مخرج يثبت هدفًا واحدًا على الأقل.`;
 
 const jsonBlock = (title, v) => `### ${title}\n${JSON.stringify(v)}`;
 
@@ -102,7 +108,7 @@ const importPrompt = ({ text, fileName, template, enums }) => `${LAB}
 قواعد صارمة:
 1. أعد JSON فقط بنفس بنية "قالب الحقيبة" (نفس المفاتيح والأنواع). لا تضف مفاتيح غير موجودة في القالب.
 2. انقل المعلومات كما هي من الملف قدر الإمكان (صياغة الموظف)، ووزّعها على الحقول المناسبة. لا تخترع معلومات غير موجودة في الملف — اترك ما لا يوجد له مقابل فارغًا.
-3. أنشئ معرّفات id قصيرة فريدة (حروف إنجليزية وأرقام) لكل عنصر في القوائم: الأهداف العامة card.goals، والأهداف التفصيلية card.objectives (لكل منها goalId معرّف هدفها العام، وكل هدف تفصيلي سلوك واحد قابل للقياس يبدأ بـ «أن» بفعل واحد ومعيار أداء، بلا أفعال مثل يفهم/يتعرف ولا موضوعات عامة كالسلامة)، المخرجات outputs، أيام الخطة plan، الأسئلة…، واستخدمها للربط: plan[].objectives و plan[].outputs قوائم معرّفات، measures[].outputId معرّف مخرج، questions[].objectiveId معرّف هدف، وforms.content.days و forms.guide.journey مفاتيحها معرّفات أيام الخطة.
+3. أنشئ معرّفات id قصيرة فريدة (حروف إنجليزية وأرقام) لكل عنصر في القوائم: الأهداف العامة card.goals، والأهداف التفصيلية card.objectives (لكل منها goalId معرّف هدفها العام، وكل هدف تفصيلي سلوك واحد قابل للقياس يبدأ بـ «أن» بفعل واحد ومعيار أداء، بلا أفعال مثل يفهم/يتعرف ولا موضوعات عامة كالسلامة، وليس خطوة تصنيع مثل يقص/يطبع/يلصق/يجمّع القطع ولا تصنيع منتج)، المخرجات outputs، أيام الخطة plan، الأسئلة…، واستخدمها للربط: plan[].objectives و plan[].outputs قوائم معرّفات، measures[] صف لكل هدف تفصيلي: objectiveId معرّف الهدف وoutputIds معرّفات المخرجات التي تثبته وresult وproof، questions[].objectiveId معرّف هدف، وforms.content.days و forms.guide.journey مفاتيحها معرّفات أيام الخطة.
 4. التزم بالقيم المسموحة حرفيًا للحقول ذات الخيارات؛ إن لم تطابق قيمة الملف أي خيار فاختر الأقرب، أو اتركها فارغة.
 5. في أسئلة الاختيار من متعدد: correct هو id الخيار الصحيح من options. في صح/خطأ: correct هو "true" أو "false".
 6. الأرقام أرقام (الأيام، الساعات، الأعمار، أعداد المشاركين، الكميات، الدرجات).
@@ -130,6 +136,51 @@ ${turns}
 المساعد:`;
 };
 
+// Marketing names: more candidates than needed — the ones like a name
+// already on the platform (or like each other) are dropped.
+const namesPrompt = ({ card = {}, goals = [], taken = [] }) => `${LAB}
+
+أنت خبير تسويق لبرامج فاب لاب الأحساء. اقترح 8 مسميات تسويقية عربية لهذا البرنامج، يختار الموظف واحدًا منها ليظهر في الإعلان وعنوان الورشة (ويبقى المسمى العلمي في الحقيبة).
+
+${jsonBlock('بيانات البرنامج', {
+    'المسمى العلمي': card.name, 'الوصف': card.description, 'نوع الحقيبة': card.category === 'activity' ? 'حقيبة أنشطة' : 'حقيبة تدريبية',
+    'نوع البرنامج': card.type, 'المستوى': card.level, 'الفئة المستهدفة': card.target, 'العمر': [card.ageMin, card.ageMax].filter(x => x !== '' && x != null).join(' – '),
+    'المجال': card.primaryDomain, 'الأجهزة والبرامج': card.tools, 'الأهداف العامة': goals
+  })}
+
+شروط المسمى:
+1. قصير وجذاب: من كلمتين إلى أربع كلمات، سهل النطق والتذكر، ومناسب للفئة العمرية.
+2. يعكس ما سيصنعه المشارك أو يتعلمه فعلًا، بلا مبالغة.
+3. مختلف عن المسمى العلمي، وليس ترجمة حرفية له.
+4. لا يطابق ولا يشبه أيًّا من المسميات الموجودة في المنصة (القائمة أدناه) — لا في كلماته ولا في فكرته الأساسية.
+5. بالعربية الفصحى، وتجوز كلمة إنجليزية واحدة شائعة عند الحاجة (مثل Arduino).
+6. بلا علامات تنصيص ولا رموز تعبيرية ولا أرقام مستويات، والمسميات الثمانية مختلفة عن بعضها.
+
+أعد JSON فقط بهذه البنية: {"suggestions":[{"name":"المسمى","why":"جملة قصيرة: لماذا يناسب البرنامج"}]}
+
+### المسميات التسويقية الموجودة في المنصة (لا تكررها ولا تشبهها)
+${taken.length ? taken.slice(0, 300).map(t => `- ${t}`).join('\n') : '- (لا يوجد)'}`;
+
+const cleanLine = (v, max) => String(v == null ? '' : v).replace(/["«»“”]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+const suggestNames = async ({ kitId, card, goals }) => {
+  const taken = await takenNames(kitId);
+  // A short answer: a model that hangs is left after 40 s for the next one.
+  const ans = await ask(namesPrompt({ card, goals, taken: taken.map(t => t.name) }), { maxTokens: 2048, label: 'kit-ai names', deadlineMs: 100000, callTimeoutMs: 40000 });
+  const out = [];
+  for (const x of (Array.isArray(ans?.suggestions) ? ans.suggestions : [])) {
+    const name = cleanLine(x?.name, 60);
+    if (!name || name === cleanLine(card.name, 200)) continue;
+    if (out.some(y => BLOCKING.includes(compareNames(y.name, name).level))) continue;
+    const like = similarTo(name, taken);
+    if (like.some(m => BLOCKING.includes(m.level))) continue;
+    out.push({ name, why: cleanLine(x?.why, 200), close: like.slice(0, 2).map(m => ({ name: m.name, kitNo: m.kitNo })) });
+    if (out.length === 3) break;
+  }
+  if (!out.length) { const e = new Error('No distinct name'); e.code = 'names'; throw e; }
+  return { suggestions: out };
+};
+
 // ─────────────── Routes ───────────────
 
 exports.status = (req, res) => res.json({ enabled: enabled() });
@@ -147,6 +198,7 @@ const run = (employeeId, fn) => {
       job.at = Date.now();
       job.messageAr = /api key|permission|403|401/i.test(m) ? 'مفتاح Gemini غير صالح أو لا يملك صلاحية — راجع GEMINI_API_KEY على الخادم'
         : /quota|429|overloaded|high demand|unavailable|503/i.test(m) ? 'خدمة الذكاء الاصطناعي مشغولة الآن — حاول بعد دقيقة'
+          : err?.code === 'names' ? 'كل الأسماء المقترحة تشبه مسميات موجودة في المنصة — اطلب اقتراحات أخرى'
           : /JSON/.test(m) ? 'لم يرجع الذكاء الاصطناعي إجابة صالحة — حاول مرة أخرى'
             : 'تعذّر الحصول على إجابة من الذكاء الاصطناعي — حاول مرة أخرى';
     });
@@ -172,6 +224,11 @@ exports.start = async (req, res) => {
       if (!String(b.text || '').trim()) return bad(res, 400, 'Empty file', 'الملف فارغ أو لا يحتوي على نص');
       if (!b.template || typeof b.template !== 'object') return bad(res, 400, 'Missing template', 'قالب الحقيبة غير مرسل');
       jobId = run(employeeId, () => ask(importPrompt(b), { maxTokens: 32768, label: 'kit-ai import' }));
+    } else if (b.mode === 'names') {
+      const card = b.card && typeof b.card === 'object' ? b.card : {};
+      if (!String(card.name || '').trim()) return bad(res, 400, 'Name first', 'اكتب المسمى العلمي أولًا — تُقترح الأسماء التسويقية منه');
+      const goals = (Array.isArray(b.goals) ? b.goals : []).map(g => cleanLine(g, 400)).filter(Boolean).slice(0, 6);
+      jobId = run(employeeId, () => suggestNames({ kitId: kit.kitId, card, goals }));
     } else if (b.mode === 'chat') {
       const last = Array.isArray(b.messages) ? b.messages[b.messages.length - 1] : null;
       if (!last || !String(last.text || '').trim()) return bad(res, 400, 'Empty question', 'اكتب سؤالك');

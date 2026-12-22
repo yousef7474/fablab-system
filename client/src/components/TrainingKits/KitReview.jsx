@@ -20,6 +20,38 @@ import './TrainingKits.css';
 // { title, note, missing(data) → [text], render({ doc, data, onDone }),
 //   applies?(data) → false when the document has no such part (older kits
 //   without the finance form) }.
+// The kit's marketing name next to the names of the kits already sent
+// (server: utils/marketingNames.js) — for the project manager and the
+// manager to make sure it is not the same as, or similar to, another.
+const MarketingNameCheck = ({ api, url, stamp }) => {
+  const [r, setR] = useState(null);
+  useEffect(() => {
+    let live = true;
+    api.get(url).then(({ data }) => { if (live) setR(data); }).catch(() => { if (live) setR(null); });
+    return () => { live = false; };
+  }, [api, url, stamp]);
+  if (!r) return null;
+  const tone = !r.name ? 'amber' : r.blocking ? 'red' : r.matches.length ? 'amber' : 'mint';
+  return (
+    <div className={`tk-note ${tone} tk-mcheck`} role="status">
+      <span className="tk-note-ico">🏷</span>
+      <div>
+        <b>{r.name ? <>المسمى التسويقي: «{r.name}»</> : 'لا يوجد مسمى تسويقي'}</b>
+        {!r.name
+          ? 'الحقيبة بلا مسمى تسويقي — صار مطلوبًا قبل الإرسال.'
+          : r.matches.length
+            ? <>
+                {r.blocking ? 'يطابق أو يشبه مسمى حقيبة أخرى في المنصة — اطلب من مُعدّها تغييره:' : 'لا يطابق أي مسمى، وهذه مسميات قريبة منه للتأكد:'}
+                <ul className="tk-mcheck-list">
+                  {r.matches.map(m => <li key={m.kitId}><b>{m.levelAr} {m.pct}%</b> «{m.name}» — {m.kitNo}{m.title ? ` · ${m.title}` : ''}{m.statusAr ? ` (${m.statusAr})` : ''}</li>)}
+                </ul>
+              </>
+            : 'لا يطابق ولا يشبه أي مسمى تسويقي لحقيبة أخرى مرفوعة في المنصة.'}
+      </div>
+    </div>
+  );
+};
+
 const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, onChanged, onEdit, extraActions, kind = KIT_KIND, managerPart }) => {
   useBodyLock();
   const R = kind.routes[scope];
@@ -304,6 +336,7 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
                 </div>
               </section>
             )}
+            {kind.marketingCheck?.[scope] && <MarketingNameCheck api={api} url={kind.marketingCheck[scope](kitId)} stamp={kit.updatedAt || kit.currentVersion} />}
             {myTurn && (
               <section className="tk-decision" aria-labelledby="tk-dec-title">
                 <h3 id="tk-dec-title">قرارك على الإصدار {kit.currentVersion}</h3>

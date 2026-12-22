@@ -130,7 +130,7 @@ export const ManagerKitsTab = () => {
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(null);
   // «قياس أهداف الورش»: workshops launched from kits that ended and wait
-  // for their objectives to be measured (by the manager or the PM).
+  // for the manager to evaluate their objectives (the PM evaluates too).
   const [objWaiting, setObjWaiting] = useState(0);
   const load = useCallback(async () => {
     try {
