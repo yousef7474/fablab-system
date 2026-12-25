@@ -24,6 +24,7 @@ import './TrainingKits.css';
 import '../ExecutionPlans/Plans.css';
 import '../Employee/Employee.fx.css';
 import EmployeeChat from '../Chat/EmployeeChat';
+import PushButton from '../shared/PushButton';
 // Dashboard theme — imported last so it sits on top of the CSS above.
 import '../../styles/fx.css';
 
@@ -99,7 +100,14 @@ const ProjectManagerBoard = () => {
   const [theme, setTheme] = useState(() => localStorage.getItem('employeeTheme') || 'dark');
   const [me, setMe] = useState(null); // { isPM, pmName }
   const [lists, setLists] = useState({});
-  const [type, setType] = useState(() => { const t = localStorage.getItem('pmBoardType'); return [...TYPES, ...EXTRA].some(x => x.key === t) ? t : 'kits'; });
+  // ?type=… (a phone notification opens «الإشعارات») wins over the saved choice.
+  const [type, setType] = useState(() => {
+    const known = (t) => [...TYPES, ...EXTRA].some(x => x.key === t);
+    const fromUrl = new URLSearchParams(window.location.search).get('type');
+    if (known(fromUrl)) return fromUrl;
+    const t = localStorage.getItem('pmBoardType');
+    return known(t) ? t : 'kits';
+  });
   const [tab, setTab] = useState('queue');
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(null);
@@ -227,6 +235,7 @@ const ProjectManagerBoard = () => {
           </div>
         </div>
         <div className="emp-topbar-right">
+          <PushButton api={employeeApi} isRTL className="emp-push-btn" bell="pm" />
           <button className="emp-theme-btn" onClick={toggleTheme} aria-label="تبديل المظهر" title={theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'}>
             {theme === 'dark' ? (
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>

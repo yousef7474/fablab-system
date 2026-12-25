@@ -3094,7 +3094,7 @@ const ManagerDashboard = () => {
             </div>
           </div>
           <div className="header-push">
-            <PushButton api={api} isRTL={isRTL} bell />
+            <PushButton api={api} isRTL={isRTL} bell="manager" />
           </div>
           {activeTab === 'schedule' && (
             <div className="header-actions">

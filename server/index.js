@@ -10,7 +10,8 @@ require('dotenv').config({ path: path.join(__dirname, '.env') });
 require('./utils/webPush').installMailMirror();
 
 const { testConnection, syncDatabase } = require('./models');
-// …and every bell notification of the manager board to the managers' app.
+// …and every bell notification of the manager board / the project manager's
+// board to their app.
 require('./utils/webPush').installBellMirror();
 const registrationRoutes = require('./routes/registrationRoutes');
 const adminRoutes = require('./routes/adminRoutes');

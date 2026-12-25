@@ -232,27 +232,44 @@ const installMailMirror = () => {
   };
 };
 
-// Bell notifications of the manager board (Notification audience
-// 'manager') → the devices of every active manager account. Hooks on the
-// model, so every place that creates one is covered (create / bulkCreate);
-// inside a transaction it waits for the commit.
-const MANAGER_BELL_URL = '/manager/dashboard?tab=notifications';
+// Bell notifications → phones. Audience 'manager' (the manager board) goes
+// to every active manager account; audience 'pm' (the project manager's
+// board) to the project manager chosen in the settings. Hooks on the model,
+// so every place that creates one is covered (create / bulkCreate); inside
+// a transaction it waits for the commit.
+const BELL = {
+  manager: {
+    url: '/manager/dashboard?tab=notifications',
+    accounts: async () => {
+      const { Admin } = models();
+      const list = await Admin.findAll({ where: { role: 'manager', isActive: true }, attributes: ['adminId', 'role'] });
+      return list.map(a => ({ userType: 'admin', userId: a.adminId, user: a }));
+    }
+  },
+  pm: {
+    url: '/projects?type=notifications',
+    accounts: async () => {
+      const pm = await require('../controllers/reviewFlow').pmEmployee();
+      return pm ? [{ userType: 'employee', userId: pm.employeeId, user: pm }] : [];
+    }
+  }
+};
 const bellText = (v) => String(v || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const pushBell = async (rows) => {
-  const list = rows.filter(r => r && r.audience === 'manager');
-  if (!list.length) return 0;
-  const { Admin } = models();
-  const managers = await Admin.findAll({ where: { role: 'manager', isActive: true }, attributes: ['adminId', 'role'] });
-  if (!managers.length) return 0;
   let n = 0;
-  for (const r of list) {
-    const body = bellText(r.body) || (r.actorName ? `من ${r.actorName}` : '');
-    for (const a of managers) {
-      n += await pushToAccount({ userType: 'admin', userId: a.adminId, user: a }, {
-        title: bellText(r.title) || 'إشعار جديد',
-        body: body.length > 220 ? `${body.slice(0, 217).trim()}…` : body,
-        url: MANAGER_BELL_URL
-      });
+  for (const audience of Object.keys(BELL)) {
+    const list = rows.filter(r => r && r.audience === audience);
+    if (!list.length) continue;
+    const accounts = await BELL[audience].accounts();
+    for (const r of list) {
+      const body = bellText(r.body) || (r.actorName ? `من ${r.actorName}` : '');
+      for (const a of accounts) {
+        n += await pushToAccount(a, {
+          title: bellText(r.title) || 'إشعار جديد',
+          body: body.length > 220 ? `${body.slice(0, 217).trim()}…` : body,
+          url: BELL[audience].url
+        });
+      }
     }
   }
   return n;

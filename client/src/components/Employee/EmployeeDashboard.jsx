@@ -1146,7 +1146,7 @@ const EmployeeDashboard = () => {
           </div>
         </div>
         <div className="emp-topbar-right">
-          <PushButton api={employeeApi} isRTL={isRTL} className="emp-push-btn" />
+          <PushButton api={employeeApi} isRTL={isRTL} className="emp-push-btn" bell={isProjectManager ? 'pm' : false} />
           {isProjectManager && (
             <button className="emp-lang-btn emp-pm-btn" onClick={() => navigate('/projects')} title={isRTL ? 'لوحة إدارة المشاريع — مراجعة الحقائب التدريبية والخطط التنفيذية' : 'Projects board — review training kits and execution plans'}>
               🗂 <span>{isRTL ? 'لوحة إدارة المشاريع' : 'Projects board'}</span>

@@ -39,6 +39,8 @@ const PushButton = ({ api, isRTL = true, className = '', nudge = true, bell = fa
   const [showNudge, setShowNudge] = useState(false);
   const btnRef = useRef(null);
   const T = (ar, en) => (isRTL ? ar : en);
+  // bell: true / 'manager' → the manager board; 'pm' → the project manager's board.
+  const bellBoard = bell === 'pm' ? 'لوحة إدارة المشاريع' : (bell ? 'لوحة المدير' : '');
 
   const refresh = useCallback(async () => {
     const s = await pushState();
@@ -132,8 +134,8 @@ const PushButton = ({ api, isRTL = true, className = '', nudge = true, bell = fa
           <span className="pb-hero-icon"><BellPhone /></span>
           <div>
             <h3 id="pb-title" className="pb-title">{T('إشعارات الجوال', 'Phone notifications')}</h3>
-            <p className="pb-sub">{bell
-              ? T('تصلك على هذا الجهاز إشعارات الجرس في لوحة المدير، ونفس الإشعارات التي تصل إلى بريدك — فورًا.', 'Get the manager board\'s bell notifications and your e-mail notifications, instantly, on this device.')
+            <p className="pb-sub">{bellBoard
+              ? T(`تصلك على هذا الجهاز إشعارات الجرس في ${bellBoard}، ونفس الإشعارات التي تصل إلى بريدك — فورًا.`, 'Get your board\'s bell notifications and your e-mail notifications, instantly, on this device.')
               : T('تصلك على هذا الجهاز نفس الإشعارات التي تصل إلى بريدك — فورًا.', 'Get the same notifications as your e-mail, instantly, on this device.')}</p>
           </div>
         </div>
@@ -153,7 +155,7 @@ const PushButton = ({ api, isRTL = true, className = '', nudge = true, bell = fa
         {state === 'off' && (
           <>
             <ul className="pb-points">
-              {bell && <li>{T('كل إشعار جديد في جرس لوحة المدير', 'Every new bell notification of the manager board')}</li>}
+              {bellBoard && <li>{T(`كل إشعار جديد في جرس ${bellBoard}`, 'Every new bell notification of your board')}</li>}
               <li>{T('الاعتمادات والطلبات والمهام الجديدة', 'New approvals, requests and tasks')}</li>
               <li>{T('ردود المدير ومدير المشاريع على أعمالك', 'Replies from the manager and the PM')}</li>
               <li>{T('يفتح الإشعار الصفحة المرتبطة مباشرة', 'A tap opens the related page')}</li>
