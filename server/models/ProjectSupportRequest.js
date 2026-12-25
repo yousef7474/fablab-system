@@ -97,7 +97,10 @@ const ProjectSupportRequest = sequelize.define('ProjectSupportRequest', {
   // ────────── Follow-up after acceptance (متابعة المشروع) ──────────
   // The manager assigns the accepted project to a staff member, who
   // documents it step by step (ProjectFollowUpEntry). followStatus:
-  //   active    — being followed
+  //   planning    — assigned: the employee prepares the execution plan
+  //                 (steps, duration, material cost, needs) — or fixes it
+  //   plan_review — the plan waits for the manager's approval
+  //   active    — the plan approved: being executed and documented
   //   completed — the employee documented the outcome; the manager reviews
   //   success   — the manager approved it as a success story (قصة نجاح)
   //   closed    — closed without a success story
@@ -116,6 +119,15 @@ const ProjectSupportRequest = sequelize.define('ProjectSupportRequest', {
   successStory:       { type: DataTypes.TEXT, allowNull: true },
   successAt:          { type: DataTypes.DATE, allowNull: true },
   successBy:          { type: DataTypes.STRING(200), allowNull: true },
+  // The execution plan the employee sends the manager before starting:
+  // { steps:[{id,title,desc,days}], startDate, endDate, costs:[{id,item,qty,unitCost}],
+  //   needs, notes, total, version, submittedAt }
+  followPlan:           { type: DataTypes.JSON, allowNull: true },
+  followPlanNote:       { type: DataTypes.TEXT, allowNull: true },   // the manager returned it: what to fix
+  followPlanApprovedAt: { type: DataTypes.DATE, allowNull: true },
+  followPlanApprovedBy: { type: DataTypes.STRING(200), allowNull: true },
+  // [{ at, by, action: 'submitted'|'approved'|'returned', note, version }]
+  followPlanHistory:    { type: DataTypes.JSON, allowNull: true },
 
   // ────────── User notification tracking ──────────
   userEmailSentAt:    { type: DataTypes.DATE, allowNull: true } // last time the decision email went to the user

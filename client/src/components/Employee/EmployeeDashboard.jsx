@@ -226,7 +226,7 @@ const EmployeeDashboard = () => {
   // to me — the tab shows once there is one.
   const [followUps, setFollowUps] = useState({ total: 0, active: 0 });
   const loadFollowUps = useCallback(() => {
-    employeeApi.get('/project-followups/mine/count').then(({ data }) => setFollowUps({ total: data?.total || 0, active: data?.active || 0 })).catch(() => {});
+    employeeApi.get('/project-followups/mine/count').then(({ data }) => setFollowUps({ total: data?.total || 0, active: data?.todo ?? data?.active ?? 0 })).catch(() => {});
   }, []);
   useEffect(() => { loadFollowUps(); }, [loadFollowUps]);
   // «الحقائب التدريبية» badge: kits a reviewer turned into activity kits

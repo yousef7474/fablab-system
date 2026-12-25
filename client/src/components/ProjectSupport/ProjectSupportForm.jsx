@@ -178,6 +178,36 @@ const ProjectSupportForm = () => {
 
   const patch = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
+  // Who applies: a returning person (an earlier request or a registered
+  // user) types his national ID or phone only — his data is not asked
+  // again; a new one fills it once. The server also says how many
+  // requests he may still send this year.
+  const [idInput, setIdInput] = useState('');
+  const [who, setWho] = useState(null); // { found, person, missing, quota, blocked, identifierKind, identifier }
+  const [looking, setLooking] = useState(false);
+  const [whoError, setWhoError] = useState('');
+  const lookup = async () => {
+    const id = idInput.replace(/\D/g, '');
+    if (id.length < 6) { setWhoError(isRTL ? 'أدخل رقم الهوية أو رقم الجوال كاملًا' : 'Enter your full national ID or phone'); return; }
+    setLooking(true);
+    setWhoError('');
+    try {
+      const { data } = await axios.post(`${API_URL}/public/project-support/lookup`, { identifier: id });
+      setWho({ ...data, identifier: id });
+      if (!data.found) {
+        setForm(f => ({ ...f, ...(data.identifierKind === 'phone' ? { phoneNumber: id } : { nationalId: id }) }));
+      }
+    } catch (err) {
+      const d = err?.response?.data;
+      setWhoError((isRTL ? d?.messageAr : d?.message) || (isRTL ? 'تعذّر التحقق — حاول مجدداً' : 'Could not check — please retry'));
+    } finally {
+      setLooking(false);
+    }
+  };
+  const resetWho = () => { setWho(null); setIdInput(''); setWhoError(''); };
+  const returning = !!who?.found;
+  const needs = (k) => !returning || (who?.missing || []).includes(k);
+
   const handleFiles = async (fileList) => {
     const incoming = Array.from(fileList || []);
     if (!incoming.length) return;
@@ -222,20 +252,27 @@ const ProjectSupportForm = () => {
 
   const submit = async (e) => {
     e.preventDefault();
-    // Basic validation
-    if (!form.firstName.trim()) return toast.error(isRTL ? 'أدخل الاسم' : 'Enter first name');
-    if (!/^\d{7,}$/.test(form.nationalId.trim())) return toast.error(isRTL ? 'رقم هوية غير صحيح' : 'Invalid national ID');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return toast.error(isRTL ? 'بريد إلكتروني غير صحيح' : 'Invalid email');
-    if (!/^[0-9+\-\s()]{9,}$/.test(form.phoneNumber.trim())) return toast.error(isRTL ? 'رقم جوال غير صحيح' : 'Invalid phone');
+    if (!who) { document.getElementById('psr-who')?.focus(); return toast.error(isRTL ? 'أدخل رقم هويتك أو جوالك أولًا واضغط «متابعة»' : 'Enter your national ID or phone first and press Continue'); }
+    if (who.blocked) return toast.error(isRTL ? who.blocked.messageAr : who.blocked.message);
+    // Basic validation (a returning person: only what his record lacks)
+    if (needs('firstName') && !form.firstName.trim()) return toast.error(isRTL ? 'أدخل الاسم' : 'Enter first name');
+    if (needs('nationalId') && !/^\d{7,}$/.test(form.nationalId.trim())) return toast.error(isRTL ? 'رقم هوية غير صحيح' : 'Invalid national ID');
+    if (needs('email') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return toast.error(isRTL ? 'بريد إلكتروني غير صحيح' : 'Invalid email');
+    if (needs('phoneNumber') && !/^[0-9+\-\s()]{9,}$/.test(form.phoneNumber.trim())) return toast.error(isRTL ? 'رقم جوال غير صحيح' : 'Invalid phone');
     if (form.description.trim().length < 20) return toast.error(isRTL ? 'الوصف قصير جداً — اكتب تفاصيل أكثر' : 'Description too short — add more detail');
     if (!participation) return toast.error(isRTL ? 'يرجى الموافقة على شرط المشاركة في تنفيذ المشروع' : 'Please accept the participation condition');
     if (!terms) return toast.error(isRTL ? 'يرجى الموافقة على الشروط' : 'Please accept the terms');
 
     setSubmitting(true);
     try {
+      const personal = returning
+        ? { returning: true, identifier: who.identifier, ...Object.fromEntries((who.missing || []).map(k => [k, form[k]])) }
+        : { ...form, age: form.age ? Number(form.age) : null };
       const { data } = await axios.post(`${API_URL}/public/project-support/submit`, {
-        ...form,
-        age: form.age ? Number(form.age) : null,
+        ...personal,
+        projectTitle: form.projectTitle,
+        supportTypes: form.supportTypes,
+        description: form.description,
         files,
         participationAck: true,
         accessToken: accessToken || undefined
@@ -252,6 +289,10 @@ const ProjectSupportForm = () => {
         setCodeError(isRTL ? err.response.data.messageAr : err.response.data.message);
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
+      }
+      // The record was not found any more: fill the data.
+      if (err?.response?.data?.code === 'PSR_PERSON_NOT_FOUND') {
+        setWho(w => ({ ...w, found: false, person: null, missing: [] }));
       }
       const msg = err?.response?.data?.messageAr || err?.response?.data?.message;
       toast.error(msg || (isRTL ? 'تعذّر إرسال الطلب — حاول مجدداً' : 'Submit failed — please retry'));
@@ -328,7 +369,9 @@ const ProjectSupportForm = () => {
           <div className="psr-done-note">
             <Icon d={IC.mail} />
             <span>
-              {isRTL ? 'تم إرسال بريد التأكيد إلى:' : 'A confirmation email was sent to:'} <b dir="ltr">{form.email}</b>
+              {returning && !form.email
+                ? (isRTL ? 'تم إرسال بريد التأكيد إلى بريدك المسجّل لدينا.' : 'A confirmation email was sent to your registered email.')
+                : <>{isRTL ? 'تم إرسال بريد التأكيد إلى:' : 'A confirmation email was sent to:'} <b dir="ltr">{form.email}</b></>}
             </span>
           </div>
           <div className="rgx-closed-actions">
@@ -340,6 +383,7 @@ const ProjectSupportForm = () => {
                 setForm(blankForm());
                 setFiles([]);
                 setTerms(false);
+                resetWho();
               }}
             >
               <Icon d={IC.plus} />{isRTL ? 'تقديم طلب آخر' : 'Submit another'}
@@ -354,8 +398,11 @@ const ProjectSupportForm = () => {
   }
 
   const descLen = form.description.trim().length;
-  const personalDone = !!(form.firstName.trim() && /^\d{7,}$/.test(form.nationalId.trim())
-    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim()) && /^[0-9+\-\s()]{9,}$/.test(form.phoneNumber.trim()));
+  const personalDone = !!who && !who.blocked && (!needs('firstName') || form.firstName.trim())
+    && (!needs('nationalId') || /^\d{7,}$/.test(form.nationalId.trim()))
+    && (!needs('email') || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim()))
+    && (!needs('phoneNumber') || /^[0-9+\-\s()]{9,}$/.test(form.phoneNumber.trim()));
+  const field = (k) => (!who ? false : needs(k));
 
   return (
     <StudioShell {...shellProps}>
@@ -417,49 +464,111 @@ const ProjectSupportForm = () => {
 
         {/* Personal info */}
         <section className="psr-sec">
-          {secHead(1, isRTL ? 'البيانات الشخصية' : 'Personal info', isRTL ? 'نحتاجها للتواصل معك بشأن الطلب.' : 'So we can reach out about your request.', personalDone)}
+          {secHead(1, isRTL ? 'البيانات الشخصية' : 'Personal info', isRTL ? 'إن سبق لك التسجيل لدينا نتعرف عليك برقم هويتك أو جوالك دون إعادة إدخال بياناتك؛ وإن كنت جديدًا نطلبها مرة واحدة.' : 'Registered before? We know you by your national ID or phone. New? Fill your data once.', personalDone)}
+          {!who ? (
+            <div className="psr-who">
+              <label className="form-label" htmlFor="psr-who">{isRTL ? 'رقم الهوية أو رقم الجوال' : 'National ID or phone'} {req}</label>
+              <div className="psr-code-line">
+                <input
+                  id="psr-who"
+                  className={`form-input psr-who-in ${whoError ? 'has-error' : ''}`}
+                  value={idInput}
+                  onChange={(e) => { setIdInput(e.target.value.replace(/[^\d٠-٩+]/g, '')); setWhoError(''); }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); lookup(); } }}
+                  placeholder={isRTL ? 'مثال: 1xxxxxxxxx أو 05xxxxxxxx' : 'e.g. 1xxxxxxxxx or 05xxxxxxxx'}
+                  inputMode="numeric"
+                  dir="ltr"
+                  maxLength={16}
+                  aria-invalid={!!whoError}
+                  aria-describedby={whoError ? 'psr-who-err' : 'psr-who-hint'}
+                />
+                <button type="button" className="btn btn-primary psr-code-btn" disabled={looking || idInput.replace(/\D/g, '').length < 6} onClick={lookup}>
+                  {looking ? <><span className="loading-spinner" />{isRTL ? 'جارٍ التحقق…' : 'Checking…'}</> : <>{isRTL ? 'متابعة' : 'Continue'}<Icon d={IC.arrow} /></>}
+                </button>
+              </div>
+              <small id="psr-who-hint" className="psr-who-hint">{isRTL ? 'يُقبل طلب دعم واحد لكل شخص في السنة، ويُعرف الشخص برقم هويته أو جواله.' : 'One support request per person a year, known by national ID or phone.'}</small>
+              {whoError && <div className="psr-gate-error" id="psr-who-err" role="alert">{whoError}</div>}
+            </div>
+          ) : (
+            <div className={`psr-who-card ${who.blocked ? 'is-blocked' : returning ? 'is-known' : 'is-new'}`} role="status">
+              <span className="psr-who-ico"><Icon d={who.blocked ? IC.lock : returning ? IC.check : IC.user} /></span>
+              <div>
+                <b>{returning
+                  ? (isRTL ? `مرحبًا ${who.person.firstName}${who.person.lastInitial ? ` ${who.person.lastInitial}.` : ''} — نستخدم بياناتك المسجّلة لدينا` : `Welcome back ${who.person.firstName} — we use your registered data`)
+                  : (isRTL ? 'لا يوجد تسجيل سابق بهذا الرقم — عبّئ بياناتك أدناه (مرة واحدة فقط)' : 'No earlier registration with this number — fill your data below (once)')}</b>
+                <small>
+                  {returning && who.person.phoneHint && <>{isRTL ? 'الجوال المسجّل: ' : 'Registered phone: '}<span dir="ltr">{who.person.phoneHint}</span> · </>}
+                  {who.blocked
+                    ? (isRTL ? who.blocked.messageAr : who.blocked.message)
+                    : (isRTL ? `المتاح لك في ${who.quota.year}: ${who.quota.left} من ${who.quota.allowed} ${who.quota.allowed === 1 ? 'طلب' : 'طلبات'}` : `Available in ${who.quota.year}: ${who.quota.left} of ${who.quota.allowed}`)}
+                </small>
+              </div>
+              <button type="button" className="psr-link" onClick={resetWho}>{returning ? (isRTL ? 'لست أنا / رقم آخر' : 'Not me / another number') : (isRTL ? 'تغيير الرقم' : 'Change number')}</button>
+            </div>
+          )}
+          {who && !who.blocked && (returning ? (who.missing || []).length > 0 : true) && (
           <div className="form-grid">
-            <div className="form-group">
-              <label className="form-label" htmlFor="psr-first">{isRTL ? 'الاسم الأول' : 'First name'} {req}</label>
-              <input id="psr-first" className="form-input" value={form.firstName} onChange={(e) => patch('firstName', e.target.value)} required />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="psr-last">{isRTL ? 'اسم العائلة' : 'Last name'}</label>
-              <input id="psr-last" className="form-input" value={form.lastName} onChange={(e) => patch('lastName', e.target.value)} />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="psr-sex">{isRTL ? 'الجنس' : 'Gender'}</label>
-              <select id="psr-sex" className="form-select" value={form.sex} onChange={(e) => patch('sex', e.target.value)}>
-                <option value="">{isRTL ? 'اختر' : 'Select'}</option>
-                <option value="Male">{isRTL ? 'ذكر' : 'Male'}</option>
-                <option value="Female">{isRTL ? 'أنثى' : 'Female'}</option>
-              </select>
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="psr-nat">{isRTL ? 'الجنسية' : 'Nationality'}</label>
-              <input id="psr-nat" className="form-input" value={form.nationality} onChange={(e) => patch('nationality', e.target.value)} placeholder={isRTL ? 'مثال: سعودي' : 'e.g. Saudi'} />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="psr-nid">{isRTL ? 'رقم الهوية' : 'National ID'} {req}</label>
-              <input id="psr-nid" className="form-input" value={form.nationalId} onChange={(e) => patch('nationalId', e.target.value.replace(/\D/g, ''))} dir="ltr" inputMode="numeric" maxLength={15} required />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="psr-age">{isRTL ? 'العمر' : 'Age'}</label>
-              <input id="psr-age" className="form-input" type="number" min="1" max="120" value={form.age} onChange={(e) => patch('age', e.target.value)} dir="ltr" />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="psr-phone">{isRTL ? 'رقم الجوال' : 'Phone'} {req}</label>
-              <input id="psr-phone" className="form-input" type="tel" value={form.phoneNumber} onChange={(e) => patch('phoneNumber', e.target.value)} dir="ltr" placeholder="05xxxxxxxx" required />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="psr-email">{isRTL ? 'البريد الإلكتروني' : 'Email'} {req}</label>
-              <input id="psr-email" className="form-input" type="email" value={form.email} onChange={(e) => patch('email', e.target.value)} dir="ltr" placeholder="you@example.com" required />
-            </div>
-            <div className="form-group full-width">
-              <label className="form-label" htmlFor="psr-city">{isRTL ? 'المدينة' : 'City'}</label>
-              <input id="psr-city" className="form-input" value={form.city} onChange={(e) => patch('city', e.target.value)} placeholder={isRTL ? 'مثال: الأحساء' : 'e.g. Al-Ahsa'} />
-            </div>
+            {returning && <p className="psr-who-hint full-width">{isRTL ? 'سجلك لدينا ينقصه ما يلي — أكمله:' : 'Your record lacks the following — complete it:'}</p>}
+            {field('firstName') && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="psr-first">{isRTL ? 'الاسم الأول' : 'First name'} {req}</label>
+                <input id="psr-first" className="form-input" value={form.firstName} onChange={(e) => patch('firstName', e.target.value)} required />
+              </div>
+            )}
+            {!returning && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="psr-last">{isRTL ? 'اسم العائلة' : 'Last name'}</label>
+                <input id="psr-last" className="form-input" value={form.lastName} onChange={(e) => patch('lastName', e.target.value)} />
+              </div>
+            )}
+            {!returning && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="psr-sex">{isRTL ? 'الجنس' : 'Gender'}</label>
+                <select id="psr-sex" className="form-select" value={form.sex} onChange={(e) => patch('sex', e.target.value)}>
+                  <option value="">{isRTL ? 'اختر' : 'Select'}</option>
+                  <option value="Male">{isRTL ? 'ذكر' : 'Male'}</option>
+                  <option value="Female">{isRTL ? 'أنثى' : 'Female'}</option>
+                </select>
+              </div>
+            )}
+            {!returning && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="psr-nat">{isRTL ? 'الجنسية' : 'Nationality'}</label>
+                <input id="psr-nat" className="form-input" value={form.nationality} onChange={(e) => patch('nationality', e.target.value)} placeholder={isRTL ? 'مثال: سعودي' : 'e.g. Saudi'} />
+              </div>
+            )}
+            {field('nationalId') && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="psr-nid">{isRTL ? 'رقم الهوية' : 'National ID'} {req}</label>
+                <input id="psr-nid" className="form-input" value={form.nationalId} onChange={(e) => patch('nationalId', e.target.value.replace(/\D/g, ''))} dir="ltr" inputMode="numeric" maxLength={15} required />
+              </div>
+            )}
+            {!returning && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="psr-age">{isRTL ? 'العمر' : 'Age'}</label>
+                <input id="psr-age" className="form-input" type="number" min="1" max="120" value={form.age} onChange={(e) => patch('age', e.target.value)} dir="ltr" />
+              </div>
+            )}
+            {field('phoneNumber') && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="psr-phone">{isRTL ? 'رقم الجوال' : 'Phone'} {req}</label>
+                <input id="psr-phone" className="form-input" type="tel" value={form.phoneNumber} onChange={(e) => patch('phoneNumber', e.target.value)} dir="ltr" placeholder="05xxxxxxxx" required />
+              </div>
+            )}
+            {field('email') && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="psr-email">{isRTL ? 'البريد الإلكتروني' : 'Email'} {req}</label>
+                <input id="psr-email" className="form-input" type="email" value={form.email} onChange={(e) => patch('email', e.target.value)} dir="ltr" placeholder="you@example.com" required />
+              </div>
+            )}
+            {!returning && (
+              <div className="form-group full-width">
+                <label className="form-label" htmlFor="psr-city">{isRTL ? 'المدينة' : 'City'}</label>
+                <input id="psr-city" className="form-input" value={form.city} onChange={(e) => patch('city', e.target.value)} placeholder={isRTL ? 'مثال: الأحساء' : 'e.g. Al-Ahsa'} />
+              </div>
+            )}
           </div>
+          )}
         </section>
 
         {/* Project + support type */}
@@ -590,7 +699,7 @@ const ProjectSupportForm = () => {
           <div className="psr-policy" role="note" aria-labelledby="psr-policy-h">
             <b id="psr-policy-h">{isRTL ? 'شروط دعم تنفيذ المشاريع' : 'Project support conditions'}</b>
             <ul>
-              <li>{isRTL ? 'يُعتمد مشروع واحد فقط لكل شخص خلال السنة؛ لا يُقبل طلب جديد ما دام لديك طلب قيد المراجعة أو مشروع مدعوم خلال آخر 12 شهرًا.' : 'One project per person a year: no new request while you have one under review or a supported project in the last 12 months.'}</li>
+              <li>{isRTL ? 'طلب دعم واحد لكل شخص في السنة (برقم الهوية أو الجوال) — يتاح طلب جديد تلقائيًا مع بداية كل سنة، أو بإذن من إدارة فاب لاب. الطلب المرفوض لا يُحتسب.' : 'One support request per person a year (by national ID or phone) — a new one opens automatically each new year, or with the FabLab management\'s permission. A rejected request does not count.'}</li>
               <li>{isRTL ? 'يشارك صاحب الطلب بنفسه في 60% إلى 70% من العمل: صناعة المشروع وتنفيذه وتحويل فكرته إلى أرض الواقع — دعم فاب لاب مساندٌ له، لا بديلٌ عنه.' : 'You carry out 60–70% of the work yourself — building it and turning the idea into reality; FabLab support assists you, it does not replace you.'}</li>
             </ul>
           </div>
@@ -611,7 +720,7 @@ const ProjectSupportForm = () => {
             </span>
           </label>
           <div className="form-navigation">
-            <button type="submit" className="btn btn-primary btn-submit" disabled={submitting}>
+            <button type="submit" className="btn btn-primary btn-submit" disabled={submitting || !!who?.blocked}>
               {submitting
                 ? <><span className="loading-spinner" />{isRTL ? 'جاري الإرسال...' : 'Submitting...'}</>
                 : <><Icon d={IC.send} />{isRTL ? 'إرسال طلب الدعم' : 'Submit support request'}</>}

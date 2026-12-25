@@ -15,6 +15,11 @@ router.get('/pending', authMiddleware, requireManager, ctrl.listPending);
 router.get('/access-code', authMiddleware, requireManager, ctrl.getAccessCode);
 router.put('/access-code', authMiddleware, requireManager, ctrl.updateAccessCode);
 
+// How many requests a person may send a year (one by default) — manager only.
+router.get('/quota',  authMiddleware, requireManager, ctrl.getQuota);
+router.put('/quota',  authMiddleware, requireManager, ctrl.setQuota);
+router.get('/quotas', authMiddleware, requireManager, ctrl.listQuotas);
+
 // The consultation engineer (employee login) reviews first: list,
 // detail, files, accept / reject — then the manager confirms.
 router.get('/engineer/flow',                       employeeAuth, requireConsultant, ctrl.flowInfo);

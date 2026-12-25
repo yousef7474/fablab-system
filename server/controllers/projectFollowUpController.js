@@ -1,12 +1,15 @@
 // متابعة المشاريع المدعومة وقصص النجاح.
 //
 // After the manager accepts a project support request he assigns it to a
-// staff member (the section's officer). The employee follows the project
-// from «متابعة المشاريع» in the employee dashboard and documents it step by
-// step (notes + files); every step reaches the manager at once (his
-// notifications + the «قصص النجاح» tab). When the project ends the employee
-// documents the outcome — wins, awards and their proof — and the manager
-// approves it as a success story (قصة نجاح), asks for more, or closes it.
+// staff member (the section's officer). The employee first prepares the
+// execution plan — steps, duration, material cost, needs — and sends it to
+// the manager, who approves it or returns it with notes. Once approved the
+// employee executes and documents the project step by step (notes + files);
+// every step reaches the manager at once. When the project ends the
+// employee closes it with the outcome and its proof (photos, files), and the
+// manager approves it as a success story (قصة نجاح — with its poster), asks
+// for more, or closes it. Everything waiting for the manager is in «دعم
+// تنفيذ المشاريع» under «الاعتمادات والطلبات».
 const { Op } = require('sequelize');
 const { sequelize } = require('../config/database');
 const { ProjectSupportRequest, ProjectFollowUpEntry, ProjectFollowUpFile, Employee, Notification } = require('../models');
@@ -17,7 +20,7 @@ const { formatRequestNumber } = require('./projectSupportRequestController');
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_FILES_PER_ENTRY = 10;
 const TAG = 'متابعة المشاريع المدعومة';
-const STATUSES = ['active', 'completed', 'success', 'closed'];
+const STATUSES = ['planning', 'plan_review', 'active', 'completed', 'success', 'closed'];
 
 const bad = (res, status, message, messageAr, extra = {}) => res.status(status).json({ message, messageAr, ...extra });
 const fail = (res, fn) => (err) => { console.error(`followup ${fn}:`, err); res.status(500).json({ message: 'Server error', messageAr: 'حدث خطأ في الخادم' }); };
@@ -33,8 +36,40 @@ const SUMMARY = [
   'withCode', 'approvalStatus', 'approvedAt', 'managerName', 'managerResponse',
   'followEmployeeId', 'followEmployeeName', 'followAssignedAt', 'followAssignedBy', 'followNote', 'followStatus',
   'followOutcome', 'followAwards', 'followCompletedAt', 'followReturnNote', 'followClosedNote',
-  'successTitle', 'successStory', 'successAt', 'successBy', 'createdAt', 'updatedAt'
+  'successTitle', 'successStory', 'successAt', 'successBy', 'createdAt', 'updatedAt',
+  'followPlan', 'followPlanNote', 'followPlanApprovedAt', 'followPlanApprovedBy', 'followPlanHistory'
 ];
+
+// ── The execution plan ──
+const num = (v) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : 0; };
+const ymd = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
+const daysBetween = (a, b) => (a && b ? Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5) + 1 : 0);
+// The plan as sent: cleaned, its total cost and duration computed.
+const cleanPlan = (p) => {
+  const steps = (Array.isArray(p?.steps) ? p.steps : []).slice(0, 40).map((s, i) => ({
+    id: str(s?.id, 40) || `s${i + 1}`, title: str(s?.title, 300), desc: str(s?.desc, 2000), days: Math.round(num(s?.days))
+  })).filter(s => s.title || s.desc || s.days);
+  const costs = (Array.isArray(p?.costs) ? p.costs : []).slice(0, 60).map((c, i) => ({
+    id: str(c?.id, 40) || `c${i + 1}`, item: str(c?.item, 300), qty: num(c?.qty) || (c?.item ? 1 : 0), unitCost: num(c?.unitCost)
+  })).filter(c => c.item || c.unitCost);
+  const startDate = ymd(p?.startDate);
+  const endDate = ymd(p?.endDate);
+  const total = Math.round(costs.reduce((a, c) => a + c.qty * c.unitCost, 0) * 100) / 100;
+  return { steps, costs, startDate, endDate, durationDays: daysBetween(startDate, endDate), needs: str(p?.needs, 5000), notes: str(p?.notes, 5000), total };
+};
+// What a plan still lacks before it can be sent (Arabic list).
+const planMissing = (p) => {
+  const out = [];
+  if (!p.steps.length) out.push('خطوات التنفيذ (خطوة واحدة على الأقل)');
+  else if (p.steps.some(s => !s.title)) out.push('عنوان كل خطوة');
+  if (!p.startDate || !p.endDate) out.push('تاريخ البداية والنهاية');
+  else if (p.endDate < p.startDate) out.push('تاريخ نهاية بعد تاريخ البداية');
+  if (p.costs.some(c => !c.item)) out.push('اسم كل بند في التكلفة');
+  if (!p.needs && !p.costs.length) out.push('الاحتياجات أو التكلفة المادية');
+  return out;
+};
+const pushHistory = (r, h) => [...(Array.isArray(r.followPlanHistory) ? r.followPlanHistory : []), { at: new Date().toISOString(), ...h }].slice(-50);
+const sar = (n) => `${Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })} ريال`;
 
 // Entry counts, the latest entry and the manager's unread count per request.
 const withStats = async (rows) => {
@@ -83,14 +118,17 @@ exports.adminList = async (req, res) => {
 // accepted projects nobody follows yet.
 exports.adminCounts = async (req, res) => {
   try {
-    const [unread, completed, unassigned, success] = await Promise.all([
+    const [unread, completed, unassigned, success, planReview] = await Promise.all([
       ProjectFollowUpEntry.count({ where: { seenByManagerAt: null } }),
       ProjectSupportRequest.count({ where: { approvalStatus: 'approved', followStatus: 'completed' } }),
       ProjectSupportRequest.count({ where: { approvalStatus: 'approved', followEmployeeId: null } }),
-      ProjectSupportRequest.count({ where: { followStatus: 'success' } })
+      ProjectSupportRequest.count({ where: { followStatus: 'success' } }),
+      ProjectSupportRequest.count({ where: { approvalStatus: 'approved', followStatus: 'plan_review' } })
     ]);
     res.set('Cache-Control', 'no-store');
-    res.json({ unread, completed, unassigned, success, badge: completed + unassigned + unread });
+    // waiting: what needs the manager's decision (the approvals hub).
+    const waiting = completed + unassigned + planReview;
+    res.json({ unread, completed, unassigned, success, planReview, waiting, badge: waiting + unread });
   } catch (err) { fail(res, 'adminCounts')(err); }
 };
 
@@ -132,7 +170,8 @@ exports.adminAssign = async (req, res) => {
       followAssignedAt: new Date(),
       followAssignedBy: mgrName(req),
       followNote: note,
-      followStatus: r.followStatus || 'active'
+      // A new assignment starts with the execution plan.
+      followStatus: r.followStatus || 'planning'
     });
     const no = formatRequestNumber(r.requestNumber);
     const title = r.projectTitle || who(r);
@@ -140,13 +179,43 @@ exports.adminAssign = async (req, res) => {
       mailEmployee(emp, `مشروع مدعوم أُسند إليك للمتابعة — ${title}`,
         `<p>مرحباً ${esc(emp.name)}،</p><p>أسند إليك <b>${esc(mgrName(req))}</b> متابعة المشروع المدعوم <b>«${esc(title)}»</b> (${no}) لصاحبه ${esc(who(r))}.</p>
          ${commentBox('ملاحظة المدير:', note)}
-         <p>تابع خطوات تنفيذ المشروع وأشرف عليها، ووثّق كل خطوة بملاحظاتها وملفاتها من «متابعة المشاريع» في لوحة الموظف — تصل كل خطوة للمدير أولًا بأول. وعند الانتهاء وثّق النتائج والجوائز ليعتمدها المدير قصةَ نجاح.</p>`);
+         <p>ابدأ بإعداد <b>خطة التنفيذ</b> من «متابعة المشاريع» في لوحة الموظف: خطوات التنفيذ ومدة كل خطوة، وتاريخ البداية والنهاية، والتكلفة المادية، وما يحتاجه المشروع — ثم ارفعها للمدير للاعتماد. بعد اعتمادها تبدأ التنفيذ وتوثّق كل خطوة بملاحظاتها وملفاتها أولًا بأول، وعند الانتهاء تُقفل المشروع برفع الإثباتات والصور ليعتمده المدير قصةَ نجاح.</p>`);
     }
     console.log(`followup ${no} assigned to ${emp.employeeId} by admin ${req.admin.adminId}`);
     const [row] = await withStats([await ProjectSupportRequest.findByPk(r.requestId, { attributes: SUMMARY })]);
     res.json({ ...row, messageAr: `أُسند المشروع إلى ${emp.name} للمتابعة` });
   } catch (err) { fail(res, 'adminAssign')(err); }
 };
+
+// POST /admin/:id/plan/approve { note } — the plan approved: execution starts.
+// POST /admin/:id/plan/return { note } — back to the employee to fix it.
+const planDecision = (approve) => async (req, res) => {
+  try {
+    const r = await ProjectSupportRequest.findByPk(req.params.id);
+    if (!r || r.approvalStatus !== 'approved') return bad(res, 404, 'Not found', 'المشروع غير موجود');
+    if (r.followStatus !== 'plan_review') return bad(res, 409, 'No plan waiting', 'لا توجد خطة تنفيذ بانتظار اعتمادك');
+    const note = str(req.body?.note, 3000);
+    if (!approve && !note) return bad(res, 400, 'Write what to fix', 'اكتب ما المطلوب تعديله في الخطة');
+    const version = r.followPlan?.version || 1;
+    await r.update(approve
+      ? { followStatus: 'active', followPlanApprovedAt: new Date(), followPlanApprovedBy: mgrName(req), followPlanNote: null, followPlanHistory: pushHistory(r, { by: mgrName(req), action: 'approved', note: note || null, version }) }
+      : { followStatus: 'planning', followPlanNote: note, followPlanHistory: pushHistory(r, { by: mgrName(req), action: 'returned', note, version }) });
+    const emp = r.followEmployeeId ? await Employee.findByPk(r.followEmployeeId) : null;
+    const title = r.projectTitle || who(r);
+    const no = formatRequestNumber(r.requestNumber);
+    if (approve) {
+      mailEmployee(emp, `اعتُمدت خطة تنفيذ المشروع — ${title}`,
+        `<p>مرحباً ${esc(emp?.name)}،</p><p>اعتمد <b>${esc(mgrName(req))}</b> خطة تنفيذ المشروع <b>«${esc(title)}»</b> (${no}). ابدأ التنفيذ ووثّق كل خطوة أولًا بأول من «متابعة المشاريع» في لوحة الموظف.</p>${commentBox('ملاحظة المدير:', note)}`);
+    } else {
+      mailEmployee(emp, `مطلوب تعديل خطة تنفيذ المشروع — ${title}`,
+        `<p>مرحباً ${esc(emp?.name)}،</p><p>أعاد <b>${esc(mgrName(req))}</b> خطة تنفيذ المشروع <b>«${esc(title)}»</b> (${no}) لتعديلها:</p>${commentBox('المطلوب:', note)}<p>عدّلها من «متابعة المشاريع» في لوحة الموظف ثم أعد رفعها.</p>`);
+    }
+    const [row] = await withStats([await ProjectSupportRequest.findByPk(r.requestId, { attributes: SUMMARY })]);
+    res.json({ ...row, messageAr: approve ? 'اعتُمدت خطة التنفيذ — يبدأ المسؤول التنفيذ' : 'أُعيدت الخطة للمسؤول لتعديلها' });
+  } catch (err) { fail(res, approve ? 'planApprove' : 'planReturn')(err); }
+};
+exports.adminPlanApprove = planDecision(true);
+exports.adminPlanReturn = planDecision(false);
 
 // POST /admin/:id/success { title, story } — the documented outcome becomes a success story.
 exports.adminSuccess = async (req, res) => {
@@ -298,6 +367,39 @@ const attach = async (r, fileIds, entryId, transaction) => {
   return rows.map(f => ({ fileId: f.fileId, name: f.name, mime: f.mime, size: f.size }));
 };
 
+// PUT /mine/:id/plan { plan } — save the execution plan (a draft).
+// POST /mine/:id/plan/submit { plan } — send it to the manager.
+const savePlan = (submit) => async (req, res) => {
+  try {
+    const r = await mine(req);
+    if (!r) return bad(res, 404, 'Not found', 'المشروع غير موجود أو لم يُسند إليك');
+    if (r.followStatus !== 'planning') {
+      return bad(res, 409, 'Not planning', r.followStatus === 'plan_review' ? 'الخطة مرسلة وبانتظار اعتماد المدير' : 'اعتُمدت خطة هذا المشروع');
+    }
+    const plan = cleanPlan(req.body?.plan || {});
+    const prev = r.followPlan || {};
+    const version = (prev.version || 0) + (submit ? 1 : 0);
+    if (submit) {
+      const missing = planMissing(plan);
+      if (missing.length) return bad(res, 400, 'The plan is incomplete', `أكمل في الخطة قبل رفعها: ${missing.join('، ')}`, { missing });
+    }
+    const followPlan = { ...plan, version: submit ? version : (prev.version || 0), submittedAt: submit ? new Date().toISOString() : (prev.submittedAt || null) };
+    await r.update(submit
+      ? { followPlan, followStatus: 'plan_review', followPlanHistory: pushHistory(r, { by: req.employee.name, action: 'submitted', version }) }
+      : { followPlan });
+    if (submit) {
+      const no = formatRequestNumber(r.requestNumber);
+      notify({ type: 'psr_plan_review', tone: 'warn', actorName: req.employee.name, employeeId: req.employee.employeeId,
+        title: `${req.employee.name} رفع خطة تنفيذ المشروع ${no} — بانتظار اعتمادك`,
+        body: `«${r.projectTitle || who(r)}» — ${plan.steps.length} ${plan.steps.length === 1 ? 'خطوة' : 'خطوات'} · ${plan.durationDays} يومًا · التكلفة ${sar(plan.total)}. راجعها من «الاعتمادات والطلبات ← دعم تنفيذ المشاريع».` });
+    }
+    const [row] = await withStats([await ProjectSupportRequest.findByPk(r.requestId, { attributes: SUMMARY })]);
+    res.json({ ...row, messageAr: submit ? 'رُفعت خطة التنفيذ للمدير للاعتماد' : 'حُفظت الخطة' });
+  } catch (err) { fail(res, submit ? 'planSubmit' : 'planSave')(err); }
+};
+exports.mySavePlan = savePlan(false);
+exports.mySubmitPlan = savePlan(true);
+
 // POST /mine/:id/entries { title, body, stepDate, fileIds } — a documented step.
 exports.myAddStep = async (req, res) => {
   try {
@@ -305,6 +407,7 @@ exports.myAddStep = async (req, res) => {
     if (!r) return bad(res, 404, 'Not found', 'المشروع غير موجود أو لم يُسند إليك');
     if (!OPEN(r)) return bad(res, 409, 'Closed', 'متابعة هذا المشروع مغلقة');
     if (r.followStatus === 'completed') return bad(res, 409, 'Waiting for the manager', 'وُثّقت نتائج المشروع وهي بانتظار اعتماد المدير');
+    if (r.followStatus === 'planning' || r.followStatus === 'plan_review') return bad(res, 409, 'Plan first', 'يبدأ توثيق خطوات التنفيذ بعد اعتماد المدير لخطة التنفيذ');
     const title = str(req.body?.title, 300);
     const body = str(req.body?.body, 10000);
     if (!title) return bad(res, 400, 'Title required', 'اكتب عنوان الخطوة');
@@ -333,10 +436,11 @@ exports.myComplete = async (req, res) => {
     const outcome = str(req.body?.outcome, 10000);
     const awards = str(req.body?.awards, 5000);
     if (outcome.length < 20) return bad(res, 400, 'Describe the outcome', 'اكتب ملخص نتائج المشروع وما تحقق (20 حرفًا على الأقل)');
+    if (!(req.body?.fileIds || []).length) return bad(res, 400, 'Attach the proof', 'أرفق إثباتات التسليم وصور المشروع النهائية (ملف واحد على الأقل)');
     await sequelize.transaction(async (transaction) => {
       const e = await ProjectFollowUpEntry.create({
         requestId: r.requestId, employeeId: req.employee.employeeId, authorName: req.employee.name, kind: 'result',
-        title: awards ? 'توثيق النتائج والفوز والجوائز' : 'توثيق نتائج المشروع', body: [outcome, awards ? `الجوائز والإنجازات:\n${awards}` : ''].filter(Boolean).join('\n\n'), files: []
+        title: awards ? 'تسليم المشروع — النتائج والجوائز' : 'تسليم المشروع وإقفاله', body: [outcome, awards ? `الجوائز والإنجازات:\n${awards}` : ''].filter(Boolean).join('\n\n'), files: []
       }, { transaction });
       const files = await attach(r, req.body?.fileIds, e.entryId, transaction);
       if (files.length) await e.update({ files }, { transaction });
@@ -344,9 +448,9 @@ exports.myComplete = async (req, res) => {
     });
     const no = formatRequestNumber(r.requestNumber);
     notify({ type: 'psr_follow_done', tone: 'warn', actorName: req.employee.name, employeeId: req.employee.employeeId,
-      title: `${req.employee.name} وثّق نتائج المشروع ${no}${awards ? ' والجوائز' : ''} — بانتظار اعتمادك`, body: `«${r.projectTitle || who(r)}» — راجعه من «قصص النجاح» واعتمده قصةَ نجاح.` });
+      title: `${req.employee.name} أقفل المشروع ${no} وسلّمه${awards ? ' مع الجوائز' : ''} — بانتظار اعتمادك`, body: `«${r.projectTitle || who(r)}» — راجعه من «الاعتمادات والطلبات ← دعم تنفيذ المشاريع» واعتمده قصةَ نجاح أو أعده للاستكمال.` });
     const [row] = await withStats([await ProjectSupportRequest.findByPk(r.requestId, { attributes: SUMMARY })]);
-    res.json({ ...row, messageAr: 'أُرسل توثيق النتائج للمدير لاعتماده قصةَ نجاح' });
+    res.json({ ...row, messageAr: 'أُقفل المشروع وأُرسل للمدير ليعتمده قصةَ نجاح' });
   } catch (err) { fail(res, 'myComplete')(err); }
 };
 
@@ -368,12 +472,14 @@ exports.myDeleteEntry = async (req, res) => {
 // GET /mine/count — the employee's tab: shown when something is assigned.
 exports.myCount = async (req, res) => {
   try {
-    const [total, active] = await Promise.all([
+    const [total, active, planning] = await Promise.all([
       ProjectSupportRequest.count({ where: { followEmployeeId: req.employee.employeeId, approvalStatus: 'approved' } }),
-      ProjectSupportRequest.count({ where: { followEmployeeId: req.employee.employeeId, approvalStatus: 'approved', followStatus: 'active' } })
+      ProjectSupportRequest.count({ where: { followEmployeeId: req.employee.employeeId, approvalStatus: 'approved', followStatus: 'active' } }),
+      ProjectSupportRequest.count({ where: { followEmployeeId: req.employee.employeeId, approvalStatus: 'approved', followStatus: 'planning' } })
     ]);
     res.set('Cache-Control', 'no-store');
-    res.json({ total, active });
+    // todo: what is in my hands (a plan to prepare or fix + projects being executed).
+    res.json({ total, active, planning, todo: active + planning });
   } catch (err) { fail(res, 'myCount')(err); }
 };
 

@@ -135,6 +135,7 @@ const VolunteerOpportunityRequest = require('./VolunteerOpportunityRequest');
 const ApprovalArchive = require('./ApprovalArchive');
 const ProjectSupportRequest = require('./ProjectSupportRequest');
 const { ProjectFollowUpEntry, ProjectFollowUpFile } = require('./ProjectFollowUp');
+const ProjectSupportQuota = require('./ProjectSupportQuota');
 
 MawhbaAttendance.belongsTo(MawhbaStudent, { foreignKey: 'studentId', as: 'student', constraints: false });
 MawhbaStudent.hasMany(MawhbaAttendance, { foreignKey: 'studentId', as: 'attendance', constraints: false });
@@ -1027,6 +1028,12 @@ const syncDatabase = async () => {
     try {
       await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "withCode" BOOLEAN NOT NULL DEFAULT false`);
       await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "decidedByRole" VARCHAR(16)`);
+      // The execution plan (دعم تنفيذ المشاريع).
+      await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "followPlan" JSON`);
+      await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "followPlanHistory" JSON`);
+      await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "followPlanNote" TEXT`);
+      await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "followPlanApprovedAt" TIMESTAMPTZ`);
+      await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "followPlanApprovedBy" VARCHAR(200)`);
     } catch (migrationError) {
       if (!/does not exist/i.test(migrationError.message)) {
         console.log('project_support_requests.withCode migration note:', migrationError.message);
@@ -1747,5 +1754,6 @@ module.exports = {
   ProjectSupportRequest,
   ProjectFollowUpEntry,
   ProjectFollowUpFile,
+  ProjectSupportQuota,
   syncDatabase
 };

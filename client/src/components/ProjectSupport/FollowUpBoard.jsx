@@ -3,16 +3,23 @@ import { toast } from 'react-toastify';
 import '../Tasks/Tasks.css';
 import './SupportReviewBoard.css';
 import './FollowUpBoard.css';
+import { PlanEditor, PlanView } from './ProjectPlan';
+import { openSuccessPoster } from './successPoster';
 
 /**
  * متابعة المشاريع المدعومة وقصص النجاح.
  *
  *   mode="employee" — «متابعة المشاريع» in the employee dashboard: the
- *     accepted projects the manager assigned to me. I document every step
- *     (notes + files) and, at the end, the outcome — wins and awards.
+ *     accepted projects the manager assigned to me. I prepare the execution
+ *     plan (steps, duration, cost, needs) for the manager's approval, then
+ *     document every step (notes + files) and, at the end, close the project
+ *     with its outcome and proof — photos, wins and awards.
  *   mode="manager"  — «قصص النجاح» in the manager dashboard: assign accepted
- *     projects to a staff member, follow each step as it comes in, approve
- *     the documented outcome as a success story (or ask for more / close).
+ *     projects to a staff member, approve or return his plan, follow each
+ *     step as it comes in, approve the delivered project as a success story
+ *     with its poster (or return it for more / close it).
+ *     hub — inside «الاعتمادات والطلبات ← دعم تنفيذ المشاريع»: only what
+ *     waits for the manager (to assign, plans, deliveries).
  *
  * API: /project-followups/mine… (employee) and /project-followups/admin… (manager).
  */
@@ -27,12 +34,22 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 const STATUS = {
   unassigned: { tone: 'amber', text: 'بانتظار الإسناد' },
-  active: { tone: 'blue', text: 'قيد المتابعة' },
-  completed: { tone: 'violet', text: 'بانتظار اعتماد المدير' },
+  planning: { tone: 'amber', text: 'إعداد خطة التنفيذ' },
+  plan_review: { tone: 'violet', text: 'الخطة بانتظار الاعتماد' },
+  active: { tone: 'blue', text: 'قيد التنفيذ' },
+  completed: { tone: 'violet', text: 'مُسلَّم — بانتظار الاعتماد' },
   success: { tone: 'green', text: '🏆 قصة نجاح' },
   closed: { tone: 'gray', text: 'مغلقة' }
 };
 const stateOf = (r) => (r.followEmployeeId ? (r.followStatus || 'active') : 'unassigned');
+
+// The manager's note forms.
+const ASK = {
+  'plan/approve': { label: 'ملاحظة مع اعتماد الخطة (اختياري)', ph: 'توجيهات للتنفيذ، نقاط تريد متابعتها…', btn: '✓ اعتماد الخطة وبدء التنفيذ', tone: 'ok', required: false },
+  'plan/return': { label: 'ما المطلوب تعديله في الخطة', ph: 'مثال: قسّم خطوة التصنيع، راجع تكلفة المواد، المدة طويلة…', btn: 'إعادة الخطة للمسؤول', tone: 'blue', required: true },
+  return: { label: 'ما المطلوب تعديله أو استكماله في التسليم', ph: 'صور أوضح للمشروع النهائي، إثبات الجائزة…', btn: 'إعادة للمسؤول', tone: 'blue', required: true },
+  close: { label: 'سبب إغلاق المتابعة دون قصة نجاح', ph: '', btn: 'إغلاق المتابعة', tone: 'danger', required: true }
+};
 
 const download = async (api, url, name) => {
   try {
@@ -139,7 +156,7 @@ const ProjectInfo = ({ r, api, requestFiles, mode }) => (
   </div>
 );
 
-const StoryCard = ({ r, onOpen }) => (
+const StoryCard = ({ r, onOpen, onPoster }) => (
   <article className="fu-story">
     <div className="fu-story-top"><span className="fu-trophy" aria-hidden="true">🏆</span><small>{fmt(r.successAt)}</small></div>
     <h4>{r.successTitle}</h4>
@@ -150,7 +167,10 @@ const StoryCard = ({ r, onOpen }) => (
       <span>🧭 {r.followEmployeeName}</span>
       <span className="psb-no" dir="ltr">{r.number}</span>
     </div>
-    <button type="button" className="tq-btn sm" onClick={() => onOpen(r)}>القصة كاملة والتوثيق</button>
+    <div className="tq-actions">
+      <button type="button" className="tq-btn sm" onClick={() => onOpen(r)}>القصة كاملة والتوثيق</button>
+      {onPoster && <button type="button" className="tq-btn sm ok" onClick={() => onPoster(r)}>🖼 الملصق</button>}
+    </div>
   </article>
 );
 
@@ -184,7 +204,7 @@ const Detail = ({ api, mode, id, onBack, onChanged, employees }) => {
   // manager forms
   const [assign, setAssign] = useState(null);   // { employeeId, note }
   const [story, setStory] = useState(null);     // { title, story }
-  const [ask, setAsk] = useState(null);         // { kind: 'return' | 'close', note }
+  const [ask, setAsk] = useState(null);         // { kind: 'return' | 'close' | 'plan/approve' | 'plan/return', note }
 
   const load = useCallback(async () => {
     try {
@@ -225,14 +245,16 @@ const Detail = ({ api, mode, id, onBack, onChanged, employees }) => {
       <div className="fu-detail-bar">
         <button type="button" className="tq-btn sm ghost" onClick={onBack}>→ رجوع للقائمة</button>
         <span className={`tq-pill ${pill.tone}`}>{pill.text}</span>
-        {st === 'success' && <button type="button" className="tq-btn sm" onClick={() => printStory(d, d.entries)}>🖨️ طباعة القصة</button>}
+        {st === 'success' && <button type="button" className="tq-btn sm ok" onClick={() => openSuccessPoster(api, d, d.entries, fileUrl)}>🖼 ملصق قصة النجاح</button>}
+        {st === 'success' && <button type="button" className="tq-btn sm" onClick={() => printStory(d, d.entries)}>🖨️ التقرير الكامل</button>}
       </div>
       <h3 className="fu-title">{d.projectTitle || fullName(d)} <span className="psb-no" dir="ltr">{d.number}</span></h3>
 
       <ProjectInfo r={d} api={api} requestFiles={d.requestFiles} mode={mode} />
 
       {d.followNote && <div className="tq-note blue"><b>ملاحظة المدير عند الإسناد{d.followAssignedBy ? ` (${d.followAssignedBy})` : ''}: </b>{d.followNote}</div>}
-      {d.followReturnNote && st === 'active' && <div className="tq-note amber"><b>طلب المدير استكمال التوثيق: </b>{d.followReturnNote}</div>}
+      {d.followReturnNote && st === 'active' && <div className="tq-note amber"><b>أعاد المدير المشروع لاستكمال التسليم: </b>{d.followReturnNote}</div>}
+      {mode === 'manager' && d.followPlanNote && st === 'planning' && <div className="tq-note amber"><b>أعدتَ الخطة للتعديل: </b>{d.followPlanNote}</div>}
       {d.followClosedNote && st === 'closed' && <div className="tq-note"><b>سبب الإغلاق: </b>{d.followClosedNote}</div>}
 
       {st === 'success' && (
@@ -246,15 +268,17 @@ const Detail = ({ api, mode, id, onBack, onChanged, employees }) => {
       {/* ── Manager actions ── */}
       {mode === 'manager' && (
         <div className="fu-actions">
-          {(st === 'unassigned' || st === 'active' || st === 'completed') && !assign && (
+          {['unassigned', 'planning', 'plan_review', 'active', 'completed'].includes(st) && !assign && (
             <button type="button" className={`tq-btn sm ${st === 'unassigned' ? 'primary' : ''}`} onClick={() => setAssign({ employeeId: d.followEmployeeId || '', note: d.followNote || '' })}>
               {st === 'unassigned' ? '🧭 إسناد المتابعة لمسؤول' : '↺ تغيير المسؤول'}
             </button>
           )}
+          {st === 'plan_review' && !ask && <button type="button" className="tq-btn sm ok" onClick={() => setAsk({ kind: 'plan/approve', note: '' })}>✓ اعتماد خطة التنفيذ</button>}
+          {st === 'plan_review' && !ask && <button type="button" className="tq-btn sm" onClick={() => setAsk({ kind: 'plan/return', note: '' })}>↩ إعادة الخطة للتعديل</button>}
           {st === 'completed' && !story && <button type="button" className="tq-btn sm ok" onClick={() => setStory(storyDraft())}>🏆 اعتماد قصة نجاح</button>}
           {st === 'success' && !story && <button type="button" className="tq-btn sm" onClick={() => setStory(storyDraft())}>✎ تعديل القصة</button>}
-          {st === 'completed' && !ask && <button type="button" className="tq-btn sm" onClick={() => setAsk({ kind: 'return', note: '' })}>↩ طلب استكمال التوثيق</button>}
-          {(st === 'active' || st === 'completed') && !ask && <button type="button" className="tq-btn sm danger" onClick={() => setAsk({ kind: 'close', note: '' })}>إغلاق المتابعة</button>}
+          {st === 'completed' && !ask && <button type="button" className="tq-btn sm" onClick={() => setAsk({ kind: 'return', note: '' })}>↩ إعادة للمسؤول للتعديل</button>}
+          {['planning', 'plan_review', 'active', 'completed'].includes(st) && !ask && <button type="button" className="tq-btn sm danger" onClick={() => setAsk({ kind: 'close', note: '' })}>إغلاق المتابعة</button>}
           {(st === 'closed') && <button type="button" className="tq-btn sm" disabled={busy} onClick={() => run(() => api.post(`${BASE}/admin/${id}/reopen`), 'أُعيد فتح المتابعة')}>↺ إعادة فتح المتابعة</button>}
         </div>
       )}
@@ -285,24 +309,44 @@ const Detail = ({ api, mode, id, onBack, onChanged, employees }) => {
         </div>
       )}
       {mode === 'manager' && ask && (
-        <div className={`psb-decide ${ask.kind === 'close' ? 'rejected' : ''}`}>
-          <label htmlFor="fu-ask">{ask.kind === 'close' ? 'سبب إغلاق المتابعة دون قصة نجاح' : 'ما المطلوب استكماله في التوثيق'} <i>*</i></label>
-          <textarea id="fu-ask" className="tq-in" rows={3} value={ask.note} onChange={(e) => setAsk(a => ({ ...a, note: e.target.value }))} autoFocus />
+        <div className={`psb-decide ${ask.kind === 'close' ? 'rejected' : ask.kind === 'plan/approve' ? 'approved' : ''}`}>
+          <label htmlFor="fu-ask">{ASK[ask.kind].label} {ASK[ask.kind].required && <i>*</i>}</label>
+          <textarea id="fu-ask" className="tq-in" rows={3} value={ask.note} onChange={(e) => setAsk(a => ({ ...a, note: e.target.value }))} placeholder={ASK[ask.kind].ph} autoFocus />
           <div className="tq-actions">
-            <button type="button" className={`tq-btn sm ${ask.kind === 'close' ? 'danger' : 'blue'}`} disabled={busy || !ask.note.trim()} onClick={() => run(() => api.post(`${BASE}/admin/${id}/${ask.kind}`, { note: ask.note }), 'تم')}>{busy ? 'جارٍ الحفظ…' : ask.kind === 'close' ? 'إغلاق المتابعة' : 'إعادة للمسؤول'}</button>
+            <button type="button" className={`tq-btn sm ${ASK[ask.kind].tone}`} disabled={busy || (ASK[ask.kind].required && !ask.note.trim())} onClick={() => run(() => api.post(`${BASE}/admin/${id}/${ask.kind}`, { note: ask.note }), 'تم')}>{busy ? 'جارٍ الحفظ…' : ASK[ask.kind].btn}</button>
             <button type="button" className="tq-btn sm ghost" disabled={busy} onClick={() => setAsk(null)}>إلغاء</button>
           </div>
         </div>
       )}
 
       {/* ── Employee actions ── */}
+      {/* ── The execution plan ── */}
+      {mode === 'employee' && st === 'planning' && (
+        <PlanEditor api={api} id={id} saved={d.followPlan} returnNote={d.followPlanNote} onSaved={async () => { await load(); onChanged?.(); }} />
+      )}
+      {st === 'plan_review' && (
+        <section className="pp-box" aria-labelledby="pp-h">
+          <h4 id="pp-h">🗺 خطة التنفيذ {mode === 'employee' ? '— مرسلة للمدير وبانتظار اعتماده' : `— رفعها ${d.followEmployeeName || 'المسؤول'} للاعتماد`}</h4>
+          <PlanView plan={d.followPlan} history={d.followPlanHistory} />
+        </section>
+      )}
+      {mode === 'manager' && st === 'planning' && (
+        <div className="tq-note">🗺 {d.followEmployeeName} يُعدّ خطة التنفيذ الآن — تصلك للاعتماد فور رفعها.{d.followPlan?.steps?.length ? ` (مسودة: ${d.followPlan.steps.length} خطوات)` : ''}</div>
+      )}
+      {['active', 'completed', 'success', 'closed'].includes(st) && d.followPlan?.version > 0 && (
+        <details className="pp-box" open={st === 'active' && mode === 'employee'}>
+          <summary><b>🗺 خطة التنفيذ المعتمدة</b> <small>{d.followPlan.steps?.length || 0} خطوات · {d.followPlan.durationDays || 0} يومًا{d.followPlan.total ? ` · ${Number(d.followPlan.total).toLocaleString('en-US')} ر.س` : ''} — التوثيق: {d.steps} من {d.followPlan.steps?.length || 0}</small></summary>
+          <PlanView plan={d.followPlan} history={d.followPlanHistory} approvedAt={d.followPlanApprovedAt} approvedBy={d.followPlanApprovedBy} />
+        </details>
+      )}
+
       {mode === 'employee' && st === 'active' && !step && !done && (
         <div className="fu-actions">
           <button type="button" className="tq-btn sm primary" onClick={() => setStep({ title: '', body: '', stepDate: today(), files: [] })}>＋ توثيق خطوة</button>
-          <button type="button" className="tq-btn sm ok" onClick={() => setDone({ outcome: d.followOutcome || '', awards: d.followAwards || '', files: [] })}>🏁 انتهى المشروع — توثيق النتائج والجوائز</button>
+          <button type="button" className="tq-btn sm ok" onClick={() => setDone({ outcome: d.followOutcome || '', awards: d.followAwards || '', files: [] })}>🏁 إقفال المشروع وتسليمه للمدير</button>
         </div>
       )}
-      {mode === 'employee' && st === 'completed' && <div className="tq-note violet">وُثّقت النتائج وأُرسلت للمدير — بانتظار اعتمادها قصةَ نجاح.</div>}
+      {mode === 'employee' && st === 'completed' && <div className="tq-note violet">أُقفل المشروع وسُلّم للمدير مع الإثباتات — بانتظار اعتماده قصةَ نجاح.</div>}
       {mode === 'employee' && step && (
         <div className="psb-decide">
           <label htmlFor="fu-s-t">عنوان الخطوة <i>*</i> <small>— مثال: اجتماع التخطيط، تصميم النموذج الأولي، طباعة القطع، الاختبار الأول</small></label>
@@ -324,31 +368,34 @@ const Detail = ({ api, mode, id, onBack, onChanged, employees }) => {
       )}
       {mode === 'employee' && done && (
         <div className="psb-decide approved">
-          <label htmlFor="fu-d-o">ملخص نتائج المشروع وما تحقق <i>*</i></label>
+          <label htmlFor="fu-d-o">ملخص ما نُفّذ ونتائج المشروع <i>*</i></label>
           <textarea id="fu-d-o" className="tq-in" rows={4} value={done.outcome} onChange={(e) => setDone(s => ({ ...s, outcome: e.target.value }))} placeholder="ما الذي أُنجز، وأثر الدعم المقدم، ودور صاحب المشروع في التنفيذ…" />
           <label htmlFor="fu-d-a">الفوز والجوائز والنتائج المتميزة <small>— المسابقة، المركز، الجهة، التاريخ (إن وُجدت)</small></label>
           <textarea id="fu-d-a" className="tq-in" rows={3} value={done.awards} onChange={(e) => setDone(s => ({ ...s, awards: e.target.value }))} />
-          <small className="fu-hint">أرفق ما يوثّق الفوز والجوائز: الشهادات، صور التكريم، الخطابات، الروابط المحفوظة كملف.</small>
+          <small className="fu-hint">أرفق <b>جميع الإثباتات والصور</b> (ملف واحد على الأقل): صور المشروع النهائي ومراحل تنفيذه، والفواتير، والشهادات وصور التكريم إن وُجدت — تظهر الصور في ملصق قصة النجاح.</small>
           <FilePicker api={api} id={id} files={done.files} setFiles={(fn) => setDone(s => ({ ...s, files: typeof fn === 'function' ? fn(s.files) : fn }))} disabled={busy} />
           <div className="tq-actions">
-            <button type="button" className="tq-btn sm ok" disabled={busy || done.outcome.trim().length < 20}
-              onClick={() => run(() => api.post(`${BASE}/mine/${id}/complete`, { outcome: done.outcome, awards: done.awards, fileIds: done.files.map(f => f.fileId) }), 'أُرسل التوثيق للمدير')}>
-              {busy ? 'جارٍ الإرسال…' : 'إرسال التوثيق للمدير'}
+            <button type="button" className="tq-btn sm ok" disabled={busy || done.outcome.trim().length < 20 || !done.files.length}
+              onClick={() => run(() => api.post(`${BASE}/mine/${id}/complete`, { outcome: done.outcome, awards: done.awards, fileIds: done.files.map(f => f.fileId) }), 'سُلّم المشروع للمدير')}>
+              {busy ? 'جارٍ الإرسال…' : 'إقفال وتسليم للمدير'}
             </button>
             <button type="button" className="tq-btn sm ghost" disabled={busy} onClick={() => setDone(null)}>إلغاء</button>
           </div>
         </div>
       )}
 
+      {(d.entries.length > 0 || !['planning', 'plan_review'].includes(st)) && <>
       <h4 className="fu-sub">خطوات التنفيذ الموثّقة <span className="tq-pill outline">{d.entries.length}</span></h4>
       <Timeline api={api} entries={d.entries} fileUrl={fileUrl} fresh={fresh} canDelete={mode === 'employee' && st === 'active'} onDelete={delStep} />
+      </>}
     </div>
   );
 };
 
 // ───────────────────────── Board ─────────────────────────
 
-const FollowUpBoard = ({ api, mode = 'employee', theme, onCount }) => {
+const WAITING = ['unassigned', 'plan_review', 'completed'];
+const FollowUpBoard = ({ api, mode = 'employee', theme, onCount, hub = false }) => {
   const [rows, setRows] = useState(null);
   const [filter, setFilter] = useState(null);
   const [openId, setOpenId] = useState(null);
@@ -377,28 +424,44 @@ const FollowUpBoard = ({ api, mode = 'employee', theme, onCount }) => {
   }, [rows]);
   useEffect(() => {
     if (!rows) return;
-    onCount?.(mode === 'manager' ? (counts.unassigned || 0) + (counts.completed || 0) + counts.unread : (counts.active || 0));
-  }, [rows, counts, mode, onCount]);
+    const waiting = WAITING.reduce((a, k) => a + (counts[k] || 0), 0);
+    // hub: what waits for the manager; «قصص النجاح» (viewing): new steps.
+    onCount?.(mode === 'manager' ? (hub ? waiting : counts.unread) : (counts.active || 0) + (counts.planning || 0));
+  }, [rows, counts, mode, onCount, hub]);
 
-  const filters = mode === 'manager'
+  const filters = hub
     ? [
       { key: 'unassigned', label: 'بانتظار الإسناد', dot: 'amber' },
-      { key: 'active', label: 'قيد المتابعة', dot: 'blue' },
-      { key: 'completed', label: 'بانتظار اعتمادي', dot: 'violet' },
+      { key: 'plan_review', label: 'خطط بانتظار اعتمادي', dot: 'violet' },
+      { key: 'completed', label: 'مشاريع مُسلَّمة للاعتماد', dot: 'green' },
+      { key: 'planning', label: 'تُعدّ خطتها', dot: 'gray' },
+      { key: 'active', label: 'قيد التنفيذ', dot: 'blue' }
+    ]
+    : mode === 'manager'
+    ? [
+      { key: 'unassigned', label: 'بانتظار الإسناد', dot: 'amber' },
+      { key: 'planning', label: 'إعداد الخطة', dot: 'gray' },
+      { key: 'plan_review', label: 'خطط بانتظار اعتمادي', dot: 'violet' },
+      { key: 'active', label: 'قيد التنفيذ', dot: 'blue' },
+      { key: 'completed', label: 'مُسلَّمة بانتظار اعتمادي', dot: 'violet' },
       { key: 'success', label: '🏆 قصص النجاح', dot: 'green' },
       { key: 'closed', label: 'مغلقة', dot: 'gray' },
       { key: 'all', label: 'الكل' }
     ]
     : [
-      { key: 'active', label: 'قيد المتابعة', dot: 'blue' },
-      { key: 'completed', label: 'بانتظار اعتماد المدير', dot: 'violet' },
+      { key: 'planning', label: 'إعداد خطة التنفيذ', dot: 'amber' },
+      { key: 'plan_review', label: 'الخطة بانتظار الاعتماد', dot: 'violet' },
+      { key: 'active', label: 'قيد التنفيذ', dot: 'blue' },
+      { key: 'completed', label: 'مُسلَّمة للمدير', dot: 'violet' },
       { key: 'success', label: '🏆 قصص نجاح', dot: 'green' },
       { key: 'closed', label: 'مغلقة', dot: 'gray' },
       { key: 'all', label: 'الكل' }
     ];
-  const firstBusy = mode === 'manager'
-    ? ['completed', 'unassigned', 'active', 'success'].find(k => counts[k]) || 'success'
-    : ['active', 'completed', 'success'].find(k => counts[k]) || 'all';
+  const firstBusy = hub
+    ? ['plan_review', 'completed', 'unassigned', 'active', 'planning'].find(k => counts[k]) || 'plan_review'
+    : mode === 'manager'
+    ? ['completed', 'plan_review', 'unassigned', 'active', 'planning', 'success'].find(k => counts[k]) || 'success'
+    : ['planning', 'active', 'plan_review', 'completed', 'success'].find(k => counts[k]) || 'all';
   const active = filter || firstBusy;
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -409,15 +472,20 @@ const FollowUpBoard = ({ api, mode = 'employee', theme, onCount }) => {
 
   if (!rows) return <div className="tq" data-theme={theme}><div className="tq-empty">جارٍ التحميل…</div></div>;
 
-  const intro = mode === 'manager'
-    ? 'المشاريع التي قبلتَ دعمها: أسند كل مشروع لمسؤول القسم ليتابع تنفيذه ويشرف عليه، وتصلك كل خطوة يوثّقها أولًا بأول. وعند الفوز أو تحقيق نتائج متميزة يوثّقها المسؤول بملفاتها، فتعتمدها قصةَ نجاح.'
-    : 'المشاريع المدعومة التي أسندها إليك المدير: تابع خطوات التنفيذ وأشرف عليها، ووثّق كل خطوة بملاحظاتها وملفاتها — تصل للمدير أولًا بأول. وعند انتهاء المشروع وثّق النتائج والفوز والجوائز ليعتمدها المدير قصةَ نجاح.';
+  const intro = hub
+    ? 'بعد قبول طلب الدعم: أسند المشروع لموظف، فيُعدّ خطة التنفيذ (الخطوات والمدة والتكلفة والاحتياجات) وترفع لك للاعتماد. بعدها ينفّذ ويوثّق كل خطوة، ثم يُقفل المشروع ويسلّمه بالإثباتات والصور — فتعتمده قصةَ نجاح بملصقها أو تعيده للتعديل.'
+    : mode === 'manager'
+    ? 'المشاريع التي قبلتَ دعمها: أسند كل مشروع لموظف يُعدّ خطة التنفيذ وترفع لك للاعتماد، ثم ينفّذ ويوثّق كل خطوة أولًا بأول، ويُقفل المشروع بالإثباتات والصور لتعتمده قصةَ نجاح.'
+    : 'المشاريع المدعومة التي أسندها إليك المدير: ابدأ بإعداد خطة التنفيذ (الخطوات والمدة الكاملة والتكلفة المادية والاحتياجات) وارفعها للمدير. بعد اعتمادها نفّذ ووثّق كل خطوة بملاحظاتها وملفاتها، وعند الانتهاء أقفل المشروع وارفع الإثباتات والصور ليعتمده المدير قصةَ نجاح.';
+  const poster = (r) => openSuccessPoster(api, r,
+    () => api.get(mode === 'manager' ? `${BASE}/admin/${r.requestId}?peek=1` : `${BASE}/mine/${r.requestId}`).then(({ data }) => data.entries || []).catch(() => []),
+    (fileId) => (mode === 'manager' ? `${BASE}/admin/files/${fileId}` : `${BASE}/mine/files/${fileId}`));
 
   return (
     <div className="tq psb fu" data-theme={theme} dir="rtl">
       <div className="tq-head">
         <div>
-          <h2>{mode === 'manager' ? 'قصص النجاح ومتابعة المشاريع المدعومة' : 'متابعة المشاريع المدعومة'}</h2>
+          <h2>{hub ? 'تنفيذ المشاريع المدعومة' : mode === 'manager' ? 'قصص النجاح ومتابعة المشاريع المدعومة' : 'متابعة المشاريع المدعومة'}</h2>
           <p>{intro}</p>
         </div>
       </div>
@@ -434,7 +502,7 @@ const FollowUpBoard = ({ api, mode = 'employee', theme, onCount }) => {
             <input className="tq-in" style={{ marginInlineStart: 'auto', minWidth: 200 }} placeholder="بحث…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث في المشاريع" />
           </div>
           {active === 'success' ? (
-            shown.length ? <div className="fu-stories">{shown.map(r => <StoryCard key={r.requestId} r={r} onOpen={(x) => setOpenId(x.requestId)} />)}</div>
+            shown.length ? <div className="fu-stories">{shown.map(r => <StoryCard key={r.requestId} r={r} onOpen={(x) => setOpenId(x.requestId)} onPoster={poster} />)}</div>
               : <div className="tq-empty">لا توجد قصص نجاح بعد — تُعتمد بعد أن يوثّق المسؤول نتائج المشروع والجوائز</div>
           ) : shown.length ? (
             <div className="tq-list">
@@ -458,10 +526,14 @@ const FollowUpBoard = ({ api, mode = 'employee', theme, onCount }) => {
                         <span className={`tq-pill ${STATUS[st].tone}`}>{STATUS[st].text}</span>
                       </div>
                     </div>
-                    {mode === 'employee' && r.followReturnNote && st === 'active' && <div className="tq-note amber">طلب المدير استكمال التوثيق: {r.followReturnNote}</div>}
+                    {mode === 'employee' && r.followReturnNote && st === 'active' && <div className="tq-note amber">أعاد المدير المشروع لاستكمال التسليم: {r.followReturnNote}</div>}
+                    {mode === 'employee' && r.followPlanNote && st === 'planning' && <div className="tq-note amber">أعاد المدير الخطة للتعديل: {r.followPlanNote}</div>}
+                    {r.followPlan?.version > 0 && st !== 'planning' && <div className="fu-plan-mini">🗺 {r.followPlan.steps?.length || 0} خطوات · {r.followPlan.durationDays || 0} يومًا{r.followPlan.total ? ` · ${Number(r.followPlan.total).toLocaleString('en-US')} ر.س` : ''}</div>}
                     <div className="tq-actions">
                       <button type="button" className={`tq-btn sm ${st === 'unassigned' || st === 'completed' ? 'primary' : ''}`} onClick={() => setOpenId(r.requestId)}>
-                        {mode === 'manager' ? (st === 'unassigned' ? 'إسناد المتابعة' : st === 'completed' ? 'مراجعة النتائج' : 'فتح المتابعة') : 'فتح وتوثيق'}
+                        {mode === 'manager'
+                          ? (st === 'unassigned' ? 'إسناد لموظف' : st === 'plan_review' ? 'مراجعة الخطة' : st === 'completed' ? 'مراجعة التسليم' : 'فتح المتابعة')
+                          : (st === 'planning' ? 'إعداد الخطة' : st === 'active' ? 'فتح وتوثيق' : 'فتح')}
                       </button>
                     </div>
                   </article>

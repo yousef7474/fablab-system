@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import api from '../../config/api';
 import OvertimeApprovals from './OvertimeApprovals';
@@ -6,6 +6,9 @@ import FablabVisitApprovals from './FablabVisitApprovals';
 import VolunteerOpportunityApprovals from './VolunteerOpportunityApprovals';
 import ApprovalArchiveTab from '../Admin/ApprovalArchiveTab';
 import SupportReviewBoard from '../ProjectSupport/SupportReviewBoard';
+import FollowUpBoard from '../ProjectSupport/FollowUpBoard';
+import WorkspaceRequests from '../shared/WorkspaceRequests';
+import CustodyBoard from '../Custody/CustodyBoard';
 import { useHostTheme } from '../TrainingKits/KitParts';
 import { TrainingKitApprovals } from '../TrainingKits/ManagerKits';
 import { PlanApprovals } from '../ExecutionPlans/ManagerPlans';
@@ -21,11 +24,18 @@ import './Approvals.css';
 // `solid` is the active-tab fill: a deeper shade of `color` so the
 // white label stays readable (the bright tints fail contrast).
 
+// An endpoint is a path whose JSON is the pending list, or { url, pick }
+// where pick(data) returns the count.
+const FOLLOW_WAITING = { url: '/project-followups/admin/counts', pick: (d) => d?.waiting || 0 };
 const TABS = [
   { id: 'overtime',  ar: 'الساعات الإضافية',  en: 'Overtime',           icon: '🕓', color: '#d97706', solid: '#b45309', endpoint: '/overtime/pending' },
   { id: 'visit',     ar: 'زيارات فاب لاب',    en: 'FabLab Visits',      icon: '🏢', color: '#0ea5e9', solid: '#0369a1', endpoint: '/fablab-visits/pending' },
   { id: 'volunteer', ar: 'الفرص التطوعية',    en: 'Volunteer',          icon: '🤝', color: '#16a34a', solid: '#15803d', endpoint: '/volunteer-opportunity-requests/pending' },
-  { id: 'support',   ar: 'طلبات الدعم',       en: 'Support Requests',   icon: '💜', color: '#8b5cf6', solid: '#7c3aed', endpoint: '/project-support/pending' },
+  // دعم تنفيذ المشاريع: new support requests + the accepted projects'
+  // execution (to assign, plans to approve, deliveries to approve).
+  { id: 'support',   ar: 'دعم تنفيذ المشاريع', en: 'Project Support',   icon: '💜', color: '#8b5cf6', solid: '#7c3aed', endpoint: ['/project-support/pending', FOLLOW_WAITING] },
+  { id: 'workspaces', ar: 'مساحات العمل',     en: 'Workspaces',         icon: '🪑', color: '#0891b2', solid: '#0e7490', endpoint: { url: '/workspace-requests', pick: (d) => d?.counts?.pending || 0 } },
+  { id: 'custody',   ar: 'العهد',             en: 'Custody',            icon: '🔐', color: '#a16207', solid: '#854d0e', endpoint: { url: '/custody', pick: (d) => (Array.isArray(d?.records) ? d.records.filter(r => r.status === 'entry_pending' || r.status === 'exit_pending').length : 0) } },
   { id: 'kits',      ar: 'الحقائب التدريبية', en: 'Training Kits',      icon: '🎒', color: '#EE2329', solid: '#c81e24', endpoint: '/training-kits/admin/kits?scope=pending' },
   { id: 'plans',     ar: 'الخطط التنفيذية',  en: 'Execution Plans',    icon: '🗓', color: '#0d9488', solid: '#0f766e', endpoint: '/execution-plans/admin/plans?scope=pending' },
   // Every request type (workshops, finance — issued from a kit when its
@@ -38,10 +48,59 @@ const TABS = [
   { id: 'archive',   ar: 'الأرشيف',           en: 'Archive',            icon: '🗂', color: '#475569', solid: '#475569', endpoint: null }
 ];
 
+const countOf = (ep) => {
+  const url = typeof ep === 'string' ? ep : ep.url;
+  const pick = typeof ep === 'string' ? (d) => (Array.isArray(d) ? d.length : 0) : ep.pick;
+  return api.get(url).then(({ data }) => Number(pick(data)) || 0).catch(() => 0);
+};
+// Every queue's pending count: { tabId: n } — also used by the dashboard's
+// sidebar badge on «الاعتمادات والطلبات».
+export const loadHubCounts = async () => {
+  const next = {};
+  await Promise.all(TABS.filter(t => t.endpoint).map(async (t) => {
+    const eps = Array.isArray(t.endpoint) ? t.endpoint : [t.endpoint];
+    const ns = await Promise.all(eps.map(countOf));
+    next[t.id] = ns.reduce((a, b) => a + b, 0);
+  }));
+  return next;
+};
+
+// دعم تنفيذ المشاريع: two queues in one tab.
+const SUPPORT_KEY = 'approvalsHubSupport';
+const SupportQueues = ({ theme, onCount }) => {
+  const [view, setViewState] = useState(() => { try { return localStorage.getItem(SUPPORT_KEY) === 'exec' ? 'exec' : 'requests'; } catch { return 'requests'; } });
+  const setView = (v) => { setViewState(v); try { localStorage.setItem(SUPPORT_KEY, v); } catch { /* ignore */ } };
+  const [n, setN] = useState({ requests: 0, exec: 0 });
+  useEffect(() => {
+    let live = true;
+    Promise.all([countOf('/project-support/pending'), countOf(FOLLOW_WAITING)]).then(([a, b]) => { if (live) setN({ requests: a, exec: b }); });
+    return () => { live = false; };
+  }, []);
+  const upd = useCallback((k) => (v) => setN(s => (s[k] === v ? s : { ...s, [k]: v })), []);
+  const onReq = useMemo(() => upd('requests'), [upd]);
+  const onExec = useMemo(() => upd('exec'), [upd]);
+  useEffect(() => { onCount?.(n.requests + n.exec); }, [n, onCount]);
+  return (
+    <div>
+      <div className="ap-sub-switch" role="tablist" aria-label="دعم تنفيذ المشاريع">
+        <button type="button" role="tab" aria-selected={view === 'requests'} className={view === 'requests' ? 'on' : ''} onClick={() => setView('requests')}>
+          📝 طلبات الدعم الجديدة {n.requests > 0 && <b>{n.requests}</b>}
+        </button>
+        <button type="button" role="tab" aria-selected={view === 'exec'} className={view === 'exec' ? 'on' : ''} onClick={() => setView('exec')}>
+          🛠 تنفيذ المشاريع المقبولة {n.exec > 0 && <b>{n.exec}</b>}
+        </button>
+      </div>
+      {view === 'requests'
+        ? <SupportReviewBoard api={api} mode="manager" theme={theme} onCount={onReq} />
+        : <FollowUpBoard api={api} mode="manager" hub theme={theme} onCount={onExec} />}
+    </div>
+  );
+};
+
 // `sub` ({ id, n }): open a queue from outside (the dashboard's old
 // «الطلبات» tab and links to it) — n changes on every request.
 const HUB_KEY = 'approvalsHubTab';
-const ApprovalsHub = ({ sub }) => {
+const ApprovalsHub = ({ sub, onTotal }) => {
   const { i18n } = useTranslation();
   const isRTL = i18n.language === 'ar';
 
@@ -56,15 +115,7 @@ const ApprovalsHub = ({ sub }) => {
 
   // Poll pending counts every 45s so the tab badges stay fresh
   // without hitting the API too aggressively.
-  const loadCounts = useCallback(async () => {
-    const next = {};
-    await Promise.all(TABS.filter(t => t.endpoint).map(async (t) => {
-      const eps = Array.isArray(t.endpoint) ? t.endpoint : [t.endpoint];
-      const ns = await Promise.all(eps.map(ep => api.get(ep).then(({ data }) => (Array.isArray(data) ? data.length : 0)).catch(() => 0)));
-      next[t.id] = ns.reduce((a, b) => a + b, 0);
-    }));
-    setCounts(next);
-  }, []);
+  const loadCounts = useCallback(async () => { setCounts(await loadHubCounts()); }, []);
   useEffect(() => { loadCounts(); }, [loadCounts]);
   useEffect(() => {
     const iv = setInterval(loadCounts, 45000);
@@ -76,6 +127,11 @@ const ApprovalsHub = ({ sub }) => {
   useEffect(() => { loadCounts(); }, [active, loadCounts]);
 
   const totalPending = Object.values(counts).reduce((a, b) => a + b, 0);
+  useEffect(() => { onTotal?.(totalPending); }, [totalPending, onTotal]);
+  const setOne = useCallback((id) => (n) => setCounts(c => (c[id] === n ? c : { ...c, [id]: n })), []);
+  const onSupport = useMemo(() => setOne('support'), [setOne]);
+  const onRequests = useMemo(() => setOne('requests'), [setOne]);
+  const onCustody = useMemo(() => setOne('custody'), [setOne]);
 
   return (
     <div>
@@ -126,10 +182,12 @@ const ApprovalsHub = ({ sub }) => {
         {active === 'overtime'  && <OvertimeApprovals />}
         {active === 'visit'     && <FablabVisitApprovals />}
         {active === 'volunteer' && <VolunteerOpportunityApprovals />}
-        {active === 'support'   && <SupportReviewBoard api={api} mode="manager" theme={theme} onCount={(n) => setCounts(c => (c.support === n ? c : { ...c, support: n }))} />}
+        {active === 'support'   && <SupportQueues theme={theme} onCount={onSupport} />}
+        {active === 'workspaces' && <WorkspaceRequests isRTL={isRTL} />}
+        {active === 'custody'   && <CustodyBoard api={api} base="/custody" theme={theme} onWaiting={onCustody} />}
         {active === 'kits'      && <TrainingKitApprovals />}
         {active === 'plans'     && <PlanApprovals />}
-        {active === 'requests'  && <ManagerRequestsTab onCount={(n) => setCounts(c => (c.requests === n ? c : { ...c, requests: n }))} />}
+        {active === 'requests'  && <ManagerRequestsTab onCount={onRequests} />}
         {active === 'archive'   && <ApprovalArchiveTab />}
       </div>
     </div>

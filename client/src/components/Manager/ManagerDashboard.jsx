@@ -20,7 +20,7 @@ import CustodyBoard from '../Custody/CustodyBoard';
 import { useHostTheme } from '../TrainingKits/KitParts';
 import { EVALUATION_CATEGORIES, MAX_PER_CRITERION, calculateWeightedTotal, calculateBonus } from '../../config/evaluationStructure';
 import VolunteerManagement from '../Volunteer/VolunteerManagement';
-import ApprovalsHub from './ApprovalsHub';
+import ApprovalsHub, { loadHubCounts } from './ApprovalsHub';
 import SuccessStories from './SuccessStories';
 import { ManagerKitsTab } from '../TrainingKits/ManagerKits';
 import { ManagerPlansTab } from '../ExecutionPlans/ManagerPlans';
@@ -146,15 +146,32 @@ const ManagerDashboard = () => {
   // «المحادثات»: unread messages for the sidebar badge (the chat itself
   // refreshes it while open).
   const [chatUnread, setChatUnread] = useState(0);
-  // «قصص النجاح»: new follow-up steps + outcomes to approve + accepted
-  // projects nobody follows yet.
+  // «قصص النجاح» (for viewing): new follow-up steps documented by the
+  // employees. What waits for a decision (to assign, plans, deliveries) is
+  // counted on «الاعتمادات والطلبات».
   const [storiesBadge, setStoriesBadge] = useState(0);
   useEffect(() => {
     let live = true;
-    const tick = () => api.get('/project-followups/admin/counts').then(({ data }) => { if (live) setStoriesBadge(data.badge || 0); }).catch(() => {});
+    const tick = () => api.get('/project-followups/admin/counts').then(({ data }) => { if (live) setStoriesBadge(data.unread || 0); }).catch(() => {});
     tick();
     const t = setInterval(tick, 60000);
     return () => { live = false; clearInterval(t); };
+  }, []);
+  // «الاعتمادات والطلبات»: everything waiting for the manager's approval.
+  const [hubTotal, setHubTotal] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const tick = () => loadHubCounts().then((c) => { if (live) setHubTotal(Object.values(c).reduce((a, b) => a + b, 0)); }).catch(() => {});
+    tick();
+    const t = setInterval(tick, 90000);
+    return () => { live = false; clearInterval(t); };
+  }, []);
+  // Open a queue of the approvals hub ('approvals:custody') or a tab.
+  const navigateTo = useCallback((t) => {
+    if (typeof t === 'string' && t.startsWith('approvals:')) {
+      setHubSub(s => ({ id: t.slice(10), n: s.n + 1 }));
+      setActiveTab('approvals');
+    } else setActiveTab(t);
   }, []);
   useEffect(() => {
     let live = true;
@@ -2814,13 +2831,20 @@ const ManagerDashboard = () => {
           <button
             className={`nav-item ${activeTab === 'approvals' ? 'active' : ''}`}
             onClick={() => { setActiveTab('approvals'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
-            title={isRTL ? 'الاعتمادات والطلبات — كل ما ينتظر اعتمادك: الساعات الإضافية والزيارات والتطوع والدعم والحقائب والخطط، وطلبات الورش والمالية والتصميم' : 'Approvals & requests'}
+            title={isRTL ? 'الاعتمادات والطلبات — كل ما ينتظر اعتمادك: الساعات الإضافية والزيارات والتطوع، ودعم تنفيذ المشاريع (الطلبات والخطط والتسليم)، ومساحات العمل والعهد، والحقائب والخطط، وطلبات الورش والمالية والتصميم' : 'Approvals & requests'}
+            aria-label={hubTotal ? `الاعتمادات والطلبات — ${hubTotal} بانتظار اعتمادك` : 'الاعتمادات والطلبات'}
+            style={{ position: 'relative' }}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M9 11l3 3L22 4"/>
               <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
             </svg>
             {sidebarOpen && <span>{isRTL ? 'الاعتمادات والطلبات' : 'Approvals & Requests'}</span>}
+            {hubTotal > 0 && (
+              <span className="tq-badge" style={sidebarOpen ? undefined : { position: 'absolute', top: 2, insetInlineEnd: 2, minWidth: 16, height: 16, fontSize: 10, padding: '0 4px' }}>
+                {hubTotal > 99 ? '99+' : hubTotal}
+              </span>
+            )}
           </button>
           <button
             className={`nav-item ${activeTab === 'training-kits' ? 'active' : ''}`}
@@ -2850,7 +2874,7 @@ const ManagerDashboard = () => {
             className={`nav-item ${activeTab === 'success-stories' ? 'active' : ''}`}
             onClick={() => { setActiveTab('success-stories'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
             title={isRTL ? 'قصص النجاح ومتابعة المشاريع المدعومة' : 'Success stories & supported projects'}
-            aria-label={storiesBadge ? `قصص النجاح — ${storiesBadge} بانتظارك` : 'قصص النجاح'}
+            aria-label={storiesBadge ? `قصص النجاح — ${storiesBadge} تحديثات جديدة` : 'قصص النجاح'}
             style={{ position: 'relative' }}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -3836,7 +3860,7 @@ const ManagerDashboard = () => {
         )}
 
         {/* Tasks Content with Filter Tabs */}
-        {activeTab === 'review' && <ManagerReview onNavigate={setActiveTab} />}
+        {activeTab === 'review' && <ManagerReview onNavigate={navigateTo} />}
         {activeTab === 'staff-messages' && <StaffMessages sectionLabels={sectionLabels} />}
         {activeTab === 'chat' && <EmployeeChat api={api} theme={theme} sectionLabels={sectionLabels} onUnreadChange={setChatUnread} />}
         {activeTab === 'tasks' && (
@@ -3860,7 +3884,7 @@ const ManagerDashboard = () => {
 
         {/* Volunteers Content */}
         {activeTab === 'volunteers' && <VolunteerManagement />}
-        {activeTab === 'approvals' && <ApprovalsHub sub={hubSub} />}
+        {activeTab === 'approvals' && <ApprovalsHub sub={hubSub} onTotal={setHubTotal} />}
         {activeTab === 'training-kits' && <ManagerKitsTab />}
         {activeTab === 'execution-plans' && <ManagerPlansTab />}
         {activeTab === 'success-stories' && <SuccessStories onCount={setStoriesBadge} />}

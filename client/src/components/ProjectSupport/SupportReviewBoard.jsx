@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import '../Tasks/Tasks.css';
 import './SupportReviewBoard.css';
+import { QuotaLine, QuotaPanel } from './SupportQuota';
 
 /**
  * طلبات دعم المشاريع — the review board. Requests sent with the
@@ -279,6 +280,7 @@ const RequestCard = ({ r, api, routes, mode, engineer, onDecided, assignNow = fa
                 {full.nationality && <div><dt>الجنسية</dt><dd>{full.nationality}</dd></div>}
                 <div><dt>شرط المشاركة</dt><dd>{full.participationAck ? '✓ تعهّد بتنفيذ 60–70% من العمل بنفسه' : '— (قُدّم قبل اعتماد الشرط)'}</dd></div>
               </dl>
+              <QuotaLine api={api} quota={full.quota} nationalId={full.nationalId} canEdit={mode === 'manager'} onChanged={(q) => setFull(f => ({ ...f, quota: q }))} />
               <div className="tq-lbl">وصف الطلب</div>
               <p className="tq-desc psb-desc">{full.description}</p>
               {full.files?.length > 0 && (
@@ -429,6 +431,7 @@ const SupportReviewBoard = ({ api, mode = 'manager', theme, onCount, embedded = 
         <input className="tq-in" style={{ marginInlineStart: 'auto', minWidth: 220 }} placeholder="بحث بالاسم أو المشروع أو الرقم…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث في الطلبات" />
       </div>
 
+      {mode === 'manager' && <QuotaPanel api={api} />}
       {sections.map(sec => (
         <section key={sec.key} className={`tq-group psb-sec ${sec.key}`} aria-labelledby={`psb-${mode}-${sec.key}`}>
           <div className="tq-group-head">

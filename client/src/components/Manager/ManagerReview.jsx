@@ -130,8 +130,8 @@ const ManagerReview = ({ onNavigate }) => {
     { key: 'product', label: 'طلبات منتجات', icon: '📦', n: w.product, tab: 'requests' },
     { key: 'meeting', label: 'لقاءات تقنية', icon: '🎤', n: w.meeting, tab: 'requests' },
     { key: 'media', label: 'طلبات تصميم', icon: '🎨', n: w.media, tab: 'requests' },
-    { key: 'custody', label: 'عهد بانتظار الاعتماد', icon: '📋', n: w.custody, tab: 'custody' },
-    { key: 'workspaces', label: 'حجوزات مساحات عمل', icon: '🏢', n: w.workspaces, tab: 'workspaces' }
+    { key: 'custody', label: 'عهد بانتظار الاعتماد', icon: '📋', n: w.custody, tab: 'approvals:custody' },
+    { key: 'workspaces', label: 'حجوزات مساحات عمل', icon: '🏢', n: w.workspaces, tab: 'approvals:workspaces' }
   ];
   const pending = waitItems.filter(x => x.n > 0);
   const today = new Date().toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });

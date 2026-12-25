@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const path = require('path');
 const sgMail = require('@sendgrid/mail');
 const { Op } = require('sequelize');
-const { ProjectSupportRequest, Notification } = require('../models');
+const { ProjectSupportRequest, ProjectSupportQuota, Notification } = require('../models');
 const { sequelize } = require('../config/database');
 const { archiveSentApproval, markArchiveDecided } = require('./approvalArchiveController');
 const { rateLimited } = require('../utils/siteContent');
@@ -84,33 +84,9 @@ const _fullName = (row) => `${row.firstName || ''}${row.lastName ? ' ' + row.las
 // The requester carries out 60–70% of the work himself.
 const PARTICIPATION_TEXT = '60% إلى 70%';
 exports.PARTICIPATION_TEXT = PARTICIPATION_TEXT;
-const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
-const _arDate = (d) => new Date(d).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { year: 'numeric', month: 'long', day: 'numeric' });
-// The person's latest request in the last 12 months that is still under
-// review or was accepted (a rejected one does not count).
-const _openOrApprovedWithinYear = (nationalId) => ProjectSupportRequest.findOne({
-  where: {
-    nationalId: String(nationalId || '').trim(),
-    approvalStatus: { [Op.ne]: 'rejected' },
-    createdAt: { [Op.gte]: new Date(Date.now() - YEAR_MS) }
-  },
-  attributes: ['requestId', 'requestNumber', 'approvalStatus', 'createdAt', 'approvedAt', 'projectTitle'],
-  order: [['createdAt', 'DESC']]
-});
-const _oneProjectRefusal = (prior) => {
-  const no = formatRequestNumber(prior.requestNumber);
-  const accepted = prior.approvalStatus === 'approved';
-  const again = new Date(new Date(prior.createdAt).getTime() + YEAR_MS);
-  return {
-    code: 'PSR_ONE_PER_YEAR',
-    message: 'One supported project per person a year',
-    messageAr: accepted
-      ? `لديك مشروع مدعوم مسبقًا (${no}) — سياسة الدعم الحالية: مشروع واحد لكل شخص خلال السنة. يمكنك التقديم على مشروع جديد بعد ${_arDate(again)}.`
-      : `لديك طلب دعم قيد المراجعة (${no}) — سياسة الدعم الحالية: طلب واحد لكل شخص خلال السنة. انتظر قرار طلبك الحالي؛ وإن رُفض يمكنك التقديم بمشروع آخر.`,
-    requestNumber: no,
-    allowedFrom: accepted ? again.toISOString() : null
-  };
-};
+// One request a calendar year per person — known by national ID or phone
+// — unless the manager allows more (utils/projectSupportQuota.js).
+const quota = require('../utils/projectSupportQuota');
 const _waitingForEngineer = (engineer) => ({
   message: 'The consultation engineer reviews this request first',
   messageAr: `الطلب عند ${engineer.name} للمراجعة أولًا، ثم يؤكد المدير قراره`
@@ -442,16 +418,118 @@ exports.publicAccess = async (req, res) => {
   }
 };
 
+// ─────────────── Public: who is applying ───────────────
+
+// POST /public/project-support/lookup { identifier } — a returning person
+// by national ID or phone: only enough to confirm it is him (first name,
+// a masked phone), the fields his record lacks, and whether he may send a
+// request this year.
+exports.publicLookup = async (req, res) => {
+  try {
+    if (rateLimited(req, 'psr-lookup', 30, 10 * 60 * 1000)) {
+      return res.status(429).json({ message: 'Too many lookups — try again later', messageAr: 'محاولات كثيرة، حاول لاحقًا' });
+    }
+    const id = quota.digits(req.body?.identifier);
+    if (id.length < 6) return res.status(400).json({ message: 'Enter a national ID or phone', messageAr: 'أدخل رقم الهوية أو رقم الجوال' });
+    const p = await quota.resolvePerson(id);
+    const asPhone = quota.looksLikePhone(id);
+    const q = await quota.quotaFor(p ? p : (asPhone ? { phoneNumber: id } : { nationalId: id }));
+    const blocked = q.left <= 0 ? quota.refusal(q) : null;
+    res.json({
+      found: !!p,
+      identifierKind: asPhone ? 'phone' : 'nationalId',
+      person: p ? { firstName: p.firstName || '', lastInitial: String(p.lastName || '').slice(0, 1), phoneHint: quota.phoneHint(p.phoneNumber) } : null,
+      missing: p ? quota.missingOf(p) : [],
+      quota: { year: q.year, allowed: q.allowed, used: q.used, left: q.left, nextOpen: q.nextOpen },
+      blocked: blocked ? { messageAr: blocked.messageAr, message: blocked.message } : null
+    });
+  } catch (err) {
+    console.error('psr publicLookup:', err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// ─────────────── Manager: yearly allowance per person ───────────────
+
+// GET /project-support/quota?identifier=&year= — the person (national ID or
+// phone), his requests that year and his allowance.
+exports.getQuota = async (req, res) => {
+  try {
+    const id = quota.digits(req.query.identifier);
+    if (id.length < 6) return res.status(400).json({ message: 'Enter a national ID or phone', messageAr: 'أدخل رقم الهوية أو رقم الجوال' });
+    const p = await quota.resolvePerson(id);
+    if (!p) return res.status(404).json({ message: 'Not found', messageAr: 'لا يوجد طلب دعم أو تسجيل بهذا الرقم' });
+    const year = Number(req.query.year) || quota.riyadhYear();
+    res.json({ person: { name: _fullName(p), nationalId: p.nationalId, phoneNumber: p.phoneNumber, email: p.email, source: p.source }, quota: await quota.quotaFor(p, year) });
+  } catch (err) {
+    console.error('psr getQuota:', err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// PUT /project-support/quota { nationalId, year, allowed, note } — only the
+// manager; applies to that year (the next one starts again at one).
+exports.setQuota = async (req, res) => {
+  try {
+    if (req.admin?.role !== 'manager') return res.status(403).json({ message: 'Manager only', messageAr: 'تحديد عدد طلبات الدعم المسموح بها للمدير فقط' });
+    const { nationalId, year, allowed, note } = req.body || {};
+    const p = await quota.resolvePerson(nationalId);
+    if (!p || !quota.digits(p.nationalId)) return res.status(404).json({ message: 'Not found', messageAr: 'لا يوجد طلب دعم أو تسجيل بهذا الرقم' });
+    const row = await quota.setAllowed({
+      nationalId: p.nationalId, year, allowed, note,
+      personName: _fullName(p), phoneNumber: p.phoneNumber,
+      setByName: req.admin?.fullName || req.admin?.username || 'المدير'
+    });
+    if (!row) return res.status(400).json({ message: 'Invalid allowance', messageAr: `عدد الطلبات المسموح بها من 0 إلى ${quota.MAX_ALLOWED}` });
+    res.json({ person: { name: _fullName(p), nationalId: p.nationalId, phoneNumber: p.phoneNumber }, quota: await quota.quotaFor(p, row.year) });
+  } catch (err) {
+    console.error('psr setQuota:', err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// GET /project-support/quotas?year= — the people allowed more (or less) than
+// one request that year, with what they used.
+exports.listQuotas = async (req, res) => {
+  try {
+    const year = Number(req.query.year) || quota.riyadhYear();
+    const rows = await ProjectSupportQuota.findAll({ where: { year }, order: [['updatedAt', 'DESC']] });
+    const out = [];
+    for (const r of rows) {
+      const q = await quota.quotaFor({ nationalId: r.nationalId, phoneNumber: r.phoneNumber }, year);
+      out.push({ nationalId: r.nationalId, name: r.personName, phoneNumber: r.phoneNumber, allowed: r.allowed, used: q.used, note: r.note, setByName: r.setByName, updatedAt: r.updatedAt });
+    }
+    res.json({ year, quotas: out });
+  } catch (err) {
+    console.error('psr listQuotas:', err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
 // ─────────────── Public: submit ───────────────
 
 exports.publicCreate = async (req, res) => {
   try {
-    const {
-      firstName, lastName, sex, nationality, nationalId,
-      phoneNumber, email, age, city,
-      projectTitle, supportType, supportTypes, description,
-      files, accessToken
-    } = req.body || {};
+    const body = req.body || {};
+    const { projectTitle, supportType, supportTypes, description, files, accessToken } = body;
+    // A returning person (an earlier request, or a registered user) gives
+    // only his national ID or phone: his data is taken from the record;
+    // the form asks only for what the record lacks.
+    let person = body;
+    if (body.returning) {
+      const found = await quota.resolvePerson(body.identifier);
+      if (!found) {
+        return res.status(404).json({
+          code: 'PSR_PERSON_NOT_FOUND',
+          message: 'No registration with this national ID or phone',
+          messageAr: 'لم نجد تسجيلًا سابقًا بهذا الرقم — أدخل بياناتك كاملة'
+        });
+      }
+      const filled = { ...found };
+      quota.missingOf(found).forEach(k => { filled[k] = body[k]; });
+      person = filled;
+    }
+    const { firstName, lastName, sex, nationality, nationalId, phoneNumber, email, age, city } = person;
 
     // With the registration code → priority. Without one → a normal
     // request. A code that no longer works (changed / expired) is not
@@ -489,11 +567,10 @@ exports.publicCreate = async (req, res) => {
         messageAr: `يرجى الموافقة على شرط المشاركة: تنفّذ بنفسك ${PARTICIPATION_TEXT} من العمل في المشروع`
       });
     }
-    // One supported project per person a year: a request still under
-    // review or accepted in the last 12 months blocks a new one (a
-    // rejected one does not).
-    const prior = await _openOrApprovedWithinYear(nationalId);
-    if (prior) return res.status(409).json(_oneProjectRefusal(prior));
+    // One request per person a calendar year (by national ID or phone; a
+    // rejected one does not count) unless the manager allowed more.
+    const q = await quota.quotaFor({ nationalId, phoneNumber });
+    if (q.left <= 0) return res.status(409).json(quota.refusal(q));
 
     const cleanFiles = _sanitizeFiles(files);
     if (cleanFiles.length > MAX_FILES) {
@@ -518,7 +595,7 @@ exports.publicCreate = async (req, res) => {
       lastName: lastName ? String(lastName).trim() : null,
       sex: sex ? String(sex).trim() : null,
       nationality: nationality ? String(nationality).trim() : null,
-      nationalId: String(nationalId).trim(),
+      nationalId: quota.digits(nationalId) || String(nationalId).trim(),
       phoneNumber: String(phoneNumber).trim(),
       email: String(email).trim(),
       age: age ? Number(age) || null : null,
@@ -662,6 +739,8 @@ exports.get = async (req, res) => {
     // File names / sizes only — each file downloads from /:id/files/:index.
     const j = row.toJSON();
     j.files = (j.files || []).map((f, index) => ({ index, fileName: f.fileName, fileType: f.fileType, fileSize: f.fileSize }));
+    // The person's requests that year and his allowance.
+    j.quota = await quota.quotaFor({ nationalId: row.nationalId, phoneNumber: row.phoneNumber }, quota.riyadhYear(new Date(row.createdAt))).catch(() => null);
     res.json(j);
   } catch (err) {
     console.error('psr get:', err);

@@ -254,3 +254,34 @@
   .rgx[data-theme] .psr-done .rgx-closed-actions .btn { width: 100%; }
   .rgx[data-theme] .psr-gate { padding-block: 26px; }
 }
+
+/* ---------- who applies (national ID or phone first) ---------- */
+.rgx[data-theme] .psr-who { display: grid; gap: 8px; }
+.rgx[data-theme] .psr-who-in { flex: 1 1 220px; min-width: 0; max-width: 320px; margin: 0; font: 600 17px/1 var(--r-display); letter-spacing: .06em; text-align: center; }
+.rgx[data-theme] .psr-who-in::placeholder { font: 400 14px var(--r-font); letter-spacing: 0; }
+.rgx[data-theme] .psr-who-in.has-error { border-color: var(--r-red); box-shadow: 0 0 0 3px var(--r-red-soft); }
+.rgx[data-theme] .psr-who-hint { margin: 0; color: var(--r-ink-3); font-size: 12.5px; }
+.rgx[data-theme] .psr-who-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--r-line-2);
+  background: var(--r-surface-2);
+}
+.rgx[data-theme] .psr-who-card > div { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.rgx[data-theme] .psr-who-card b { font-size: 14.5px; color: var(--r-ink); }
+.rgx[data-theme] .psr-who-card small { font-size: 13px; color: var(--r-ink-2); line-height: 1.7; }
+.rgx[data-theme] .psr-who-ico { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 12px; color: #fff; background: var(--r-grad-navy); }
+.rgx[data-theme] .psr-who-ico svg { width: 18px; height: 18px; }
+.rgx[data-theme] .psr-who-card.is-known { border-color: color-mix(in srgb, var(--r-green) 40%, transparent); background: var(--r-green-soft); }
+.rgx[data-theme] .psr-who-card.is-known .psr-who-ico { background: linear-gradient(135deg, #158a52, #28B070); }
+.rgx[data-theme] .psr-who-card.is-blocked { border-color: var(--r-red); background: var(--r-red-soft); }
+.rgx[data-theme] .psr-who-card.is-blocked small { color: var(--r-red-ink); font-weight: 600; }
+.rgx[data-theme] .psr-who-card.is-blocked .psr-who-ico { background: linear-gradient(135deg, #b3121a, #e0262c); }
+@media (max-width: 560px) {
+  .rgx[data-theme] .psr-who-card { flex-wrap: wrap; }
+  .rgx[data-theme] .psr-who-card .psr-link { margin-inline-start: 50px; }
+}
