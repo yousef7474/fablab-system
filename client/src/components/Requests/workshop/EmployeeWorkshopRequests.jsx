@@ -169,7 +169,7 @@ const EmployeeWorkshopRequests = ({ portalTarget, theme }) => {
           onEdit={(x) => openEditor(x.id)}
           extraActions={(x) => (
             <>
-              {x.financeRequest?.no && <span className="wr-made fin" title="صدر تلقائيًا عند إرسال الطلب، وأُرسل للمدير للاعتماد — تجده في «طلبات الصرف المالي»">💰 نموذج المالية {x.financeRequest.no}</span>}
+              {x.financeRequest?.no && <span className="wr-made fin" title="صدر تلقائيًا عند اعتماد الطلب وإنشاء الورشة، وأُرسل للمدير للاعتماد — تجده في «طلبات الصرف المالي»">💰 نموذج المالية {x.financeRequest.no}</span>}
               {x.status === 'approved' && x.workshopId && <span className="wr-made">✓ أُنشئت الورشة</span>}
             </>
           )} />

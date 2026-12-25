@@ -9,8 +9,8 @@ import WorkshopObjectivesBoard, { waitingForMeasure } from '../Workshops/Worksho
 import './TrainingKits.css';
 
 // The kit's «نموذج المالية للحقيبة» is not approved with the kit: it is
-// issued to the manager as a financial request when a workshop request is
-// sent from the approved kit (the «الاعتمادات والطلبات» tab).
+// issued to the manager as a financial request when he approves a
+// workshop request from the approved kit (the «الاعتمادات والطلبات» tab).
 
 // Manager board: training kits waiting for the final approval (Approvals
 // hub) and the archive of every kit (approved ones kept for future use),

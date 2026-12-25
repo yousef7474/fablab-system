@@ -4,12 +4,14 @@
 // manager. The manager's approval creates the real Workshop in the
 // workshops system. See reviewFlow.js.
 //
-// Sending it the first time also issues the kit's finance form as a
-// financial request straight to the manager (issueFinance below): the
-// manager approves it (and may edit the human resources), and its approval
-// opens the design request from the kit's media form for the media
-// supervisor (financialRequestController.onApproved).
-const { WorkshopRequest, WorkshopRequestVersion, WorkshopRequestFile, TrainingKit, TrainingKitVersion, TrainingKitFile, Workshop, FinancialRequest, FinancialRequestFile } = require('../models');
+// The manager's approval — when the kit becomes a workshop — also issues
+// the kit's finance form as a financial request straight to the manager
+// (issueFinance below): the manager approves it (and may edit the human
+// resources), and its approval opens the design request from the kit's
+// media form for the media supervisor (financialRequestController.onApproved).
+// A request only sent (still in review, returned, deleted) issues nothing.
+const { literal } = require('sequelize');
+const { WorkshopRequest, WorkshopRequestVersion, WorkshopRequestFile, TrainingKit, TrainingKitVersion, TrainingKitFile, Workshop, FinancialRequest, FinancialRequestFile, Employee, Settings, sequelize } = require('../models');
 const { renderWorkshopRequestDocument, fmtWrNo, fmtKitNo } = require('../utils/workshopRequestDoc');
 const { fmtReqNo } = require('../utils/financialRequestDoc');
 const { financeMissing } = require('../utils/trainingKitForms');
@@ -128,19 +130,20 @@ const adFormFor = (media, d) => {
   return f;
 };
 
-// Inside the submit's transaction, the first time the request is sent: the
-// approved kit version's finance form becomes a financial request at the
-// manager (manager_review), with the registration fee (the workshop's
-// price), the date it is needed by (the start date) and a justification
-// filled in, and the design brief («طلب تصميم الإعلان») from the kit's
-// media form — its images copied. Kits without a complete finance form
-// (older ones) issue nothing: the employee can still send one by hand.
-const issueFinance = async ({ doc, employee, transaction }) => {
+// Inside the manager's approval (the workshop is created in the same
+// transaction): the approved kit version's finance form becomes a
+// financial request at the manager (manager_review), with the
+// registration fee (the workshop's price), the date it is needed by (the
+// start date) and a justification filled in, and the design brief («طلب
+// تصميم الإعلان») from the kit's media form — its images copied. Kits
+// without a complete finance form (older ones) issue nothing: the employee
+// can still send one by hand. `data` — the approved version's data.
+const issueFinance = async ({ doc, data: wrData, employee, transaction }) => {
   if (doc.financeRequest?.id) {
     const still = await FinancialRequest.count({ where: { requestId: doc.financeRequest.id }, transaction });
     if (still) return;
   }
-  const d = doc.data || {};
+  const d = wrData || doc.data || {};
   const kit = await TrainingKit.findOne({ where: { kitId: d.kit?.kitId }, transaction });
   if (!kit || !kit.approvedVersion) return;
   const kv = await TrainingKitVersion.findOne({ where: { kitId: kit.kitId, versionNumber: kit.approvedVersion }, transaction });
@@ -178,7 +181,7 @@ const issueFinance = async ({ doc, employee, transaction }) => {
   const fr = await financeFlow._issue({
     employeeId: doc.employeeId,
     data: issued,
-    note: `صدر تلقائيًا عند إرسال طلب الورشة ${wrNo} من الحقيبة ${kitNo}.`,
+    note: `صدر تلقائيًا عند اعتماد طلب الورشة ${wrNo} من الحقيبة ${kitNo} وإنشاء الورشة.`,
     actorName: employee?.name || '',
     issuedVia: `طلب الورشة ${wrNo}`,
     transaction,
@@ -260,6 +263,35 @@ const onApproved = async ({ doc, version, reviewer, transaction }) => {
     createdById: reviewer.id
   }, { transaction });
   await doc.update({ workshopId: workshop.workshopId }, { transaction });
+  // The kit is now a workshop: its finance form goes to the manager.
+  const author = await Employee.findByPk(doc.employeeId, { attributes: ['employeeId', 'name'], transaction });
+  await issueFinance({ doc, data: d, employee: author, transaction });
+};
+
+// Once (Settings flag): the finance forms an earlier version issued when a
+// workshop request was only SENT — before it was approved and became a
+// workshop — are removed (soft delete, recoverable from the database) and
+// unlinked from their request; approving the request issues it again.
+// Kept: those already approved, and those whose request was approved.
+const EARLY_FINANCE_KEY = 'cleanup_early_kit_finance_v1';
+const removeEarlyFinance = async () => {
+  if (await Settings.findByPk(EARLY_FINANCE_KEY)) return;
+  const frs = await FinancialRequest.findAll({ where: literal(`"FinancialRequest"."data"#>>'{source,kind}' = 'workshop'`) });
+  const removed = [];
+  const kept = [];
+  for (const fr of frs) {
+    const no = fmtReqNo(fr.requestNumber);
+    const wrId = fr.data?.source?.workshopRequestId;
+    const wr = wrId ? await WorkshopRequest.findByPk(wrId, { paranoid: false }) : null;
+    if (fr.status === 'approved' || (wr && !wr.deletedAt && wr.status === 'approved')) { kept.push(no); continue; }
+    await sequelize.transaction(async (transaction) => {
+      await fr.destroy({ transaction });
+      if (wr && wr.financeRequest?.id === fr.requestId) await wr.update({ financeRequest: null }, { transaction, hooks: false });
+    });
+    removed.push(`${no}${wr ? ` (${fmtWrNo(wr.requestNumber)} — ${wr.status})` : ''}`);
+  }
+  await Settings.upsert({ key: EARLY_FINANCE_KEY, value: { at: new Date().toISOString(), removed, kept } });
+  console.log(`🧹 Early kit finance requests: removed ${removed.length}${removed.length ? ` [${removed.join(', ')}]` : ''}; kept ${kept.length}`);
 };
 
 const flow = createReviewFlow({
@@ -278,7 +310,6 @@ const flow = createReviewFlow({
   checkSubmit,
   prepare,
   onApproved,
-  onSubmitted: issueFinance,
   meta: (doc) => ({ workshopId: doc.workshopId || null, financeRequest: doc.financeRequest || null }),
   // A workshop request has no separate parts — ?part= is a 404.
   render: (o) => (o.part ? null : renderWorkshopRequestDocument({ ...o, request: o.doc })),
@@ -303,3 +334,4 @@ const flow = createReviewFlow({
 });
 
 module.exports = flow;
+module.exports.removeEarlyFinance = removeEarlyFinance;

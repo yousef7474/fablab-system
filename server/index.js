@@ -223,6 +223,14 @@ const startServer = async () => {
     await seedFabForms();
     await require('./controllers/planProgressController').backfillPlanSessions();
 
+    // Once: remove the kit finance forms issued before their workshop
+    // request was approved (see workshopRequestController).
+    try {
+      await require('./controllers/workshopRequestController').removeEarlyFinance();
+    } catch (err) {
+      console.log('removeEarlyFinance skipped:', err.message);
+    }
+
     // Backfill the approval archive from historical rows (idempotent —
     // skips anything already archived). Existing pending / approved /
     // rejected volunteer opportunity + overtime requests get an
