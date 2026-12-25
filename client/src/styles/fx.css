@@ -297,6 +297,53 @@ html[data-theme="dark"] .fx,
   :root:root .fx .admin-sidebar { width: 280px; }
 }
 
+/* ---- sidebar count badges (.nav-badge) ----
+   A white pill with a bold red number on the dark sidebar; red with white
+   on the active (white) row. Never squeezed by the row's flex, always reads
+   left-to-right («99+» not «+99»), and immune to the dashboards' global
+   `span {color}` / `.nav-item span {display:none}` rules. */
+:root:root .fx .admin-sidebar .nav-item > .nav-badge {
+  flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 24px; height: 24px; padding: 0 7px;
+  margin: 0;
+  border-radius: 999px;
+  background: #fff; color: #c8161d;
+  font-family: var(--fx-font, 'Readex Pro', 'Cairo', sans-serif);
+  font-size: 12.5px; font-weight: 700; line-height: 1; letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  direction: ltr; unicode-bidi: isolate;
+  box-shadow: 0 6px 14px -6px rgba(0, 0, 0, .55);
+}
+:root:root .fx .admin-sidebar .nav-item.active > .nav-badge {
+  background: #EE2329; color: #fff;
+  box-shadow: 0 6px 14px -6px rgba(238, 35, 41, .85);
+}
+/* The label takes the free space so the badge sits at the row's far end in
+   either direction (the badge itself is LTR, so its own logical margins
+   can't be used for that); a long label wraps instead of pushing the badge
+   out of the row. */
+:root:root .fx .admin-sidebar .nav-item:has(> .nav-badge) > span:not(.nav-badge) {
+  flex: 1 1 auto; min-width: 0;
+  white-space: normal; line-height: 1.3;
+}
+/* icon-only sidebar: a corner badge on the icon tile, ringed so it stays
+   clear over the tile (and over the red tile of the active item) */
+:root:root .fx .admin-sidebar.collapsed .nav-item > .nav-badge {
+  position: absolute; top: 0; left: calc(50% + 6px);
+  min-width: 20px; height: 20px; padding: 0 5px; margin: 0;
+  font-size: 11px;
+  background: #EE2329; color: #fff;
+  box-shadow: 0 0 0 2px #fff, 0 4px 10px -3px rgba(0, 0, 0, .6);
+}
+:root:root .fx .admin-sidebar.collapsed .nav-item.active > .nav-badge { background: #fff; color: #c8161d; box-shadow: 0 0 0 2px #EE2329, 0 4px 10px -3px rgba(0, 0, 0, .6); }
+/* 769–1024px: the identity keeps the full-width sidebar, so its labels must
+   show too (an older rule hid every span there — labels and counts alike) */
+@media (min-width: 769px) and (max-width: 1024px) {
+  :root:root .fx .admin-sidebar.open .sidebar-title,
+  :root:root .fx .admin-sidebar.open .nav-item > span:not(.nav-badge) { display: block; }
+}
+
 /* ---- top bar ---- */
 :root:root .fx .admin-header {
   position: sticky;

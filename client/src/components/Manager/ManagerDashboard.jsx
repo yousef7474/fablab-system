@@ -2769,7 +2769,7 @@ const ManagerDashboard = () => {
             </svg>
             {sidebarOpen && <span>{isRTL ? 'الإشعارات' : 'Notifications'}</span>}
             {unreadNotifications > 0 && (
-              <span className="tq-badge" style={sidebarOpen ? undefined : { position: 'absolute', top: 2, insetInlineEnd: 2, minWidth: 16, height: 16, fontSize: 10, padding: '0 4px' }}>
+              <span className="tq-badge nav-badge">
                 {unreadNotifications > 99 ? '99+' : unreadNotifications}
               </span>
             )}
@@ -2786,7 +2786,7 @@ const ManagerDashboard = () => {
             </svg>
             {sidebarOpen && <span>{isRTL ? 'المحادثات' : 'Chat'}</span>}
             {chatUnread > 0 && (
-              <span className="tq-badge" style={sidebarOpen ? undefined : { position: 'absolute', top: 2, insetInlineEnd: 2, minWidth: 16, height: 16, fontSize: 10, padding: '0 4px' }}>
+              <span className="tq-badge nav-badge">
                 {chatUnread > 99 ? '99+' : chatUnread}
               </span>
             )}
@@ -2841,7 +2841,7 @@ const ManagerDashboard = () => {
             </svg>
             {sidebarOpen && <span>{isRTL ? 'الاعتمادات والطلبات' : 'Approvals & Requests'}</span>}
             {hubTotal > 0 && (
-              <span className="tq-badge" style={sidebarOpen ? undefined : { position: 'absolute', top: 2, insetInlineEnd: 2, minWidth: 16, height: 16, fontSize: 10, padding: '0 4px' }}>
+              <span className="tq-badge nav-badge">
                 {hubTotal > 99 ? '99+' : hubTotal}
               </span>
             )}
@@ -2883,7 +2883,7 @@ const ManagerDashboard = () => {
             </svg>
             {sidebarOpen && <span>{isRTL ? 'قصص النجاح' : 'Success Stories'}</span>}
             {storiesBadge > 0 && (
-              <span className="tq-badge" style={sidebarOpen ? undefined : { position: 'absolute', top: 2, insetInlineEnd: 2, minWidth: 16, height: 16, fontSize: 10, padding: '0 4px' }}>
+              <span className="tq-badge nav-badge">
                 {storiesBadge > 99 ? '99+' : storiesBadge}
               </span>
             )}
