@@ -92,6 +92,10 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
   const hwBufferRef = useRef('');
   const hwLastKeyRef = useRef(0);
   const scanPopupTimerRef = useRef(null);
+  // Today's board: category filter + search; manual entry (no scanner / damaged card).
+  const [groupFilter, setGroupFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [manualCode, setManualCode] = useState('');
 
   const downloadReport = async () => {
     if (!exportFrom || !exportTo) {
@@ -815,7 +819,7 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open, handleScan]);
+  }, [isOpen, handleScan]);
 
   const clearToday = async () => {
     if (!window.confirm(isRTL
@@ -895,285 +899,256 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
     checkin: '📥', checkout: '📤', error: '⚠', warning: '⏱', done: '✓'
   })[kind] || '✓';
 
+  // Derived (plain computations — after the early return, no hooks).
+  const allRows = groups.flatMap(g => g.students.map(st => ({ ...st, g })));
+  const insideNow = allRows.filter(st => st.status !== 'checked_out').length;
+  const totalToday = allRows.length;
+  const groupKey = (g) => `${g.category}-${g.course}`;
+  const activeFilter = groupFilter !== 'all' && !groups.some(g => groupKey(g) === groupFilter) ? 'all' : groupFilter;
+  const needle = search.trim().toLowerCase();
+  const shownGroups = groups
+    .filter(g => activeFilter === 'all' || groupKey(g) === activeFilter)
+    .map(g => ({ ...g, students: needle ? g.students.filter(st => String(st.name || '').toLowerCase().includes(needle)) : g.students }))
+    .filter(g => g.students.length > 0);
+  const initialOf = (name) => String(name || '?').trim().charAt(0) || '?';
+  const kindText = (kind) => ({
+    checkin: isRTL ? 'دخول' : 'Check-in',
+    checkout: isRTL ? 'خروج' : 'Check-out',
+    error: isRTL ? 'غير معروف' : 'Not found',
+    warning: isRTL ? 'تنبيه' : 'Notice',
+    done: isRTL ? 'تم' : 'Done'
+  })[kind] || '';
+  const submitManual = (e) => {
+    e.preventDefault();
+    const code = manualCode.trim();
+    if (code.length < 3) return;
+    setManualCode('');
+    handleScan(code);
+  };
+  const WHO = isRTL
+    ? ['مستفيد', 'متطوع', 'موظف', 'مدرب', 'متدرب جامعي', 'طالب ورشة', 'موهبة', 'الصيفي', 'مساحة عمل', 'استشارة']
+    : ['Beneficiary', 'Volunteer', 'Staff', 'Trainer', 'Intern', 'Workshop', 'Mawhba', 'Summer', 'Workspace', 'Consultation'];
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+
   return (
-    <div className="as-shell" data-theme={theme} dir={isRTL ? 'rtl' : 'ltr'}>
+    <div className="as-shell" data-theme={theme} dir={isRTL ? 'rtl' : 'ltr'} role="dialog" aria-modal="true" aria-label={isRTL ? 'محطة الحضور' : 'Attendance station'}>
+      <div className="as-aurora" aria-hidden="true" />
       <div className="as-wrap">
-        {/* Top bar */}
-        <div className="as-topbar">
+        {/* ── Top bar ── */}
+        <header className="as-topbar">
           <div className="as-brand">
-            <div className="as-brand-mark">FL</div>
+            <img src="/logo.png" alt="" className="as-brand-logo" />
             <div className="as-brand-text">
               <b>{isRTL ? 'فاب لاب الأحساء' : 'FABLAB Al-Ahsa'}</b>
               <span>{isRTL ? 'محطة الحضور الموحّدة' : 'Unified Attendance Station'}</span>
             </div>
           </div>
-          <div className="as-clock">
-            {clockTime}
+          <div className="as-clock" title={clockTime}>
+            <span className="as-clock-time" dir="ltr">{hh}<i>:</i>{mm}<small>{ss}</small></span>
             <span className="as-clock-date">{clockDate}</span>
           </div>
-          <div className="as-topbar-actions">
-            <button
-              className="as-btn"
-              onClick={() => setShowExport(true)}
-              title={isRTL ? 'تنزيل السجل كملف Excel' : 'Download report as Excel'}
-            >
-              📥 <span style={{ marginInlineStart: 4 }}>{isRTL ? 'تنزيل السجل' : 'Download'}</span>
+          <div className="as-actions">
+            <button type="button" className="as-btn" onClick={() => setShowExport(true)} title={isRTL ? 'تنزيل السجل كملف Excel' : 'Download report as Excel'}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>
+              <span>{isRTL ? 'تنزيل السجل' : 'Download'}</span>
             </button>
-            <button
-              className="as-btn"
-              onClick={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))}
-              title={theme === 'dark'
-                ? (isRTL ? 'الوضع الفاتح' : 'Switch to light')
-                : (isRTL ? 'الوضع الداكن' : 'Switch to dark')}
-            >
-              {theme === 'dark' ? '☀️' : '🌙'}
-              <span style={{ marginInlineStart: 4 }}>
-                {theme === 'dark' ? (isRTL ? 'فاتح' : 'Light') : (isRTL ? 'داكن' : 'Dark')}
-              </span>
+            <button type="button" className="as-btn" onClick={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))} title={theme === 'dark' ? (isRTL ? 'الوضع الفاتح' : 'Light mode') : (isRTL ? 'الوضع الداكن' : 'Dark mode')}>
+              {theme === 'dark'
+                ? <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4l1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+                : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>}
+              <span>{theme === 'dark' ? (isRTL ? 'فاتح' : 'Light') : (isRTL ? 'داكن' : 'Dark')}</span>
             </button>
-            <button
-              className="as-btn as-btn-danger"
-              onClick={clearToday}
-              disabled={clearingToday}
-              title={isRTL ? 'مسح سجلات اليوم' : "Clear today's logs"}
-            >
-              🗑 {isRTL ? 'مسح سجلات اليوم' : 'Clear today'}
+            <button type="button" className="as-btn as-btn-danger" onClick={clearToday} disabled={clearingToday} title={isRTL ? 'مسح سجلات اليوم' : "Clear today's logs"}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m-9 0l1 14h8l1-14" /></svg>
+              <span>{isRTL ? 'مسح سجلات اليوم' : 'Clear today'}</span>
             </button>
-            <button className="as-btn as-btn-close" onClick={handleClose}>
-              ✕
+            <button type="button" className="as-btn as-btn-close" onClick={handleClose} aria-label={isRTL ? 'إغلاق المحطة' : 'Close station'} title={isRTL ? 'إغلاق' : 'Close'}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* Hero: READY panel + stats */}
-        <div className="as-hero">
-          <div className="as-ready">
-            <div className="as-ready-kicker">
-              <span className="as-live-dot" />
-              {isRTL ? 'مباشر · تحديث تلقائي كل ١٠ ثوان' : 'LIVE · auto-refresh every 10s'}
+        {/* ── Scanner + today's numbers ── */}
+        <section className="as-hero">
+          <div className="as-scan">
+            <div className="as-scan-visual" aria-hidden="true">
+              <span className="as-ring r1" /><span className="as-ring r2" /><span className="as-ring r3" />
+              <div className="as-qr">
+                <svg viewBox="0 0 48 48">
+                  <path d="M6 16V8a2 2 0 0 1 2-2h8M32 6h8a2 2 0 0 1 2 2v8M42 32v8a2 2 0 0 1-2 2h-8M16 42H8a2 2 0 0 1-2-2v-8" className="frame" />
+                  <rect x="13" y="13" width="8" height="8" rx="1.5" /><rect x="27" y="13" width="8" height="8" rx="1.5" /><rect x="13" y="27" width="8" height="8" rx="1.5" />
+                  <path d="M27 27h3v3h-3zM32 32h3v3h-3zM27 33h2M33 27h2" />
+                </svg>
+                <span className="as-beam" />
+              </div>
             </div>
-            <div className="as-ready-pulse" />
-            <div className="as-ready-label">
-              {isRTL ? 'جاهز للمسح' : 'READY TO SCAN'}
-            </div>
-            <div className="as-ready-hint">
-              {isRTL
-                ? 'وجّه الماسح نحو رمز QR على أي بطاقة — مستفيد، متطوع، موظف، مدرب، متدرب، طالب أو عضو مساحة عمل. سيتم تصنيف المسح تلقائياً.'
-                : 'Point the scanner at any QR badge — beneficiary, volunteer, staff, trainer, intern, student or workspace member. The scan will be categorized automatically.'}
-            </div>
-          </div>
-          <div className="as-stats">
-            <div className="as-stat checkin">
-              <span className="as-stat-label">{isRTL ? 'حالات دخول' : 'Check-ins'}</span>
-              <span className="as-stat-value">{sessionStats.checkins}</span>
-            </div>
-            <div className="as-stat checkout">
-              <span className="as-stat-label">{isRTL ? 'حالات خروج' : 'Check-outs'}</span>
-              <span className="as-stat-value">{sessionStats.checkouts}</span>
-            </div>
-            <div className="as-stat error">
-              <span className="as-stat-label">{isRTL ? 'فشل التعرف' : 'Not found'}</span>
-              <span className="as-stat-value">{sessionStats.errors}</span>
+            <div className="as-scan-text">
+              <span className="as-live"><i />{isRTL ? 'مباشر · تحديث تلقائي كل 10 ثوانٍ' : 'Live · auto-refresh every 10s'}</span>
+              <h1>{isRTL ? 'جاهز للمسح' : 'Ready to scan'}</h1>
+              <p>{isRTL ? 'وجّه الماسح نحو رمز QR على البطاقة — يُصنَّف الحضور تلقائيًا ويظهر الترحيب على الشاشة.' : 'Point the scanner at the QR badge — attendance is categorized automatically.'}</p>
+              <form className="as-manual" onSubmit={submitManual}>
+                <input value={manualCode} onChange={(e) => setManualCode(e.target.value)} placeholder={isRTL ? 'أو أدخل رقم البطاقة / الهوية يدويًا' : 'Or type the card / ID number'} aria-label={isRTL ? 'إدخال يدوي' : 'Manual entry'} dir="ltr" inputMode="numeric" />
+                <button type="submit" disabled={manualCode.trim().length < 3}>{isRTL ? 'تسجيل' : 'Record'}</button>
+              </form>
+              <div className="as-who" aria-label={isRTL ? 'من يسجّل هنا' : 'Who can scan'}>
+                {WHO.map(w => <span key={w}>{w}</span>)}
+              </div>
             </div>
           </div>
-        </div>
+          <div className="as-kpis">
+            <div className="as-kpi inside">
+              <span className="as-kpi-label">{isRTL ? 'داخل فاب لاب الآن' : 'Inside now'}</span>
+              <b>{insideNow}</b>
+              <small>{isRTL ? `من ${totalToday} حضروا اليوم` : `of ${totalToday} today`}</small>
+            </div>
+            <div className="as-kpi in">
+              <span className="as-kpi-label">{isRTL ? 'دخول' : 'Check-ins'}</span>
+              <b>{sessionStats.checkins}</b>
+              <small>{isRTL ? 'منذ فتح المحطة' : 'this session'}</small>
+            </div>
+            <div className="as-kpi out">
+              <span className="as-kpi-label">{isRTL ? 'خروج' : 'Check-outs'}</span>
+              <b>{sessionStats.checkouts}</b>
+              <small>{isRTL ? 'منذ فتح المحطة' : 'this session'}</small>
+            </div>
+            <div className="as-kpi err">
+              <span className="as-kpi-label">{isRTL ? 'لم يُتعرَّف عليه' : 'Not found'}</span>
+              <b>{sessionStats.errors}</b>
+              <small>{isRTL ? 'بطاقات غير مسجلة' : 'unknown cards'}</small>
+            </div>
+          </div>
+        </section>
 
-        {/* Recent scans */}
+        {/* ── Recent scans ── */}
         {recentScans.length > 0 && (
-          <div className="as-recent">
-            <h3 className="as-section-title">
-              {isRTL ? 'آخر المسحات' : 'Recent Scans'}
-            </h3>
-            <div className="as-recent-grid">
-              {recentScans.slice(0, 8).map((sc, i) => (
-                <div
-                  key={i}
-                  className="as-recent-card"
-                  style={{ '--recent-color': sc.color }}
-                >
-                  <div className="as-recent-top">
-                    <span>{scanIcon(sc.kind)}</span>
-                    <span>
-                      {sc.kind === 'checkin' && (isRTL ? 'دخول' : 'CHECK-IN')}
-                      {sc.kind === 'checkout' && (isRTL ? 'خروج' : 'CHECK-OUT')}
-                      {sc.kind === 'error' && (isRTL ? 'غير موجود' : 'NOT FOUND')}
-                      {sc.kind === 'warning' && (isRTL ? 'تنبيه' : 'WAIT')}
-                      {sc.kind === 'done' && (isRTL ? 'تم' : 'DONE')}
-                    </span>
-                  </div>
-                  <div className="as-recent-name">{sc.name}</div>
-                  <div className="as-recent-meta">
-                    <span>{sc.badge || '—'}</span>
-                    <span className="as-recent-time">{sc.time || '—'}</span>
+          <section className="as-recent" aria-label={isRTL ? 'آخر المسحات' : 'Recent scans'}>
+            <h3 className="as-section-title">{isRTL ? 'آخر المسحات' : 'Recent scans'}</h3>
+            <div className="as-recent-row">
+              {recentScans.slice(0, 10).map((sc, i) => (
+                <div key={i} className={`as-recent-card is-${sc.kind}`} style={{ '--recent-color': sc.color }}>
+                  <span className="as-avatar">{initialOf(sc.name)}</span>
+                  <div className="as-recent-body">
+                    <div className="as-recent-name">{sc.name}</div>
+                    <div className="as-recent-meta"><span className={`as-tag is-${sc.kind}`}>{kindText(sc.kind)}</span><span>{sc.time || '—'}</span></div>
+                    {sc.badge && <div className="as-recent-badge">{sc.badge}</div>}
                   </div>
                 </div>
               ))}
             </div>
-          </div>
+          </section>
         )}
 
-        {/* Today's attendance grouped by category */}
-        <h3 className="as-section-title" style={{ marginTop: 8 }}>
-          {isRTL ? 'حضور اليوم' : "Today's Attendance"}
-        </h3>
-        {groups.length === 0 ? (
-          <div className="as-empty">
-            {isRTL ? 'لا توجد سجلات حضور بعد اليوم.' : 'No attendance records yet today.'}
+        {/* ── Today's attendance ── */}
+        <section className="as-today">
+          <div className="as-today-head">
+            <h3 className="as-section-title">{isRTL ? 'حضور اليوم' : "Today's attendance"} <span className="as-count">{totalToday}</span></h3>
+            <input className="as-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={isRTL ? 'ابحث بالاسم…' : 'Search by name…'} aria-label={isRTL ? 'بحث بالاسم' : 'Search by name'} />
           </div>
-        ) : (
-          <div className="as-groups">
-            {groups.map(g => (
-              <div
-                key={`${g.category}-${g.course}`}
-                className="as-group"
-                style={{ '--group-color': g.color }}
-              >
-                <div className="as-group-header">
-                  <div className="as-group-left">
-                    <span className="as-group-dot" />
-                    <span className="as-group-name">
-                      {categoryIcon(g.category)} {g.course || (isRTL ? 'بدون قسم' : 'Uncategorized')}
-                    </span>
+          {groups.length > 0 && (
+            <div className="as-filter" role="tablist" aria-label={isRTL ? 'الفئات' : 'Categories'}>
+              <button type="button" role="tab" aria-selected={activeFilter === 'all'} className={activeFilter === 'all' ? 'on' : ''} onClick={() => setGroupFilter('all')}>
+                {isRTL ? 'الكل' : 'All'} <b>{totalToday}</b>
+              </button>
+              {groups.map(g => (
+                <button type="button" role="tab" key={groupKey(g)} aria-selected={activeFilter === groupKey(g)} className={activeFilter === groupKey(g) ? 'on' : ''} style={{ '--chip-color': g.color }} onClick={() => setGroupFilter(groupKey(g))}>
+                  <i />{categoryIcon(g.category)} {g.course || (isRTL ? 'بدون قسم' : 'Uncategorized')} <b>{g.students.length}</b>
+                </button>
+              ))}
+            </div>
+          )}
+          {groups.length === 0 ? (
+            <div className="as-empty">
+              <span aria-hidden="true">🕘</span>
+              <b>{isRTL ? 'لا توجد سجلات حضور بعد اليوم' : 'No attendance records yet today'}</b>
+              <small>{isRTL ? 'ستظهر هنا كل حالة دخول وخروج فور مسح البطاقة.' : 'Every check-in and check-out appears here as soon as a card is scanned.'}</small>
+            </div>
+          ) : shownGroups.length === 0 ? (
+            <div className="as-empty"><b>{isRTL ? 'لا نتائج مطابقة' : 'No matches'}</b></div>
+          ) : (
+            <div className="as-groups">
+              {shownGroups.map(g => {
+                const inside = g.students.filter(st => st.status !== 'checked_out').length;
+                return (
+                  <div key={groupKey(g)} className="as-group" style={{ '--group-color': g.color }}>
+                    <div className="as-group-header">
+                      <span className="as-group-name">{categoryIcon(g.category)} {g.course || (isRTL ? 'بدون قسم' : 'Uncategorized')}</span>
+                      <span className="as-group-count" title={isRTL ? 'داخل / الإجمالي' : 'inside / total'}>{inside}<small>/{g.students.length}</small></span>
+                    </div>
+                    <div className="as-group-body">
+                      {g.students.map(st => {
+                        const isOut = st.status === 'checked_out';
+                        return (
+                          <div key={`${g.category}-${st.attendanceId}`} className={`as-row ${isOut ? 'is-out' : 'is-in'}`}>
+                            <span className="as-avatar sm">{initialOf(st.name)}</span>
+                            <span className="as-row-name">
+                              {st.name}
+                              {st.note && <span className="as-row-note">{st.note}</span>}
+                            </span>
+                            <span className="as-row-times" dir="ltr">
+                              <span title={isRTL ? 'دخول' : 'In'}>↓ <b>{fmtTime(st.checkInAt)}</b></span>
+                              {st.checkOutAt && <span title={isRTL ? 'خروج' : 'Out'}>↑ <b>{fmtTime(st.checkOutAt)}</b></span>}
+                            </span>
+                            <span className={`as-row-badge ${isOut ? 'is-out' : 'is-in'}`}>{isOut ? (isRTL ? 'خرج' : 'Out') : (isRTL ? 'داخل' : 'In')}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <span className="as-group-count">{g.students.length}</span>
-                </div>
-                <div className="as-group-body">
-                  {g.students.map(st => {
-                    const isOut = st.status === 'checked_out';
-                    return (
-                      <div key={`${g.category}-${st.attendanceId}`} className="as-row">
-                        <span className={`as-row-badge ${isOut ? 'is-out' : 'is-in'}`}>
-                          {isOut ? (isRTL ? 'خرج' : 'Out') : (isRTL ? 'داخل' : 'In')}
-                        </span>
-                        <span className="as-row-name">
-                          {st.name}
-                          {st.note && <span className="as-row-note">{st.note}</span>}
-                        </span>
-                        <span className="as-row-times">
-                          <span>{isRTL ? 'د' : 'IN'} <b>{fmtTime(st.checkInAt)}</b></span>
-                          {st.checkOutAt && (
-                            <span>{isRTL ? 'خ' : 'OUT'} <b>{fmtTime(st.checkOutAt)}</b></span>
-                          )}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+                );
+              })}
+            </div>
+          )}
+        </section>
       </div>
 
-      {/* Full-screen scan popup */}
       {/* Range-based export modal */}
       {showExport && (
         <div className="as-popup-overlay" onClick={() => !exporting && setShowExport(false)}>
-          <div
-            className="as-popup"
-            style={{ '--popup-color': '#2563eb', minWidth: 380, maxWidth: 460, padding: 28 }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ fontSize: 44, marginBottom: 4 }}>📥</div>
-            <div className="as-popup-label" style={{ color: '#2563eb' }}>
-              {isRTL ? 'تنزيل سجل الحضور' : 'Download Attendance Report'}
-            </div>
-            <div style={{ color: 'var(--as-text-soft)', fontSize: 13, marginBottom: 20, lineHeight: 1.6 }}>
+          <div className="as-popup as-export" style={{ '--popup-color': '#2A4F7C' }} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="as-export-h">
+            <div className="as-popup-icon">📥</div>
+            <div className="as-popup-label" id="as-export-h">{isRTL ? 'تنزيل سجل الحضور' : 'Download attendance report'}</div>
+            <p className="as-export-note">
               {isRTL
-                ? 'يتم تصدير جميع سجلات الحضور خلال الفترة المحددة (متطوعون · موظفون · مدربون · طلاب ورش · صيف · موهبة · تدريب جامعي) كملف Excel.'
-                : 'Exports every attendance record within the range (volunteers, staff, trainers, workshop students, summer, mawhba, university interns) as one Excel file.'}
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 20 }}>
-              <label style={{ display: 'block', textAlign: isRTL ? 'right' : 'left' }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--as-text-soft)', marginBottom: 4 }}>
-                  {isRTL ? 'من تاريخ' : 'From'}
-                </div>
-                <input
-                  type="date"
-                  value={exportFrom}
-                  max={exportTo || undefined}
-                  onChange={(e) => setExportFrom(e.target.value)}
-                  style={{
-                    width: '100%', padding: '10px 12px',
-                    borderRadius: 8, border: '1.5px solid var(--as-line-strong)',
-                    background: 'var(--as-surface)', color: 'var(--as-text)',
-                    fontFamily: 'inherit', fontSize: 14
-                  }}
-                />
+                ? 'يُصدَّر كل سجل حضور خلال الفترة المحددة (مستفيدون · متطوعون · موظفون · مدربون · طلاب ورش · الصيفي · موهبة · تدريب جامعي) في ملف Excel واحد.'
+                : 'Exports every attendance record within the range as one Excel file.'}
+            </p>
+            <div className="as-export-dates">
+              <label><span>{isRTL ? 'من تاريخ' : 'From'}</span>
+                <input type="date" value={exportFrom} max={exportTo || undefined} onChange={(e) => setExportFrom(e.target.value)} />
               </label>
-              <label style={{ display: 'block', textAlign: isRTL ? 'right' : 'left' }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--as-text-soft)', marginBottom: 4 }}>
-                  {isRTL ? 'إلى تاريخ' : 'To'}
-                </div>
-                <input
-                  type="date"
-                  value={exportTo}
-                  min={exportFrom || undefined}
-                  onChange={(e) => setExportTo(e.target.value)}
-                  style={{
-                    width: '100%', padding: '10px 12px',
-                    borderRadius: 8, border: '1.5px solid var(--as-line-strong)',
-                    background: 'var(--as-surface)', color: 'var(--as-text)',
-                    fontFamily: 'inherit', fontSize: 14
-                  }}
-                />
+              <label><span>{isRTL ? 'إلى تاريخ' : 'To'}</span>
+                <input type="date" value={exportTo} min={exportFrom || undefined} onChange={(e) => setExportTo(e.target.value)} />
               </label>
             </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <div className="as-export-presets">
               {[
                 { label: isRTL ? 'اليوم' : 'Today', days: 0 },
-                { label: isRTL ? 'آخر ٧ أيام' : 'Last 7 days', days: 7 },
-                { label: isRTL ? 'آخر ٣٠ يوم' : 'Last 30 days', days: 30 },
-                { label: isRTL ? 'آخر ٩٠ يوم' : 'Last 90 days', days: 90 }
+                { label: isRTL ? 'آخر 7 أيام' : 'Last 7 days', days: 7 },
+                { label: isRTL ? 'آخر 30 يومًا' : 'Last 30 days', days: 30 },
+                { label: isRTL ? 'آخر 90 يومًا' : 'Last 90 days', days: 90 }
               ].map(p => (
-                <button
-                  key={p.label}
-                  onClick={() => {
-                    const t = new Date();
-                    const f = new Date(t.getTime() - p.days * 24 * 60 * 60 * 1000);
-                    setExportTo(t.toISOString().slice(0, 10));
-                    setExportFrom(f.toISOString().slice(0, 10));
-                  }}
-                  style={{
-                    padding: '5px 10px', borderRadius: 6,
-                    border: '1px solid var(--as-line)',
-                    background: 'transparent', color: 'var(--as-text-soft)',
-                    cursor: 'pointer', fontSize: 11, fontFamily: 'inherit', fontWeight: 700
-                  }}
-                >{p.label}</button>
+                <button type="button" key={p.label} onClick={() => {
+                  const t = new Date();
+                  const f = new Date(t.getTime() - p.days * 24 * 60 * 60 * 1000);
+                  setExportTo(t.toISOString().slice(0, 10));
+                  setExportFrom(f.toISOString().slice(0, 10));
+                }}>{p.label}</button>
               ))}
             </div>
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20 }}>
-              <button
-                className="as-btn"
-                onClick={() => setShowExport(false)}
-                disabled={exporting}
-              >
-                {isRTL ? 'إلغاء' : 'Cancel'}
-              </button>
-              <button
-                className="as-btn"
-                onClick={downloadReport}
-                disabled={exporting}
-                style={{
-                  background: '#2563eb', color: '#fff',
-                  borderColor: '#2563eb'
-                }}
-              >
-                {exporting ? '…' : (isRTL ? '📥 تنزيل' : '📥 Download')}
-              </button>
+            <div className="as-export-actions">
+              <button type="button" className="as-btn" onClick={() => setShowExport(false)} disabled={exporting}>{isRTL ? 'إلغاء' : 'Cancel'}</button>
+              <button type="button" className="as-btn as-btn-primary" onClick={downloadReport} disabled={exporting}>{exporting ? '…' : (isRTL ? 'تنزيل' : 'Download')}</button>
             </div>
           </div>
         </div>
       )}
 
+      {/* Full-screen scan popup */}
       {scanPopup && (
         <div className="as-popup-overlay" onClick={() => setScanPopup(null)}>
-          <div
-            className="as-popup"
-            style={{ '--popup-color': scanPopup.color || '#4ade80' }}
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className={`as-popup is-${scanPopup.kind}`} style={{ '--popup-color': scanPopup.color || '#28B070' }} onClick={(e) => e.stopPropagation()} role="status" aria-live="assertive">
             <div className="as-popup-icon">{scanIcon(scanPopup.kind)}</div>
             <div className="as-popup-label">{scanPopup.label}</div>
             <div className="as-popup-name">{scanPopup.name}</div>
@@ -1181,7 +1156,7 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
             {scanPopup.detail && (
               <div className={`as-popup-detail${scanPopup.detailWarn ? ' is-warn' : ''}`}>{scanPopup.detail}</div>
             )}
-            {scanPopup.time && <div className="as-popup-time">{scanPopup.time}</div>}
+            {scanPopup.time && <div className="as-popup-time" dir="ltr">{scanPopup.time}</div>}
             <div className="as-popup-fadebar">
               <div style={scanPopup.holdMs ? { animationDuration: `${scanPopup.holdMs}ms` } : undefined} />
             </div>
