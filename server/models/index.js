@@ -1055,6 +1055,15 @@ const syncDatabase = async () => {
       }
     }
 
+    // Per-member «كتم الإشعارات» of a chat conversation.
+    try {
+      await sequelize.query(`ALTER TABLE chat_members ADD COLUMN IF NOT EXISTS "muted" BOOLEAN NOT NULL DEFAULT false`);
+    } catch (migrationError) {
+      if (!/does not exist/i.test(migrationError.message)) {
+        console.log('chat_members.muted migration note:', migrationError.message);
+      }
+    }
+
     await sequelize.sync({ alter: true });
     console.log('✅ Database synchronized successfully.');
 

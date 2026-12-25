@@ -6,6 +6,7 @@ const { MANAGER_ROLES } = require('../middleware/chatAuth');
 const { pmEmployee } = require('./reviewFlow');
 const { renderChatTranscript } = require('../utils/chatExportDoc');
 const { generatePdfFromHtml } = require('../utils/pdfGenerator');
+const chatPush = require('../utils/chatPush');
 
 // «المحادثات» — chat between employees and the manager: private
 // conversations and groups, any file type, saved history, PDF / ZIP export.
@@ -120,6 +121,7 @@ const convOut = (conv, myId, unread, dir) => {
     groupTitle: conv.title,
     createdById: conv.createdById,
     myRole: mine?.role || 'member',
+    muted: !!mine?.muted,
     members: (conv.members || [])
       .map(x => {
         const p = dir.get(x.employeeId);
@@ -271,6 +273,7 @@ exports.createGroup = async (req, res) => {
       await systemLine(c.conversationId, `أنشأ ${myName(req)} المجموعة «${title}»`, t);
       return c;
     });
+    chatPush.pushAdded({ conversationId: conv.conversationId, title, ids: people.map(p => p.id), byName: myName(req) });
     res.status(201).json({ conversation: await convView(conv.conversationId, me(req)) });
   } catch (e) { fail(res, e, 'createGroup'); }
 };
@@ -314,6 +317,7 @@ exports.addMembers = async (req, res) => {
     const ids = [...new Set((Array.isArray(req.body?.employeeIds) ? req.body.employeeIds : []).map(String))].slice(0, 200);
     const people = await findPeople(ids);
     if (!people.length) throw bad(400, 'Pick people', 'اختر من تريد إضافته');
+    const addedIds = [];
     await sequelize.transaction(async (t) => {
       const added = [];
       for (const p of people) {
@@ -325,9 +329,11 @@ exports.addMembers = async (req, res) => {
         // eslint-disable-next-line no-await-in-loop
         else await ChatMember.create({ conversationId: conv.conversationId, employeeId: p.id, role: 'member' }, { transaction: t });
         added.push(p.name);
+        addedIds.push(p.id);
       }
       if (added.length) await systemLine(conv.conversationId, `أضاف ${myName(req)}: ${added.join('، ')}`, t);
     });
+    if (addedIds.length) chatPush.pushAdded({ conversationId: conv.conversationId, title: conv.title, ids: addedIds, byName: myName(req) });
     res.json({ conversation: await convView(conv.conversationId, me(req)) });
   } catch (e) { fail(res, e, 'addMembers'); }
 };
@@ -386,6 +392,7 @@ exports.messages = async (req, res) => {
     let rows; let hasMore = false;
     const cursor = new Date(Date.now() - 5000); // overlap a few seconds; the client de-duplicates
     if (req.query.since) {
+      chatPush.markViewing(mine.conversationId, me(req)); // the thread polls only while it is on screen
       const since = new Date(req.query.since);
       if (Number.isNaN(since.getTime())) throw bad(400, 'Bad since', 'طلب غير صالح');
       rows = await ChatMessage.findAll({ where: { ...where, updatedAt: { [Op.gte]: since } }, order: [['createdAt', 'ASC']], limit: 300 });
@@ -421,6 +428,7 @@ exports.send = async (req, res) => {
     });
     msg.senderName = myName(req);
     res.status(201).json({ message: msgOut(msg) });
+    chatPush.pushMessage({ conversationId: mine.conversationId, msg, senderId: me(req), senderName: myName(req) });
   } catch (e) { fail(res, e, 'send'); }
 };
 
@@ -447,6 +455,7 @@ exports.upload = async (req, res) => {
     });
     msg.senderName = myName(req);
     res.status(201).json({ message: msgOut(msg) });
+    chatPush.pushMessage({ conversationId: mine.conversationId, msg, senderId: me(req), senderName: myName(req) });
   } catch (e) { fail(res, e, 'upload'); }
 };
 
@@ -502,8 +511,20 @@ exports.read = async (req, res) => {
   try {
     const mine = await membership(req.params.id, me(req));
     await markRead(mine.conversationId, me(req));
+    chatPush.markViewing(mine.conversationId, me(req));
     res.json({ ok: true });
   } catch (e) { fail(res, e, 'read'); }
+};
+
+// POST /conversations/:id/mute { muted } — this member's phone
+// notifications for the conversation (the history and unread count stay).
+exports.mute = async (req, res) => {
+  try {
+    const mine = await membership(req.params.id, me(req));
+    const muted = req.body?.muted === true || req.body?.muted === 'true';
+    await mine.update({ muted });
+    res.json({ muted });
+  } catch (e) { fail(res, e, 'mute'); }
 };
 
 // DELETE /messages/:id — the sender, within an hour: the message stays in

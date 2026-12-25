@@ -76,6 +76,7 @@ const PILL_TONES = STATUS_TONES.light;
 // Sidebar icon tiles (stroke icons, 24-unit grid) for each tab.
 // The consultation engineer's page: these tabs only.
 // (+ «متابعة المشاريع», which only appears when the manager assigns him a supported project to follow)
+const LINK_TABS = ['chat'];
 const CONSULTANT_TABS = ['overview', 'tasks', 'chat', 'overtime', 'attendance', 'schedule', 'year-calendar', 'online-meetings', 'consultations', 'project-followups', 'service-tasks', 'profile'];
 const TAB_ICON_PATHS = {
   overview: ['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M14 14h7v7h-7z', 'M3 14h7v7H3z'],
@@ -171,9 +172,19 @@ const EmployeeDashboard = () => {
 
   const [employeeData, setEmployeeData] = useState(null);
   const [activeTab, setActiveTab] = useState(() => {
+    // A phone notification opens a tab by link (?tab=chat&chat=…).
+    const linked = new URLSearchParams(window.location.search).get('tab');
+    if (linked && LINK_TABS.includes(linked)) return linked;
     const saved = localStorage.getItem('employeeActiveTab');
     return saved || 'overview';
   });
+  // …then the address goes back to plain /employee/dashboard.
+  useEffect(() => {
+    const u = new URL(window.location.href);
+    if (!u.searchParams.has('tab')) return;
+    u.searchParams.delete('tab');
+    window.history.replaceState(window.history.state, '', `${u.pathname}${u.search}${u.hash}`);
+  }, []);
   // Theme = 'dark' | 'light'. Defaults to dark (the original launch look).
   const [theme, setTheme] = useState(() => localStorage.getItem('employeeTheme') || 'dark');
 

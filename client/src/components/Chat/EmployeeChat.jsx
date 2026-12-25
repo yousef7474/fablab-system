@@ -3,7 +3,7 @@ import { toast } from 'react-toastify';
 import employeeApi from '../../config/employeeApi';
 import ChatThread, { Avatar } from './ChatThread';
 import { NewChatDialog, MembersDialog, ExportDialog, FilesDialog } from './ChatDialogs';
-import { R, errText, listTime, SECTION_AR } from './chatApi';
+import { R, errText, listTime, SECTION_AR, chatFromLink } from './chatApi';
 import '../TrainingKits/TrainingKits.css';
 import './Chat.css';
 
@@ -18,7 +18,7 @@ const LIST_POLL_MS = 8000;
 const EmployeeChat = ({ api = employeeApi, portalTarget, theme = 'dark', sectionLabels = SECTION_AR, onUnreadChange }) => {
   const [me, setMe] = useState(null);
   const [convs, setConvs] = useState(null);
-  const [activeId, setActiveId] = useState(() => sessionStorage.getItem('chatActive') || null);
+  const [activeId, setActiveId] = useState(() => chatFromLink() || sessionStorage.getItem('chatActive') || null);
   const [q, setQ] = useState('');
   const [panel, setPanel] = useState(null); // new | members | export | files
 
@@ -59,6 +59,10 @@ const EmployeeChat = ({ api = employeeApi, portalTarget, theme = 'dark', section
   useEffect(() => {
     if (convs && onUnreadChange) onUnreadChange(convs.reduce((a, c) => a + (c.unread || 0), 0));
   }, [convs, onUnreadChange]);
+  const onMuted = useCallback((id, muted) => {
+    setConvs(list => (list ? list.map(c => (c.id === id ? { ...c, muted } : c)) : list));
+    setOpenConv(o => (o && o.id === id ? { ...o, muted } : o));
+  }, []);
   const replaceConv = (c) => { setOpenConv(c); setConvs(list => (list || []).map(x => (x.id === c.id ? { ...x, ...c, unread: x.unread } : x))); };
 
   const s = q.trim();
@@ -96,7 +100,7 @@ const EmployeeChat = ({ api = employeeApi, portalTarget, theme = 'dark', section
                 <button type="button" role="listitem" key={c.id} className={`ch-conv ${c.id === activeId ? 'on' : ''} ${c.unread ? 'unread' : ''}`} onClick={() => open(c)}>
                   <Avatar id={other?.employeeId || c.id} name={c.title} group={c.type === 'group'} size={44} />
                   <span className="ch-conv-txt">
-                    <span className="ch-conv-top"><b>{c.title}</b><time>{listTime(c.lastMessageAt || c.createdAt)}</time></span>
+                    <span className="ch-conv-top"><b>{c.title}</b>{c.muted && <span className="ch-muted" title="إشعارات الجوال مكتومة" aria-label="مكتومة">🔕</span>}<time>{listTime(c.lastMessageAt || c.createdAt)}</time></span>
                     <span className="ch-conv-bot"><small>{c.lastPreview ? `${who}${c.lastPreview}` : (c.type === 'group' ? `${c.members.filter(m => m.active).length} أعضاء` : 'ابدأ المحادثة')}</small>{c.unread > 0 && <span className="ch-badge">{c.unread > 99 ? '99+' : c.unread}</span>}</span>
                   </span>
                 </button>
@@ -111,6 +115,7 @@ const EmployeeChat = ({ api = employeeApi, portalTarget, theme = 'dark', section
               onBack={() => setActiveId(null)}
               onChanged={load}
               onRead={onRead}
+              onMuted={onMuted}
               onOpenPanel={setPanel} />
           ) : (
             <div className="ch-welcome">

@@ -4319,7 +4319,7 @@ const AdminDashboard = () => {
           </div>
 
           <div className="header-right">
-            <PushButton api={api} isRTL={isRTL} />
+            <PushButton api={api} isRTL={isRTL} chat={false} />
             <div className="admin-profile">
               <div className="admin-avatar">
                 {adminData.fullName?.charAt(0) || 'A'}

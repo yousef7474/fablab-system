@@ -29,6 +29,7 @@ const ChatMember = sequelize.define('ChatMember', {
   employeeId: { type: DataTypes.UUID, allowNull: false },
   role: { type: DataTypes.STRING(8), allowNull: false, defaultValue: 'member' }, // admin | member
   lastReadAt: { type: DataTypes.DATE, allowNull: true },
+  muted: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }, // no phone notifications for this conversation
   joinedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
   leftAt: { type: DataTypes.DATE, allowNull: true }
 }, {

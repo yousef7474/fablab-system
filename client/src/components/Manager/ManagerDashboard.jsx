@@ -371,6 +371,7 @@ const ManagerDashboard = () => {
 
     const currentTab = searchParams.get('tab');
     if (activeTab !== currentTab) {
+      searchParams.delete('chat'); // a notification's conversation link is used once (EmployeeChat took it)
       if (activeTab === 'schedule') {
         // Remove tab param for schedule (default)
         searchParams.delete('tab');

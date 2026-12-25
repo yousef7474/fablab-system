@@ -33,6 +33,8 @@
 .ch-conv-top, .ch-conv-bot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .ch-conv-top b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch-conv-top time { flex: none; font-size: 11.5px; color: var(--tk-muted); }
+.ch-conv-top .ch-muted { flex: none; margin-inline-end: auto; font-size: 12px; opacity: .65; }
+.ch-ibtn.ch-mute.is-muted { color: var(--tk-muted); border-style: dashed; }
 .ch-conv-bot small { font-size: 12.5px; color: var(--tk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch-conv.unread .ch-conv-top b, .ch-conv.unread .ch-conv-bot small { color: var(--tk-ink); font-weight: 700; }
 .ch-conv.unread .ch-conv-top time { color: var(--tk-red-ink, var(--tk-red)); font-weight: 700; }

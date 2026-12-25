@@ -23,6 +23,7 @@ router.post('/conversations/:id/messages', ctrl.send);
 router.post('/conversations/:id/files', rawFile, ctrl.upload);
 router.get('/conversations/:id/files', ctrl.files);
 router.post('/conversations/:id/read', ctrl.read);
+router.post('/conversations/:id/mute', ctrl.mute);
 router.get('/conversations/:id/export', ctrl.exportChat);
 router.delete('/messages/:id', ctrl.removeMessage);
 router.post('/files/:fileId/thumb', rawThumb, ctrl.thumb);

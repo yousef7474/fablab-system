@@ -90,7 +90,7 @@ const merge = (list, incoming) => {
  * One conversation: history (older pages on scroll up), new messages by
  * polling, text, files (button / drag & drop / paste), read ticks.
  */
-const ChatThread = ({ api, conv, me, labels, onBack, onChanged, onOpenPanel, onRead }) => {
+const ChatThread = ({ api, conv, me, labels, onBack, onChanged, onOpenPanel, onRead, onMuted }) => {
   const [msgs, setMsgs] = useState(null);
   const [hasMore, setHasMore] = useState(false);
   const [reads, setReads] = useState([]);
@@ -107,6 +107,23 @@ const ChatThread = ({ api, conv, me, labels, onBack, onChanged, onOpenPanel, onR
   const fileRef = useRef(null);
   const taRef = useRef(null);
   const id = conv.id;
+
+  // «كتم الإشعارات»: no phone notifications for this conversation (this
+  // member only; messages and the unread count are unchanged).
+  const [muted, setMuted] = useState(!!conv.muted);
+  useEffect(() => { setMuted(!!conv.muted); }, [conv.muted]);
+  const toggleMute = async () => {
+    const next = !muted;
+    setMuted(next);
+    try {
+      await api.post(R.mute(id), { muted: next });
+      if (onMuted) onMuted(id, next);
+      toast.success(next ? 'كُتمت إشعارات هذه المحادثة على الجوال' : 'ستصلك إشعارات هذه المحادثة على الجوال');
+    } catch (err) {
+      setMuted(!next);
+      toast.error(errText(err, 'تعذّر حفظ الإعداد'));
+    }
+  };
 
   const markRead = useCallback(() => {
     if (document.visibilityState !== 'visible') return;
@@ -337,6 +354,9 @@ const ChatThread = ({ api, conv, me, labels, onBack, onChanged, onOpenPanel, onR
           <small>{subtitle}</small>
         </div>
         <div className="ch-thead-act">
+          <button type="button" className={`ch-ibtn ch-mute ${muted ? 'is-muted' : ''}`} onClick={toggleMute} aria-pressed={muted}
+            title={muted ? 'إشعارات الجوال مكتومة — اضغط لتفعيلها' : 'كتم إشعارات الجوال لهذه المحادثة'}
+            aria-label={muted ? 'تفعيل إشعارات المحادثة' : 'كتم إشعارات المحادثة'}>{muted ? '🔕' : '🔔'}</button>
           <button type="button" className="ch-ibtn" onClick={() => onOpenPanel('files')} title="الملفات المشتركة" aria-label="الملفات المشتركة">📁</button>
           <button type="button" className="ch-ibtn" onClick={() => onOpenPanel('export')} title="تصدير المحادثة" aria-label="تصدير المحادثة">⬇</button>
           {conv.type === 'group' && <button type="button" className="ch-ibtn" onClick={() => onOpenPanel('members')} title="الأعضاء والإعدادات" aria-label="أعضاء المجموعة">👥</button>}

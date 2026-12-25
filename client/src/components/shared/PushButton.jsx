@@ -30,7 +30,9 @@ const PlusSquare = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4" /><path d="M12 8v8M8 12h8" /></svg>
 );
 
-const PushButton = ({ api, isRTL = true, className = '', nudge = true, bell = false }) => {
+// chat: the account has «المحادثات» (employees, the manager) — new chat
+// messages reach the phone too.
+const PushButton = ({ api, isRTL = true, className = '', nudge = true, bell = false, chat = true }) => {
   const [state, setState] = useState('loading');
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -134,9 +136,10 @@ const PushButton = ({ api, isRTL = true, className = '', nudge = true, bell = fa
           <span className="pb-hero-icon"><BellPhone /></span>
           <div>
             <h3 id="pb-title" className="pb-title">{T('إشعارات الجوال', 'Phone notifications')}</h3>
-            <p className="pb-sub">{bellBoard
-              ? T(`تصلك على هذا الجهاز إشعارات الجرس في ${bellBoard}، ونفس الإشعارات التي تصل إلى بريدك — فورًا.`, 'Get your board\'s bell notifications and your e-mail notifications, instantly, on this device.')
-              : T('تصلك على هذا الجهاز نفس الإشعارات التي تصل إلى بريدك — فورًا.', 'Get the same notifications as your e-mail, instantly, on this device.')}</p>
+            <p className="pb-sub">{T(
+              `تصلك على هذا الجهاز ${[bellBoard && `إشعارات الجرس في ${bellBoard}`, chat && 'رسائل المحادثات'].filter(Boolean).join(' و')}${bellBoard || chat ? '، و' : ''}نفس الإشعارات التي تصل إلى بريدك — فورًا.`,
+              `Get ${[bellBoard && 'your board\'s bell notifications', chat && 'chat messages'].filter(Boolean).join(', ')}${bellBoard || chat ? ' and ' : ''}your e-mail notifications, instantly, on this device.`
+            )}</p>
           </div>
         </div>
 
@@ -156,6 +159,7 @@ const PushButton = ({ api, isRTL = true, className = '', nudge = true, bell = fa
           <>
             <ul className="pb-points">
               {bellBoard && <li>{T(`كل إشعار جديد في جرس ${bellBoard}`, 'Every new bell notification of your board')}</li>}
+              {chat && <li>{T('رسائل المحادثات الخاصة والمجموعات (ويمكن كتم أي محادثة)', 'Chat and group messages (any chat can be muted)')}</li>}
               <li>{T('الاعتمادات والطلبات والمهام الجديدة', 'New approvals, requests and tasks')}</li>
               <li>{T('ردود المدير ومدير المشاريع على أعمالك', 'Replies from the manager and the PM')}</li>
               <li>{T('يفتح الإشعار الصفحة المرتبطة مباشرة', 'A tap opens the related page')}</li>

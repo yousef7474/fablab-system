@@ -27,6 +27,7 @@ export const R = {
   upload: (id) => `/chat/conversations/${id}/files`,
   files: (id) => `/chat/conversations/${id}/files`,
   read: (id) => `/chat/conversations/${id}/read`,
+  mute: (id) => `/chat/conversations/${id}/mute`,
   members: (id) => `/chat/conversations/${id}/members`,
   member: (id, emp) => `/chat/conversations/${id}/members/${emp}`,
   admin: (id, emp) => `/chat/conversations/${id}/admins/${emp}`,
@@ -34,6 +35,21 @@ export const R = {
   message: (id) => `/chat/messages/${id}`,
   file: (fid) => `/chat/files/${fid}`,
   thumb: (fid) => `/chat/files/${fid}/thumb`
+};
+
+// A phone notification opens the board with ?chat=<conversation id>: take
+// it once (and drop it from the address) so a later visit to «المحادثات»
+// opens the last conversation as usual.
+export const chatFromLink = () => {
+  try {
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get('chat');
+    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+    url.searchParams.delete('chat');
+    sessionStorage.setItem('chatActive', id);
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    return id;
+  } catch { return null; }
 };
 
 // A small JPEG preview of an image (≤ 640px), or null.
