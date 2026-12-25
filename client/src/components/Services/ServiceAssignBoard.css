@@ -1,0 +1,51 @@
+/* Store / 3D printing requests — the manager assigns, the employee executes
+   (ServiceAssignBoard.jsx). Built on the tq-* tokens of Tasks.css. */
+.sv .sv-no { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: var(--tq-muted); margin-inline-start: 4px; }
+.sv-card.is-unassigned { border-inline-start: 4px solid var(--tq-amber, #f59e0b); }
+.sv-card.is-rejected { border-inline-start: 4px solid var(--tq-red); }
+.sv-card.is-awaiting { border-inline-start: 4px solid var(--tq-violet); }
+.sv-card.is-accepted { border-inline-start: 4px solid var(--tq-blue); }
+.sv-card.is-done { border-inline-start: 4px solid var(--tq-green); }
+.sv-kind { margin-inline-start: auto; min-width: 180px; }
+.sv-defaults { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: var(--tq-card-2); border: 1px solid var(--tq-line); font-size: 13px; }
+.sv-defaults-edit { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.sv-defaults-edit label { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: var(--tq-ink-2); }
+.sv-details { display: grid; gap: 10px; margin-top: 10px; }
+.sv-info { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 14px; }
+.sv-info > div { min-width: 0; }
+.sv-info .wide { grid-column: 1 / -1; }
+.sv-info dt { font-size: 11.5px; color: var(--tq-muted); }
+.sv-info dd { margin: 2px 0 0; font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
+.sv-info a { color: inherit; }
+.sv-what { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sv-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--tq-line); vertical-align: -1px; margin-inline-start: 4px; }
+.sv-muted { color: var(--tq-muted); }
+.sv-items { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sv-items th, .sv-items td { padding: 6px 8px; border-bottom: 1px solid var(--tq-line); text-align: start; }
+.sv-items th { font-size: 12px; color: var(--tq-muted); }
+.sv-items td:nth-child(n+2), .sv-items th:nth-child(n+2) { text-align: end; white-space: nowrap; }
+.sv-files { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sv-file { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--tq-line); background: var(--tq-card-2); color: inherit; font: inherit; font-size: 12.5px; cursor: pointer; }
+.sv-file small { color: var(--tq-muted); }
+.sv-file:hover { border-color: var(--tq-blue); }
+.sv-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; background: var(--tq-blue-bg); color: var(--tq-blue); font-size: 12px; }
+.sv-chip button { border: 0; background: none; color: inherit; cursor: pointer; padding: 0 2px; }
+.sv-assign { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--tq-card-2); border: 1px dashed var(--tq-line); }
+.sv-assign label { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: var(--tq-ink-2); min-width: 220px; }
+.sv-assign label.grow { flex: 1 1 220px; }
+.sv-assign label small { font-weight: 500; color: var(--tq-green); }
+.sv-proofs { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--tq-green-bg); display: grid; gap: 6px; font-size: 13px; }
+.sv-proofs p { margin: 0; white-space: pre-wrap; }
+.sv-done, .sv-reject { margin-top: 10px; padding: 12px; border-radius: 12px; border: 1px solid var(--tq-line); background: var(--tq-card-2); display: grid; gap: 8px; }
+.sv-done small, .sv-reject small { color: var(--tq-muted); }
+.sv-reject label { font-size: 13px; font-weight: 700; }
+.sv-reject label i { color: var(--tq-red); font-style: normal; }
+.sv-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.sv-hist { margin-top: 6px; font-size: 12.5px; }
+.sv-hist summary { cursor: pointer; color: var(--tq-muted); }
+.sv-hist ul { margin: 6px 0 0; padding-inline-start: 18px; display: grid; gap: 3px; }
+@media (max-width: 640px) {
+  .sv-kind { margin-inline-start: 0; width: 100%; }
+  .sv-assign label { min-width: 0; width: 100%; }
+}
+.sv .tq-note.blue { background: var(--tq-blue-bg); border-color: transparent; color: var(--tq-blue); }

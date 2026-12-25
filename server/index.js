@@ -139,6 +139,8 @@ app.use('/api/approval-archive', approvalArchiveRoutes);
 app.use('/api/project-support', projectSupportRequestRoutes);
 // Accepted projects: the staff member's follow-up and the success stories.
 app.use('/api/project-followups', require('./routes/projectFollowUpRoutes'));
+// Store orders / 3D printing requests: the manager assigns, the employee executes.
+app.use('/api/service-assignments', require('./routes/serviceAssignmentRoutes'));
 app.use('/api/trainer-assistants', trainerAssistantRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/contracts', contractRoutes);
@@ -223,6 +225,9 @@ const startServer = async () => {
     await seedFabForms();
     await require('./controllers/planProgressController').backfillPlanSessions();
 
+    // Store / 3D printing requests from now on are assigned by the manager.
+    try { await require('./controllers/serviceAssignmentController').ensureSince(); } catch (err) { console.log('service assignments since skipped:', err.message); }
+
     // Once: remove the kit finance forms issued before their workshop
     // request was approved (see workshopRequestController).
     try {
@@ -283,6 +288,7 @@ const startServer = async () => {
     // Project follow-up uploads never attached to a saved step.
     const { sweepOrphans: sweepFollowUpFiles } = require('./controllers/projectFollowUpController');
     setInterval(sweepFollowUpFiles, 6 * 60 * 60 * 1000);
+    setInterval(require('./controllers/serviceAssignmentController').sweepOrphans, 6 * 60 * 60 * 1000);
 
     // Start listening
     app.listen(PORT, () => {

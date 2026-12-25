@@ -315,6 +315,9 @@ exports.publicCreate = async (req, res) => {
       throw couponErr;
     }
 
+    // The manager's feed: he assigns the request to an employee.
+    try { require('./serviceAssignmentController').onSubmitted('print3d', r); } catch (e) { console.error('print3d assign notify:', e.message); }
+
     // Emails — customer confirmation + admin notification. Fire and
     // forget so a slow SendGrid doesn't stall the submit response.
     process.nextTick(async () => {
@@ -343,7 +346,8 @@ exports.publicCreate = async (req, res) => {
           </div>
         </div>`;
         await _sendMail(PRINT3D_NOTIFY_EMAIL, `طلب طباعة ثلاثية الأبعاد ${reqNo} — ${r.customerName}`, adminHtml, `New 3D print request ${reqNo} from ${r.customerName}`);
-        await _notifyStaff(`طلب طباعة ثلاثية الأبعاد ${reqNo} — ${r.customerName}`, adminHtml, `New 3D print request ${reqNo} from ${r.customerName}`);
+        // The staff no longer get every new request: the manager assigns it
+        // (serviceAssignmentController) and the assignee is emailed then.
 
         const customerHtml = `<div style="font-family:Segoe UI,Tahoma,Arial,sans-serif;color:#0f172a;background:#f4f6fb;padding:24px" dir="rtl">
           <div style="max-width:640px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 4px 20px rgba(15,23,42,0.08)">
@@ -1038,3 +1042,20 @@ exports.updateStaff = async (req, res) => {
     res.status(500).json({ message: 'Server error' });
   }
 };
+
+// The assigned employee finished the print (service assignment «الانتهاء»):
+// accepted / printing → ready, optionally emailing the customer.
+exports.markReady = async (r, notify) => {
+  if (!r || !['accepted', 'printing'].includes(r.status)) return false;
+  await r.update({ status: 'ready' });
+  if (notify && r.customerEmail) {
+    try {
+      const [label] = STATUS_EMAIL.ready || ['جاهز'];
+      const reqNo = fmtRequestNumber(r.requestNumber);
+      const sent = await _sendMail(r.customerEmail, `تحديث طلب الطباعة ${reqNo} — ${label}`, _statusEmailHtml(r, ''), `Print request ${reqNo}: ready`);
+      if (sent?.ok) await r.update({ customerEmailSentAt: new Date() });
+    } catch (e) { console.error('print3d markReady email:', e.message); }
+  }
+  return true;
+};
+exports.fmtRequestNumber = fmtRequestNumber;

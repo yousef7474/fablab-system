@@ -497,6 +497,9 @@ exports.publicCreate = async (req, res) => {
       }
     }
 
+    // The manager's feed: he assigns the order to an employee.
+    try { require('./serviceAssignmentController').onSubmitted('store', order); } catch (e) { console.error('store assign notify:', e.message); }
+
     // Fire off emails asynchronously — don't block the response.
     (async () => {
       try {
@@ -879,3 +882,19 @@ exports.remove = async (req, res) => {
     res.status(500).json({ message: 'Server error' });
   }
 };
+
+// The assigned employee finished the order (service assignment «الانتهاء»):
+// pending / confirmed → ready, optionally emailing the customer.
+exports.markReady = async (order, notify) => {
+  if (!order || !['pending', 'confirmed'].includes(order.status)) return false;
+  await order.update({ status: 'ready' });
+  if (notify && order.customerEmail) {
+    try {
+      const mail = _buildCustomerInvoiceEmail(order, _statusMeta('ready'), await _getPaymentSettings());
+      const sent = await _sendMail(order.customerEmail, mail.subject, mail.html, mail.text);
+      if (sent?.ok) await order.update({ customerEmailSentAt: new Date() });
+    } catch (e) { console.error('store markReady email:', e.message); }
+  }
+  return true;
+};
+exports.fmtOrderNumber = fmtOrderNumber;

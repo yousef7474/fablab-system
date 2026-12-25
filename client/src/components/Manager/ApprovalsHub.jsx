@@ -9,6 +9,7 @@ import SupportReviewBoard from '../ProjectSupport/SupportReviewBoard';
 import FollowUpBoard from '../ProjectSupport/FollowUpBoard';
 import WorkspaceRequests from '../shared/WorkspaceRequests';
 import CustodyBoard from '../Custody/CustodyBoard';
+import ServiceAssignBoard from '../Services/ServiceAssignBoard';
 import { useHostTheme } from '../TrainingKits/KitParts';
 import { TrainingKitApprovals } from '../TrainingKits/ManagerKits';
 import { PlanApprovals } from '../ExecutionPlans/ManagerPlans';
@@ -35,6 +36,8 @@ const TABS = [
   // execution (to assign, plans to approve, deliveries to approve).
   { id: 'support',   ar: 'دعم تنفيذ المشاريع', en: 'Project Support',   icon: '💜', color: '#8b5cf6', solid: '#7c3aed', endpoint: ['/project-support/pending', FOLLOW_WAITING] },
   { id: 'workspaces', ar: 'مساحات العمل',     en: 'Workspaces',         icon: '🪑', color: '#0891b2', solid: '#0e7490', endpoint: { url: '/workspace-requests', pick: (d) => d?.counts?.pending || 0 } },
+  // Store orders + 3D printing requests: the manager assigns each to an employee.
+  { id: 'services',  ar: 'المتجر والطباعة',  en: 'Store & 3D Printing', icon: '🛒', color: '#0284c7', solid: '#0369a1', endpoint: { url: '/service-assignments/admin/counts', pick: (d) => d?.waiting || 0 } },
   { id: 'custody',   ar: 'العهد',             en: 'Custody',            icon: '🔐', color: '#a16207', solid: '#854d0e', endpoint: { url: '/custody', pick: (d) => (Array.isArray(d?.records) ? d.records.filter(r => r.status === 'entry_pending' || r.status === 'exit_pending').length : 0) } },
   { id: 'kits',      ar: 'الحقائب التدريبية', en: 'Training Kits',      icon: '🎒', color: '#EE2329', solid: '#c81e24', endpoint: '/training-kits/admin/kits?scope=pending' },
   { id: 'plans',     ar: 'الخطط التنفيذية',  en: 'Execution Plans',    icon: '🗓', color: '#0d9488', solid: '#0f766e', endpoint: '/execution-plans/admin/plans?scope=pending' },
@@ -132,6 +135,7 @@ const ApprovalsHub = ({ sub, onTotal }) => {
   const onSupport = useMemo(() => setOne('support'), [setOne]);
   const onRequests = useMemo(() => setOne('requests'), [setOne]);
   const onCustody = useMemo(() => setOne('custody'), [setOne]);
+  const onServices = useMemo(() => setOne('services'), [setOne]);
 
   return (
     <div>
@@ -184,6 +188,7 @@ const ApprovalsHub = ({ sub, onTotal }) => {
         {active === 'volunteer' && <VolunteerOpportunityApprovals />}
         {active === 'support'   && <SupportQueues theme={theme} onCount={onSupport} />}
         {active === 'workspaces' && <WorkspaceRequests isRTL={isRTL} />}
+        {active === 'services'  && <ServiceAssignBoard api={api} mode="manager" theme={theme} onCount={onServices} />}
         {active === 'custody'   && <CustodyBoard api={api} base="/custody" theme={theme} onWaiting={onCustody} />}
         {active === 'kits'      && <TrainingKitApprovals />}
         {active === 'plans'     && <PlanApprovals />}

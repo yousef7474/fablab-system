@@ -18,6 +18,7 @@ import EmployeeProductRequests from '../Products/EmployeeProductRequests';
 import OnlineMeetings from '../OnlineMeetings/OnlineMeetings';
 import ConsultantDesk from '../Consultation/ConsultantDesk';
 import FollowUpBoard from '../ProjectSupport/FollowUpBoard';
+import ServiceAssignBoard from '../Services/ServiceAssignBoard';
 import Print3DTab from '../Admin/Print3DTab';
 import { UpcomingAppointments, RecentTasks } from './OverviewAgenda';
 import './Employee.css';
@@ -73,7 +74,7 @@ const PILL_TONES = STATUS_TONES.light;
 // Sidebar icon tiles (stroke icons, 24-unit grid) for each tab.
 // The consultation engineer's page: these tabs only.
 // (+ «متابعة المشاريع», which only appears when the manager assigns him a supported project to follow)
-const CONSULTANT_TABS = ['overview', 'tasks', 'chat', 'overtime', 'attendance', 'schedule', 'year-calendar', 'online-meetings', 'consultations', 'project-followups', 'profile'];
+const CONSULTANT_TABS = ['overview', 'tasks', 'chat', 'overtime', 'attendance', 'schedule', 'year-calendar', 'online-meetings', 'consultations', 'project-followups', 'service-tasks', 'profile'];
 const TAB_ICON_PATHS = {
   overview: ['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M14 14h7v7h-7z', 'M3 14h7v7H3z'],
   chat: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', 'M8 9h8', 'M8 13h5'],
@@ -229,6 +230,17 @@ const EmployeeDashboard = () => {
     employeeApi.get('/project-followups/mine/count').then(({ data }) => setFollowUps({ total: data?.total || 0, active: data?.todo ?? data?.active ?? 0 })).catch(() => {});
   }, []);
   useEffect(() => { loadFollowUps(); }, [loadFollowUps]);
+  // «طلبات المتجر والطباعة»: store orders / 3D printing requests the
+  // manager assigned to me — the tab shows once there is one.
+  const [svc, setSvc] = useState({ total: 0, todo: 0 });
+  useEffect(() => {
+    let live = true;
+    const tick = () => employeeApi.get('/service-assignments/mine/count').then(({ data }) => { if (live) setSvc({ total: data?.total || 0, todo: data?.todo || 0 }); }).catch(() => {});
+    tick();
+    const t = setInterval(tick, 90000);
+    return () => { live = false; clearInterval(t); };
+  }, []);
+  const onSvcCount = useCallback((n) => setSvc(s => (s.todo === n ? s : { ...s, todo: n })), []);
   // «الحقائب التدريبية» badge: kits a reviewer turned into activity kits
   // (حقيبة أنشطة) that I haven't read yet.
   const [kitNotes, setKitNotes] = useState(0);
@@ -1044,6 +1056,7 @@ const EmployeeDashboard = () => {
     { key: 'execution-plan', label: isRTL ? 'الخطة التنفيذية' : 'Execution Plan', icon: '🗓' },
     { key: 'products',      label: isRTL ? 'إنشاء منتج' : 'Products',       icon: '🧩' },
     { key: 'online-meetings', label: isRTL ? 'الاجتماعات الأونلاين' : 'Online Meetings', icon: '🎥' },
+    ...(svc.total > 0 ? [{ key: 'service-tasks', label: isRTL ? 'طلبات المتجر والطباعة' : 'Store & 3D Requests', icon: '🛒', badge: svc.todo, badgeLabel: 'بانتظارك' }] : []),
     ...(followUps.total > 0 ? [{ key: 'project-followups', label: isRTL ? 'متابعة المشاريع' : 'Project Follow-up', icon: '🧭', badge: followUps.active, badgeLabel: 'قيد المتابعة' }] : []),
     ...(consultDesk.isConsultant ? [{ key: 'consultations', label: isRTL ? 'استشارات براءات الاختراع' : 'Patent Consultations', icon: '💡', badge: consultDesk.pending + consultDesk.supportPending, badgeLabel: 'بانتظار القرار' }] : []),
     { key: 'requests',      label: isRTL ? 'الطلبات' : 'Requests',          icon: '📨' },
@@ -2946,6 +2959,18 @@ const EmployeeDashboard = () => {
               transition={{ type: 'spring', stiffness: 260, damping: 24 }}
             >
               <ConsultantDesk api={employeeApi} scope="desk" theme={theme} onChanged={loadConsultDesk} supportPending={consultDesk.supportPending} />
+            </motion.div>
+          )}
+
+          {activeTab === 'service-tasks' && svc.total > 0 && (
+            <motion.div
+              key="service-tasks"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+            >
+              <ServiceAssignBoard api={employeeApi} mode="employee" theme={theme} onCount={onSvcCount} />
             </motion.div>
           )}
 
