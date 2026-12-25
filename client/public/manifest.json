@@ -1,20 +1,20 @@
 {
-  "short_name": "FABLAB",
-  "name": "FABLAB Al-Ahsa",
-  "icons": [
-    {
-      "src": "logo.png",
-      "sizes": "192x192 512x512",
-      "type": "image/png"
-    },
-    {
-      "src": "logo.svg",
-      "sizes": "any",
-      "type": "image/svg+xml"
-    }
-  ],
-  "start_url": ".",
+  "id": "/app",
+  "short_name": "فاب لاب",
+  "name": "فاب لاب الأحساء — منصة الفريق",
+  "description": "منصة فريق فاب لاب الأحساء: المهام والاعتمادات والطلبات، مع إشعارات فورية على الجوال.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/app",
+  "scope": "/",
   "display": "standalone",
-  "theme_color": "#e02529",
-  "background_color": "#ffffff"
+  "orientation": "any",
+  "theme_color": "#1f3d63",
+  "background_color": "#ffffff",
+  "categories": ["productivity", "business"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
 }

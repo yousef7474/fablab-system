@@ -10,6 +10,8 @@ import {
 import { format, parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay } from 'date-fns';
 import { ar, enUS } from 'date-fns/locale';
 import api from '../../config/api';
+import PushButton from '../shared/PushButton';
+import { dropLocalPush } from '../../utils/push';
 import { openWhatsApp, getApprovalMessage, getRejectionMessage } from '../../utils/whatsappHelper';
 import './Admin.css';
 import './AdminTabsTheme.css';
@@ -1786,6 +1788,7 @@ const AdminDashboard = () => {
   };
 
   const handleLogout = () => {
+    dropLocalPush();
     localStorage.removeItem('adminToken');
     localStorage.removeItem('adminData');
     toast.success(isRTL ? 'تم تسجيل الخروج بنجاح' : 'Logged out successfully');
@@ -4316,6 +4319,7 @@ const AdminDashboard = () => {
           </div>
 
           <div className="header-right">
+            <PushButton api={api} isRTL={isRTL} />
             <div className="admin-profile">
               <div className="admin-avatar">
                 {adminData.fullName?.charAt(0) || 'A'}

@@ -6,6 +6,8 @@ const path = require('path');
 // explicit path, dotenv reads from process.cwd() which silently
 // misses server/.env if the process was started from the repo root.
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+// Every e-mail to a team account also goes to that account's app (Web Push).
+require('./utils/webPush').installMailMirror();
 
 const { testConnection, syncDatabase } = require('./models');
 const registrationRoutes = require('./routes/registrationRoutes');
@@ -141,6 +143,7 @@ app.use('/api/project-support', projectSupportRequestRoutes);
 app.use('/api/project-followups', require('./routes/projectFollowUpRoutes'));
 // Store orders / 3D printing requests: the manager assigns, the employee executes.
 app.use('/api/service-assignments', require('./routes/serviceAssignmentRoutes'));
+app.use('/api/push', require('./routes/pushRoutes'));
 app.use('/api/trainer-assistants', trainerAssistantRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/contracts', contractRoutes);
@@ -227,6 +230,9 @@ const startServer = async () => {
 
     // Store / 3D printing requests from now on are assigned by the manager.
     try { await require('./controllers/serviceAssignmentController').ensureSince(); } catch (err) { console.log('service assignments since skipped:', err.message); }
+    // Web Push for the team's app: keys ready, and every e-mail to a team
+    // account is mirrored to that account's devices.
+    try { await require('./utils/webPush').ensureKeys(); } catch (err) { console.log('web push keys skipped:', err.message); }
 
     // Once: remove the kit finance forms issued before their workshop
     // request was approved (see workshopRequestController).

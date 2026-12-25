@@ -63,6 +63,20 @@ const SiteTalented = lazy(() => import('./components/Site/SiteTalented'));
 const SITE_PATHS = new Set(['/', '/about', '/aboutfablab', '/paths', '/sections', '/oursections', '/facilities', '/services', '/media', '/success-stories', '/workshops', '/internship', '/i-am-talented', '/i_am_talented']);
 const isSitePath = (pathname) => SITE_PATHS.has((pathname.replace(/\/+$/, '') || '/').toLowerCase());
 
+// "/app" is where the installed app opens (manifest start_url): straight to
+// the signed-in board, or to the staff login.
+const AppLauncher = () => {
+  let to = '/login';
+  try {
+    if (localStorage.getItem('employeeToken')) to = '/employee/dashboard';
+    if (localStorage.getItem('adminToken')) {
+      const a = JSON.parse(localStorage.getItem('adminData') || 'null');
+      to = a && a.role === 'manager' ? '/manager/dashboard' : '/admin/dashboard';
+    }
+  } catch { /* storage blocked */ }
+  return <Navigate to={to} replace />;
+};
+
 // "/" is the website home. Old links / saved drafts pointed the
 // registration form at "/?step=…" — send any query on "/" to /register.
 const RootRoute = () => {
@@ -148,6 +162,7 @@ const AppContent = () => {
           <Route path="/educate/attendance" element={<StudentAttendance />} />
           {/* One sign-in for admins, managers and employees */}
           <Route path="/login" element={<StaffLogin />} />
+          <Route path="/app" element={<AppLauncher />} />
           <Route path="/admin/login" element={<Navigate to="/login" replace />} />
           <Route path="/admin/dashboard/*" element={<AdminDashboard />} />
           <Route path="/manager/dashboard/*" element={<ManagerDashboard />} />

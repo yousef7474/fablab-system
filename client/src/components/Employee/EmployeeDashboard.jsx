@@ -7,6 +7,8 @@ import { toast } from 'react-toastify';
 import { format, parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isToday, isSameDay, addMonths, subMonths, getDay } from 'date-fns';
 import { ar, enUS } from 'date-fns/locale';
 import employeeApi from '../../config/employeeApi';
+import PushButton from '../shared/PushButton';
+import { dropLocalPush } from '../../utils/push';
 import { EVALUATION_CATEGORIES } from '../../config/evaluationStructure';
 import YearCalendar from '../YearCalendar/YearCalendar';
 import EmployeeTasks from '../Tasks/EmployeeTasks';
@@ -967,6 +969,7 @@ const EmployeeDashboard = () => {
   };
 
   const handleLogout = () => {
+    dropLocalPush();
     localStorage.removeItem('employeeToken');
     localStorage.removeItem('employeeData');
     toast.success(isRTL ? 'تم تسجيل الخروج' : 'Logged out');
@@ -1143,6 +1146,7 @@ const EmployeeDashboard = () => {
           </div>
         </div>
         <div className="emp-topbar-right">
+          <PushButton api={employeeApi} isRTL={isRTL} className="emp-push-btn" />
           {isProjectManager && (
             <button className="emp-lang-btn emp-pm-btn" onClick={() => navigate('/projects')} title={isRTL ? 'لوحة إدارة المشاريع — مراجعة الحقائب التدريبية والخطط التنفيذية' : 'Projects board — review training kits and execution plans'}>
               🗂 <span>{isRTL ? 'لوحة إدارة المشاريع' : 'Projects board'}</span>

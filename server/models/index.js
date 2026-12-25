@@ -137,6 +137,7 @@ const ProjectSupportRequest = require('./ProjectSupportRequest');
 const { ProjectFollowUpEntry, ProjectFollowUpFile } = require('./ProjectFollowUp');
 const ProjectSupportQuota = require('./ProjectSupportQuota');
 const { ServiceAssignment, ServiceAssignmentFile } = require('./ServiceAssignment');
+const PushSubscription = require('./PushSubscription');
 
 MawhbaAttendance.belongsTo(MawhbaStudent, { foreignKey: 'studentId', as: 'student', constraints: false });
 MawhbaStudent.hasMany(MawhbaAttendance, { foreignKey: 'studentId', as: 'attendance', constraints: false });
@@ -1758,5 +1759,6 @@ module.exports = {
   ProjectSupportQuota,
   ServiceAssignment,
   ServiceAssignmentFile,
+  PushSubscription,
   syncDatabase
 };

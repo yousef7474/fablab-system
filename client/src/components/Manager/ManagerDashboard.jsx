@@ -16,6 +16,8 @@ import {
 } from 'date-fns';
 import { ar, enUS } from 'date-fns/locale';
 import api from '../../config/api';
+import PushButton from '../shared/PushButton';
+import { dropLocalPush } from '../../utils/push';
 import CustodyBoard from '../Custody/CustodyBoard';
 import { useHostTheme } from '../TrainingKits/KitParts';
 import { EVALUATION_CATEGORIES, MAX_PER_CRITERION, calculateWeightedTotal, calculateBonus } from '../../config/evaluationStructure';
@@ -2177,6 +2179,7 @@ const ManagerDashboard = () => {
 
   // Logout
   const handleLogout = () => {
+    dropLocalPush();
     localStorage.removeItem('adminToken');
     localStorage.removeItem('adminData');
     navigate('/login');
@@ -3089,6 +3092,9 @@ const ManagerDashboard = () => {
               : (isRTL ? 'إدارة إعدادات الحساب واللغة' : 'Manage account and language settings')
             }</p>
             </div>
+          </div>
+          <div className="header-push">
+            <PushButton api={api} isRTL={isRTL} />
           </div>
           {activeTab === 'schedule' && (
             <div className="header-actions">
