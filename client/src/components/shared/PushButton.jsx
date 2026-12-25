@@ -30,7 +30,7 @@ const PlusSquare = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4" /><path d="M12 8v8M8 12h8" /></svg>
 );
 
-const PushButton = ({ api, isRTL = true, className = '', nudge = true }) => {
+const PushButton = ({ api, isRTL = true, className = '', nudge = true, bell = false }) => {
   const [state, setState] = useState('loading');
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -132,7 +132,9 @@ const PushButton = ({ api, isRTL = true, className = '', nudge = true }) => {
           <span className="pb-hero-icon"><BellPhone /></span>
           <div>
             <h3 id="pb-title" className="pb-title">{T('إشعارات الجوال', 'Phone notifications')}</h3>
-            <p className="pb-sub">{T('تصلك على هذا الجهاز نفس الإشعارات التي تصل إلى بريدك — فورًا.', 'Get the same notifications as your e-mail, instantly, on this device.')}</p>
+            <p className="pb-sub">{bell
+              ? T('تصلك على هذا الجهاز إشعارات الجرس في لوحة المدير، ونفس الإشعارات التي تصل إلى بريدك — فورًا.', 'Get the manager board\'s bell notifications and your e-mail notifications, instantly, on this device.')
+              : T('تصلك على هذا الجهاز نفس الإشعارات التي تصل إلى بريدك — فورًا.', 'Get the same notifications as your e-mail, instantly, on this device.')}</p>
           </div>
         </div>
 
@@ -151,6 +153,7 @@ const PushButton = ({ api, isRTL = true, className = '', nudge = true }) => {
         {state === 'off' && (
           <>
             <ul className="pb-points">
+              {bell && <li>{T('كل إشعار جديد في جرس لوحة المدير', 'Every new bell notification of the manager board')}</li>}
               <li>{T('الاعتمادات والطلبات والمهام الجديدة', 'New approvals, requests and tasks')}</li>
               <li>{T('ردود المدير ومدير المشاريع على أعمالك', 'Replies from the manager and the PM')}</li>
               <li>{T('يفتح الإشعار الصفحة المرتبطة مباشرة', 'A tap opens the related page')}</li>

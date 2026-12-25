@@ -161,11 +161,26 @@ const sendTo = async (sub, payload) => {
   }
 };
 
-// payload: { title, body, url?, tag? } — url defaults to the account's board.
+// The same event often reaches the manager twice — a bell notification and
+// an e-mail with the same title. One push per account+title per 3 minutes.
+const DEDUPE_MS = 3 * 60 * 1000;
+const recent = new Map();
+const seenRecently = (key) => {
+  const now = Date.now();
+  for (const [k, t] of recent) if (now - t > DEDUPE_MS) recent.delete(k);
+  if (recent.has(key)) return true;
+  recent.set(key, now);
+  return false;
+};
+
+// payload: { title, body, url?, tag?, dedupe? } — url defaults to the
+// account's board; dedupe:false for an explicit test.
 const pushToAccount = async ({ userType, userId, user }, payload) => {
   const { PushSubscription } = models();
   const subs = await PushSubscription.findAll({ where: { userType, userId } });
   if (!subs.length) return 0;
+  const norm = String(payload.title || '').replace(/\s+/g, ' ').trim();
+  if (payload.dedupe !== false && norm && seenRecently(`${userType}:${userId}:${norm}`)) return 0;
   await ensureKeys();
   const full = {
     title: String(payload.title || 'فاب لاب الأحساء').slice(0, 120),
@@ -217,7 +232,47 @@ const installMailMirror = () => {
   };
 };
 
+// Bell notifications of the manager board (Notification audience
+// 'manager') → the devices of every active manager account. Hooks on the
+// model, so every place that creates one is covered (create / bulkCreate);
+// inside a transaction it waits for the commit.
+const MANAGER_BELL_URL = '/manager/dashboard?tab=notifications';
+const bellText = (v) => String(v || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const pushBell = async (rows) => {
+  const list = rows.filter(r => r && r.audience === 'manager');
+  if (!list.length) return 0;
+  const { Admin } = models();
+  const managers = await Admin.findAll({ where: { role: 'manager', isActive: true }, attributes: ['adminId', 'role'] });
+  if (!managers.length) return 0;
+  let n = 0;
+  for (const r of list) {
+    const body = bellText(r.body) || (r.actorName ? `من ${r.actorName}` : '');
+    for (const a of managers) {
+      n += await pushToAccount({ userType: 'admin', userId: a.adminId, user: a }, {
+        title: bellText(r.title) || 'إشعار جديد',
+        body: body.length > 220 ? `${body.slice(0, 217).trim()}…` : body,
+        url: MANAGER_BELL_URL
+      });
+    }
+  }
+  return n;
+};
+let bellInstalled = false;
+const installBellMirror = () => {
+  if (bellInstalled) return;
+  bellInstalled = true;
+  const { Notification } = models();
+  const later = (rows, options) => {
+    const go = () => pushBell(rows).catch(err => console.error('bell push failed:', err.message));
+    const t = options && options.transaction;
+    if (t && typeof t.afterCommit === 'function') t.afterCommit(() => { go(); });
+    else setImmediate(go);
+  };
+  Notification.addHook('afterCreate', 'pushBell', (row, options) => later([row], options));
+  Notification.addHook('afterBulkCreate', 'pushBellBulk', (rows, options) => later(rows, options));
+};
+
 module.exports = {
-  ensureKeys, publicKey, installMailMirror, mirrorMail, pushToAccount, pushToEmails, homeOf,
+  ensureKeys, publicKey, installMailMirror, installBellMirror, pushBell, mirrorMail, pushToAccount, pushToEmails, homeOf,
   _test: { summarize, linkOf, emailsOf, htmlToLines }
 };

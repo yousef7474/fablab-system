@@ -111,7 +111,8 @@ exports.test = async (req, res) => {
     const n = await webPush.pushToAccount(req.pushUser, {
       title: 'إشعار تجريبي — فاب لاب الأحساء',
       body: 'تم تفعيل الإشعارات على هذا الجهاز بنجاح. ستصلك هنا نفس الإشعارات التي تصل إلى بريدك.',
-      tag: 'fablab-test'
+      tag: 'fablab-test',
+      dedupe: false
     });
     res.json({ ok: n > 0, sent: n });
   } catch (err) {
