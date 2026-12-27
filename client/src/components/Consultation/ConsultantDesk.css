@@ -25,6 +25,8 @@
 .cd .cd-no { font-size: 12px; color: var(--tk-ink-2); }
 .cd .cd-name { font-size: 15.5px; }
 .cd .cd-sub { font-size: 13px; color: var(--tk-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd .cd-why { display: block; margin-top: 3px; font-size: 12.5px; color: var(--tk-red-ink, #b91c1c); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd .cd-why b { font-weight: 700; }
 .cd .cd-chev { font-size: 18px; color: var(--tk-ink-2); transition: transform .2s; }
 .cd .cd-item.open .cd-chev { transform: rotate(180deg); }
 .cd .cd-detail { display: grid; gap: 12px; padding: 4px 16px 16px; border-top: 1px dashed var(--tk-line); }

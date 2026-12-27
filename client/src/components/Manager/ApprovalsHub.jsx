@@ -8,6 +8,7 @@ import ApprovalArchiveTab from '../Admin/ApprovalArchiveTab';
 import SupportReviewBoard from '../ProjectSupport/SupportReviewBoard';
 import FollowUpBoard from '../ProjectSupport/FollowUpBoard';
 import WorkspaceRequests from '../shared/WorkspaceRequests';
+import RequestDecisionLog from '../shared/RequestDecisionLog';
 import CustodyBoard from '../Custody/CustodyBoard';
 import ServiceAssignBoard from '../Services/ServiceAssignBoard';
 import { useHostTheme } from '../TrainingKits/KitParts';
@@ -48,6 +49,9 @@ const TABS = [
   // Archive isn't a "queue" — it's the audit trail of every request
   // ever sent to the manager, so no pending-count endpoint. Rendered
   // as an ordinary tab that shows the historical list w/ reprint.
+  // Beneficiary registrations + patent consultations with their decision
+  // and rejection reason — read-only (the employees decide them).
+  { id: 'decisions', ar: 'طلبات المستفيدين والاستشارات', en: 'Registrations & Consultations', icon: '📋', color: '#be123c', solid: '#9f1239', endpoint: null },
   { id: 'archive',   ar: 'الأرشيف',           en: 'Archive',            icon: '🗂', color: '#475569', solid: '#475569', endpoint: null }
 ];
 
@@ -193,6 +197,7 @@ const ApprovalsHub = ({ sub, onTotal }) => {
         {active === 'kits'      && <TrainingKitApprovals />}
         {active === 'plans'     && <PlanApprovals />}
         {active === 'requests'  && <ManagerRequestsTab onCount={onRequests} />}
+        {active === 'decisions' && <RequestDecisionLog api={api} base="/decision-log/admin" theme={theme} />}
         {active === 'archive'   && <ApprovalArchiveTab />}
       </div>
     </div>

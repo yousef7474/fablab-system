@@ -7,6 +7,9 @@ import { errMsg, dayText, timeText, durText, PHASE, stars, toLocalInput, fromLoc
 import '../TrainingKits/TrainingKits.css';
 import './OnlineMeetings.css';
 
+// Meetings scheduled by another feature (automatically).
+const SOURCE_AR = { registration: '📝 من التسجيل', consultation: '💡 استشارة براءة' };
+
 const DURATIONS = [30, 45, 60, 90, 120, 180];
 const VIEW_KEY = 'omFilter';
 
@@ -113,7 +116,7 @@ const OnlineMeetings = ({ api, scope = 'mine', theme = 'dark' }) => {
             <button type="button" key={m.id} className={`om-card ${m.phase}`} onClick={() => setOpenId(m.id)}>
               <div className="om-date"><b>{dayText(m.startsAt)}</b><span>{timeText(m.startsAt)}</span></div>
               <div className="om-main">
-                <div className="om-row"><span className="mono om-no">{m.no}</span><span className={`tk-pill ${PHASE[m.phase].tone}`}>{PHASE[m.phase].label}</span></div>
+                <div className="om-row"><span className="mono om-no">{m.no}</span><span className={`tk-pill ${PHASE[m.phase].tone}`}>{PHASE[m.phase].label}</span>{SOURCE_AR[m.source?.kind] && <span className="tk-pill" title="جُدول تلقائيًا">{SOURCE_AR[m.source.kind]}</span>}</div>
                 <h4>{m.title}</h4>
                 <div className="om-meta">
                   <span>👤 {m.hostName}</span>

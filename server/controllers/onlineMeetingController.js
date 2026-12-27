@@ -238,7 +238,8 @@ exports.update = async (req, res) => {
     const { values, error } = await readMeeting(req, req.body || {}, { creating: false });
     if (error) return bad(res, 400, 'Invalid meeting', error);
     // A new time reopens a meeting that was marked ended.
-    if (values.startsAt && new Date(values.startsAt).getTime() !== new Date(m.startsAt).getTime()) values.endedAt = null;
+    // A new time: not ended, and the 15-minute reminder goes again before it.
+    if (values.startsAt && new Date(values.startsAt).getTime() !== new Date(m.startsAt).getTime()) { values.endedAt = null; values.reminderSentAt = null; }
     await m.update(values);
     res.json(full(m));
   } catch (err) {

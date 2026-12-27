@@ -1055,6 +1055,18 @@ const syncDatabase = async () => {
       }
     }
 
+    // Online consultations from the registration form, and the meetings' reminder.
+    try {
+      await sequelize.query(`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS "onlineMeetingId" UUID`);
+      await sequelize.query(`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS "decidedBy" VARCHAR(255)`);
+      await sequelize.query(`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS "decidedAt" TIMESTAMP WITH TIME ZONE`);
+      await sequelize.query(`ALTER TABLE online_meetings ADD COLUMN IF NOT EXISTS "reminderSentAt" TIMESTAMP WITH TIME ZONE`);
+    } catch (migrationError) {
+      if (!/does not exist/i.test(migrationError.message)) {
+        console.log('meeting columns migration note:', migrationError.message);
+      }
+    }
+
     // Per-member «كتم الإشعارات» of a chat conversation.
     try {
       await sequelize.query(`ALTER TABLE chat_members ADD COLUMN IF NOT EXISTS "muted" BOOLEAN NOT NULL DEFAULT false`);

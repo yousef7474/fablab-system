@@ -366,6 +366,13 @@ exports.createRegistration = async (req, res) => {
       status: 'pending'
     });
 
+    // «استشارة عن بعد» → its online meeting, scheduled now (never fails the registration).
+    try {
+      await require('../utils/registrationMeeting').scheduleFor(registration, user);
+    } catch (meetErr) {
+      console.error('Failed to schedule the online consultation meeting:', meetErr.message);
+    }
+
     // Send emails (non-blocking - don't fail registration if email fails)
     const userName = user.firstName && user.lastName
       ? `${user.firstName} ${user.lastName}`

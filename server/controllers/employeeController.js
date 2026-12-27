@@ -442,7 +442,14 @@ exports.updateMyRegistrationStatus = async (req, res) => {
       registration.approvedBy = employee.name || 'Employee';
       registration.approvedAt = new Date();
     }
+    if (status !== previousStatus) {
+      registration.decidedBy = ['approved', 'rejected'].includes(status) ? (employee.name || 'Employee') : null;
+      registration.decidedAt = ['approved', 'rejected'].includes(status) ? new Date() : null;
+    }
     await registration.save();
+    // An online consultation's meeting follows the decision (cancelled / invited).
+    require('../utils/registrationMeeting').syncStatus(registration)
+      .catch(err => console.error('registration meeting sync:', err.message));
 
     // Fire the same email the admin flow sends — beneficiary sees no
     // difference whether admin or the section employee acted.

@@ -70,6 +70,8 @@ const OnlineMeeting = sequelize.define('OnlineMeeting', {
     allowNull: true
   },
   // The recording: a file kept on disk (storage/meetings) and/or a link.
+  // When the 15-minute reminder went to the guests and the host (utils/meetingReminders.js).
+  reminderSentAt: { type: DataTypes.DATE, allowNull: true },
   recordingFile: { type: DataTypes.STRING, allowNull: true },
   recordingName: { type: DataTypes.STRING, allowNull: true },
   recordingMime: { type: DataTypes.STRING, allowNull: true },

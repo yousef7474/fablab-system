@@ -324,8 +324,15 @@ exports.updateRegistrationStatus = async (req, res) => {
       registration.approvedBy = req.admin?.fullName || 'Admin';
       registration.approvedAt = new Date();
     }
+    if (status !== oldStatus) {
+      registration.decidedBy = ['approved', 'rejected'].includes(status) ? (req.admin?.fullName || 'Admin') : null;
+      registration.decidedAt = ['approved', 'rejected'].includes(status) ? new Date() : null;
+    }
 
     await registration.save();
+    // An online consultation's meeting follows the decision (cancelled / invited).
+    require('../utils/registrationMeeting').syncStatus(registration)
+      .catch(err => console.error('registration meeting sync:', err.message));
 
     // Send email to user. Never fails the request, but report the outcome
     // so the admin can see when the beneficiary was NOT notified.
@@ -389,6 +396,7 @@ exports.bulkDeleteRegistrations = async (req, res) => {
       return res.status(400).json({ message: 'No registration IDs provided' });
     }
 
+    await require('../utils/registrationMeeting').cancelFor({ registrationId: { [Op.in]: ids } });
     const deletedCount = await Registration.destroy({
       where: {
         registrationId: {
@@ -572,6 +580,9 @@ exports.updateRegistration = async (req, res) => {
     }
 
     await registration.update(updateData);
+    // An online consultation's meeting follows the new time / services.
+    await require('../utils/registrationMeeting').syncDetails(registration)
+      .catch(err => console.error('registration meeting sync:', err.message));
 
     res.json({
       message: 'Registration updated successfully',
@@ -594,6 +605,7 @@ exports.deleteRegistration = async (req, res) => {
       return res.status(404).json({ message: 'Registration not found' });
     }
 
+    await require('../utils/registrationMeeting').cancelFor({ registrationId: registration.registrationId });
     await registration.destroy();
 
     res.json({ message: 'Registration deleted successfully' });
@@ -1463,7 +1475,8 @@ exports.deleteUser = async (req, res) => {
       });
     }
 
-    // Delete all registrations first
+    // Delete all registrations first (their online consultations are cancelled)
+    await require('../utils/registrationMeeting').cancelFor({ userId });
     await Registration.destroy({ where: { userId } });
 
     // Delete user

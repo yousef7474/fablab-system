@@ -1524,6 +1524,7 @@ const sendWeeklyActivityCreditEmail = async ({
 
 module.exports = {
   sendRegistrationConfirmation,
+  translateSection,
   sendEngineerNotification,
   sendStatusUpdateEmail,
   describeEmailError,

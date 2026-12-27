@@ -183,6 +183,9 @@ const Item = ({ c, open, onToggle, onDecide, onWa, onResend, admin }) => {
           </span>
           <b className="cd-name">{c.name}</b>
           <span className="cd-sub">{TOPIC_AR[c.topic]} · {c.ideaTitle}</span>
+          {c.reason && ['rejected', 'cancelled'].includes(c.status) && (
+            <span className="cd-why" title={c.reason}><b>{c.status === 'cancelled' ? 'سبب الإلغاء: ' : 'سبب الرفض: '}</b>{c.reason}</span>
+          )}
         </span>
         <span className="cd-chev" aria-hidden="true">⌄</span>
       </button>

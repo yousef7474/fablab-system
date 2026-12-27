@@ -14,6 +14,7 @@ import { MEDIA_KIND } from '../Requests/media/mediaKind';
 import MediaReview from '../Requests/media/MediaReview';
 import AssignedTasksBoard from '../Tasks/AssignedTasksBoard';
 import SupportReviewBoard from '../ProjectSupport/SupportReviewBoard';
+import RequestDecisionLog from '../shared/RequestDecisionLog';
 import PlanProgress from '../ExecutionPlans/PlanProgress';
 import TaskFormModal from '../Tasks/TaskFormModal';
 import NotificationsPanel, { useUnreadNotifications } from '../Tasks/NotificationsPanel';
@@ -61,11 +62,13 @@ const EXTRA = [
   { key: 'custody', label: 'العهد' },
   { key: 'tasks', label: 'المهام المسندة' },
   { key: 'support', label: 'طلبات دعم المشاريع' },
+  { key: 'decisions', label: 'طلبات المستفيدين والاستشارات' },
   { key: 'notifications', label: 'الإشعارات' },
   { key: 'chat', label: 'المحادثات' }
 ];
 TYPE_ICON_PATHS.progress = ['M3 3v18h18', 'M7 15l4-4 3 3 5-6'];
 TYPE_ICON_PATHS.objectives = ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M12 12h.01'];
+TYPE_ICON_PATHS.decisions = ['M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2', 'M9 3h6v4H9z', 'M9 12h6', 'M9 16h4'];
 TYPE_ICON_PATHS.support = ['M4 12a4 4 0 0 1 4-4h1l3-3 3 3h1a4 4 0 0 1 4 4v2H4z', 'M4 14h16v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M12 3v5'];
 TYPE_ICON_PATHS.custody = ['M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2', 'M9 3h6v4H9z', 'M9 14l2 2 4-4'];
 TYPE_ICON_PATHS.tasks = ['M9 11l3 3L22 4', 'M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'];
@@ -279,6 +282,8 @@ const ProjectManagerBoard = () => {
             ? <EmployeeChat api={employeeApi} portalTarget={dashRoot} theme={theme} onUnreadChange={setChatUnread} />
             : type === 'support'
             ? <SupportReviewBoard api={employeeApi} mode="pm" theme={theme} onCount={setSupportOpen} />
+            : type === 'decisions'
+            ? <RequestDecisionLog api={employeeApi} base="/decision-log/pm" theme={theme} />
             : type === 'tasks'
             ? <AssignedTasksBoard api={employeeApi} theme={theme} mode="pm" reloadKey={tasksKey} onCreate={() => setAssigning(true)} />
             : <NotificationsPanel api={employeeApi} audience="pm" theme={theme} onUnreadChange={setUnread} />}

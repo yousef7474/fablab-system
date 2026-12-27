@@ -654,6 +654,11 @@
 }
 
 /* Dark theme - Status Badges (keep same colors for visibility) */
+/* Rejection reason under a registration's status (list) and in its window. */
+.reg-reason { margin-top: 5px; max-width: 260px; font-size: 11.5px; line-height: 1.5; color: #b91c1c; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
+.reg-reason b { font-weight: 700; color: inherit; }
+.reg-reason-box > div { padding: 8px 12px; border-radius: 8px; background: rgba(220, 38, 38, .08); border: 1px solid rgba(220, 38, 38, .25); color: #b91c1c; white-space: pre-wrap; }
+[data-theme="dark"] .reg-reason, [data-theme="dark"] .reg-reason b, [data-theme="dark"] .reg-reason-box > div { color: #fca5a5; }
 [data-theme="dark"] .status-badge.pending {
   background: rgba(245, 158, 11, 0.2);
 }

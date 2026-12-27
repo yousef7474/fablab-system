@@ -125,6 +125,7 @@ app.use('/api/product-requests', require('./routes/productRequestRoutes'));
 app.use('/api/meeting-requests', require('./routes/meetingRequestRoutes'));
 app.use('/api/online-meetings', require('./routes/onlineMeetingRoutes'));
 app.use('/api/consultations', require('./routes/consultationRoutes'));
+app.use('/api/decision-log', require('./routes/decisionLogRoutes'));
 app.use('/api/custody', require('./routes/custodyRoutes'));
 app.use('/api/staff-messages', require('./routes/staffMessageRoutes'));
 app.use('/api/manager-review', require('./routes/managerReviewRoutes'));
@@ -236,6 +237,10 @@ const startServer = async () => {
     // Web Push for the team's app: keys ready, and every e-mail to a team
     // account is mirrored to that account's devices.
     try { await require('./utils/webPush').ensureKeys(); } catch (err) { console.log('web push keys skipped:', err.message); }
+    // «استشارة عن بعد» registrations → online meetings (the upcoming ones
+    // registered before this existed), and the 15-minute meeting reminders.
+    try { await require('./utils/registrationMeeting').backfill(); } catch (err) { console.log('registration meetings backfill skipped:', err.message); }
+    require('./utils/meetingReminders').startReminders();
 
     // Once: remove the kit finance forms issued before their workshop
     // request was approved (see workshopRequestController).

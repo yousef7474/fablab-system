@@ -56,6 +56,30 @@ const build = (kind, { name, meeting: m, link }) => {
         <p style="color:#5f6c82;font-size:13px;line-height:1.8;margin:0">الرابط خاص بك. افتحه قبل الموعد بدقائق واضغط «انضم إلى الاجتماع» — يعمل من المتصفح أو تطبيق Jitsi Meet دون حساب. قد تنتظر قليلًا حتى يسمح لك المسؤول بالدخول.</p>`)
     };
   }
+  // 15 minutes before: the guest (their personal page) and the host (the room).
+  if (kind === 'remind' || kind === 'remind_host') {
+    const mins = Math.max(1, Math.round((new Date(m.startsAt).getTime() - Date.now()) / 60000));
+    const inAr = mins >= 14 && mins <= 16 ? 'بعد ربع ساعة' : `بعد ${arCount(mins, ['دقيقة', 'دقيقتين', 'دقائق', 'دقيقة'])}`;
+    if (kind === 'remind') {
+      return {
+        subject: `تذكير: اجتماعك يبدأ ${inAr} — ${m.title}`,
+        html: shell('تذكير بموعد الاجتماع', `${hello}
+          <p style="color:#3f4d63;line-height:1.8;margin:0 0 14px">نذكّرك بأن اجتماعك الأونلاين مع فاب لاب الأحساء يبدأ <b>${esc(inAr)}</b>. رابط الاجتماع متاح الآن.</p>
+          ${facts(m)}
+          ${button(link, 'الدخول إلى الاجتماع')}
+          <p style="color:#5f6c82;font-size:13px;line-height:1.8;margin:0">افتح الرابط واضغط «انضم إلى الاجتماع» — يعمل من المتصفح أو تطبيق Jitsi Meet دون حساب. قد تنتظر قليلًا حتى يسمح لك المسؤول بالدخول.</p>`)
+      };
+    }
+    const who = Array.isArray(m.guestNames) && m.guestNames.length ? m.guestNames.join('، ') : '';
+    return {
+      subject: `تذكير: الاجتماع يبدأ ${inAr} — ${m.title}`,
+      html: shell('تذكير بموعد الاجتماع', `${hello}
+        <p style="color:#3f4d63;line-height:1.8;margin:0 0 14px">يبدأ الاجتماع الأونلاين الذي تديره <b>${esc(inAr)}</b>، ورابط الاجتماع متاح الآن.${who ? ` المدعوون: ${esc(who)}.` : ''}</p>
+        ${facts(m)}
+        ${button(link, 'ابدأ الاجتماع')}
+        <p style="color:#5f6c82;font-size:13px;line-height:1.8;margin:0">تجده أيضًا في لوحتك ← «الاجتماعات الأونلاين». أُرسل تذكير مماثل للمدعوين برابطهم الخاص.</p>`)
+    };
+  }
   if (kind === 'rate') {
     return {
       subject: `قيّم الاجتماع — ${m.title}`,

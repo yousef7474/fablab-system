@@ -4724,6 +4724,11 @@ const AdminDashboard = () => {
                                 <span className={`status-badge ${reg.status}`}>
                                   {statusLabels[reg.status]}
                                 </span>
+                                {reg.status === 'rejected' && reg.rejectionReason && (
+                                  <div className="reg-reason" title={reg.rejectionReason}>
+                                    <b>{isRTL ? 'سبب الرفض: ' : 'Reason: '}</b>{reg.rejectionReason}
+                                  </div>
+                                )}
                               </td>
                               <td>
                                 <div className="action-buttons">
@@ -10236,6 +10241,18 @@ const AdminDashboard = () => {
                   <label>{isRTL ? 'تفاصيل الخدمة' : 'Service Details'}</label>
                   <span>{selectedRegistration.serviceDetails || 'N/A'}</span>
                 </div>
+                {selectedRegistration.rejectionReason && (
+                  <div className="detail-item full-width reg-reason-box">
+                    <label>{isRTL ? 'سبب الرفض' : 'Rejection reason'}</label>
+                    <div>{selectedRegistration.rejectionReason}</div>
+                  </div>
+                )}
+                {selectedRegistration.adminNotes && (
+                  <div className="detail-item full-width">
+                    <label>{isRTL ? 'ملاحظات للمستفيد' : 'Notes to the beneficiary'}</label>
+                    <span>{selectedRegistration.adminNotes}</span>
+                  </div>
+                )}
               </div>
             </div>
 

@@ -140,6 +140,20 @@ const Registration = sequelize.define('Registration', {
   approvedAt: {
     type: DataTypes.DATE,
     allowNull: true
+  },
+  // Who accepted / rejected it and when (admin or the section's employee).
+  decidedBy: {
+    type: DataTypes.STRING,
+    allowNull: true
+  },
+  decidedAt: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  // «استشارة عن بعد»: the online meeting scheduled for it (utils/registrationMeeting.js).
+  onlineMeetingId: {
+    type: DataTypes.UUID,
+    allowNull: true
   }
 }, {
   tableName: 'registrations',
