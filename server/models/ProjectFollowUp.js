@@ -39,7 +39,9 @@ const ProjectFollowUpFile = sequelize.define('ProjectFollowUpFile', {
   mime: { type: DataTypes.STRING, allowNull: true },
   size: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
   content: { type: DataTypes.BLOB, allowNull: false },
-  uploadedBy: { type: DataTypes.UUID, allowNull: true }
+  uploadedBy: { type: DataTypes.UUID, allowNull: true },
+  // Attached elsewhere than an entry: 'invoice:<id>' / 'finance:<id>' (signed copy).
+  attachedTo: { type: DataTypes.STRING(60), allowNull: true }
 }, {
   tableName: 'project_followup_files',
   timestamps: true,

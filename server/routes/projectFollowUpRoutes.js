@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const ctrl = require('../controllers/projectFollowUpController');
+const fin = require('../controllers/projectFinanceController');
 const employeeAuth = require('../middleware/employeeAuth');
 const adminAuth = require('../middleware/auth');
 const { requireManager } = require('../middleware/roleMiddleware');
@@ -20,6 +21,17 @@ router.post('/mine/:id/plan/submit',         employeeAuth, ctrl.mySubmitPlan);
 router.post('/mine/:id/entries',             employeeAuth, ctrl.myAddStep);
 router.delete('/mine/:id/entries/:entryId',  employeeAuth, ctrl.myDeleteEntry);
 router.post('/mine/:id/complete',            employeeAuth, ctrl.myComplete);
+// «نموذج طلب مالي» + «الفواتير» + the project's full file (المالية والفواتير)
+router.get('/mine/:id/finance',                      employeeAuth, fin.myGet);
+router.post('/mine/:id/finance',                     employeeAuth, fin.myCreate);
+router.put('/mine/:id/finance/:fid',                 employeeAuth, fin.myUpdate);
+router.delete('/mine/:id/finance/:fid',              employeeAuth, fin.myDelete);
+router.post('/mine/:id/finance/:fid/ordered',        employeeAuth, fin.myOrdered);
+router.post('/mine/:id/finance/:fid/signed',         employeeAuth, fin.mySigned);
+router.get('/mine/:id/finance/:fid/document',        employeeAuth, fin.myFinanceDocument);
+router.post('/mine/:id/invoices',                    employeeAuth, fin.myAddInvoice);
+router.delete('/mine/:id/invoices/:iid',             employeeAuth, fin.myDeleteInvoice);
+router.get('/mine/:id/report',                       employeeAuth, fin.myReport);
 
 // ── Manager: follow-ups and success stories (قصص النجاح) ──
 router.get('/admin',                 adminAuth, requireManager, ctrl.adminList);
@@ -34,5 +46,11 @@ router.post('/admin/:id/success',    adminAuth, requireManager, ctrl.adminSucces
 router.post('/admin/:id/return',     adminAuth, requireManager, ctrl.adminReturn);
 router.post('/admin/:id/close',      adminAuth, requireManager, ctrl.adminClose);
 router.post('/admin/:id/reopen',     adminAuth, requireManager, ctrl.adminReopen);
+router.get('/admin/:id/finance',                 adminAuth, requireManager, fin.adminGet);
+router.post('/admin/:id/finance/:fid/decide',    adminAuth, requireManager, fin.adminDecide);
+router.post('/admin/:id/finance/:fid/signed',    adminAuth, requireManager, fin.adminSigned);
+router.get('/admin/:id/finance/:fid/document',   adminAuth, requireManager, fin.adminFinanceDocument);
+router.post('/admin/:id/files',                  adminAuth, requireManager, rawFile, fin.adminUpload);
+router.get('/admin/:id/report',                  adminAuth, requireManager, fin.adminReport);
 
 module.exports = router;

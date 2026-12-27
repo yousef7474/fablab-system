@@ -135,6 +135,7 @@ const VolunteerOpportunityRequest = require('./VolunteerOpportunityRequest');
 const ApprovalArchive = require('./ApprovalArchive');
 const ProjectSupportRequest = require('./ProjectSupportRequest');
 const { ProjectFollowUpEntry, ProjectFollowUpFile } = require('./ProjectFollowUp');
+const { ProjectFinanceRequest, ProjectInvoice } = require('./ProjectFinance');
 const ProjectSupportQuota = require('./ProjectSupportQuota');
 const { ServiceAssignment, ServiceAssignmentFile } = require('./ServiceAssignment');
 const ServiceEvent = require('./ServiceEvent');
@@ -1070,6 +1071,8 @@ const syncDatabase = async () => {
       await sequelize.query(`ALTER TABLE service_assignments ADD COLUMN IF NOT EXISTS "deliveredAt" TIMESTAMP WITH TIME ZONE`);
       await sequelize.query(`ALTER TABLE service_assignments ADD COLUMN IF NOT EXISTS "deliveryNote" TEXT`);
       await sequelize.query(`ALTER TABLE service_assignments ADD COLUMN IF NOT EXISTS "deliveryProofs" JSON`);
+      // Follow-up files attached to an invoice / a signed finance request (not an entry).
+      await sequelize.query(`ALTER TABLE project_followup_files ADD COLUMN IF NOT EXISTS "attachedTo" VARCHAR(60)`);
     } catch (migrationError) {
       if (!/does not exist/i.test(migrationError.message)) {
         console.log('meeting columns migration note:', migrationError.message);
@@ -1786,6 +1789,8 @@ module.exports = {
   ProjectSupportRequest,
   ProjectFollowUpEntry,
   ProjectFollowUpFile,
+  ProjectFinanceRequest,
+  ProjectInvoice,
   ProjectSupportQuota,
   ServiceAssignment,
   ServiceAssignmentFile,

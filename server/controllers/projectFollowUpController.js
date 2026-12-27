@@ -12,7 +12,7 @@
 // تنفيذ المشاريع» under «الاعتمادات والطلبات».
 const { Op } = require('sequelize');
 const { sequelize } = require('../config/database');
-const { ProjectSupportRequest, ProjectFollowUpEntry, ProjectFollowUpFile, Employee, Notification } = require('../models');
+const { ProjectSupportRequest, ProjectFollowUpEntry, ProjectFollowUpFile, ProjectFinanceRequest, Employee, Notification } = require('../models');
 const { sendMail, commentBox, esc } = require('./reviewFlow');
 const { canMail } = require('../utils/onlineMeetingEmail');
 const { formatRequestNumber } = require('./projectSupportRequestController');
@@ -77,6 +77,7 @@ const withStats = async (rows) => {
   const entries = ids.length ? await ProjectFollowUpEntry.findAll({
     where: { requestId: ids }, attributes: ['entryId', 'requestId', 'kind', 'title', 'createdAt', 'seenByManagerAt', 'authorName'], order: [['createdAt', 'DESC']]
   }) : [];
+  const money = await require('./projectFinanceController').statsFor(ids);
   return rows.map(r => {
     const mine = entries.filter(e => e.requestId === r.requestId);
     const j = r.toJSON ? r.toJSON() : r;
@@ -87,6 +88,7 @@ const withStats = async (rows) => {
       steps: mine.filter(e => e.kind === 'step').length,
       results: mine.filter(e => e.kind === 'result').length,
       unread: mine.filter(e => !e.seenByManagerAt).length,
+      ...(money[r.requestId] || {}),
       last: mine[0] ? { title: mine[0].title, kind: mine[0].kind, at: mine[0].createdAt, by: mine[0].authorName } : null
     };
   });
@@ -118,17 +120,18 @@ exports.adminList = async (req, res) => {
 // accepted projects nobody follows yet.
 exports.adminCounts = async (req, res) => {
   try {
-    const [unread, completed, unassigned, success, planReview] = await Promise.all([
+    const [unread, completed, unassigned, success, planReview, financePending] = await Promise.all([
       ProjectFollowUpEntry.count({ where: { seenByManagerAt: null } }),
       ProjectSupportRequest.count({ where: { approvalStatus: 'approved', followStatus: 'completed' } }),
       ProjectSupportRequest.count({ where: { approvalStatus: 'approved', followEmployeeId: null } }),
       ProjectSupportRequest.count({ where: { followStatus: 'success' } }),
-      ProjectSupportRequest.count({ where: { approvalStatus: 'approved', followStatus: 'plan_review' } })
+      ProjectSupportRequest.count({ where: { approvalStatus: 'approved', followStatus: 'plan_review' } }),
+      ProjectFinanceRequest.count({ where: { status: 'submitted' } })
     ]);
     res.set('Cache-Control', 'no-store');
     // waiting: what needs the manager's decision (the approvals hub).
-    const waiting = completed + unassigned + planReview;
-    res.json({ unread, completed, unassigned, success, planReview, waiting, badge: waiting + unread });
+    const waiting = completed + unassigned + planReview + financePending;
+    res.json({ unread, completed, unassigned, success, planReview, financePending, waiting, badge: waiting + unread });
   } catch (err) { fail(res, 'adminCounts')(err); }
 };
 
@@ -362,7 +365,7 @@ exports.myFile = async (req, res) => {
 const attach = async (r, fileIds, entryId, transaction) => {
   const ids = (Array.isArray(fileIds) ? fileIds : []).filter(x => typeof x === 'string').slice(0, MAX_FILES_PER_ENTRY);
   if (!ids.length) return [];
-  const rows = await ProjectFollowUpFile.findAll({ where: { fileId: ids, requestId: r.requestId, entryId: null }, attributes: ['fileId', 'name', 'mime', 'size'], transaction });
+  const rows = await ProjectFollowUpFile.findAll({ where: { fileId: ids, requestId: r.requestId, entryId: null, attachedTo: null }, attributes: ['fileId', 'name', 'mime', 'size'], transaction });
   if (rows.length) await ProjectFollowUpFile.update({ entryId }, { where: { fileId: rows.map(f => f.fileId) }, transaction });
   return rows.map(f => ({ fileId: f.fileId, name: f.name, mime: f.mime, size: f.size }));
 };
@@ -484,4 +487,4 @@ exports.myCount = async (req, res) => {
 };
 
 // Unattached uploads older than a day (the employee never saved the step).
-exports.sweepOrphans = () => ProjectFollowUpFile.destroy({ where: { entryId: null, createdAt: { [Op.lt]: new Date(Date.now() - 864e5) } } }).catch(() => {});
+exports.sweepOrphans = () => ProjectFollowUpFile.destroy({ where: { entryId: null, attachedTo: null, createdAt: { [Op.lt]: new Date(Date.now() - 864e5) } } }).catch(() => {});

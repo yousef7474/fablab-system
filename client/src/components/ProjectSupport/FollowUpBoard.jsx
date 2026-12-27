@@ -5,6 +5,7 @@ import './SupportReviewBoard.css';
 import './FollowUpBoard.css';
 import { PlanEditor, PlanView } from './ProjectPlan';
 import { openSuccessPoster } from './successPoster';
+import ProjectFinance from './ProjectFinance';
 
 /**
  * متابعة المشاريع المدعومة وقصص النجاح.
@@ -384,6 +385,10 @@ const Detail = ({ api, mode, id, onBack, onChanged, employees }) => {
         </div>
       )}
 
+      {['active', 'completed', 'success', 'closed'].includes(st) && (
+        <ProjectFinance api={api} mode={mode} id={id} st={st} onChanged={onChanged} />
+      )}
+
       {(d.entries.length > 0 || !['planning', 'plan_review'].includes(st)) && <>
       <h4 className="fu-sub">خطوات التنفيذ الموثّقة <span className="tq-pill outline">{d.entries.length}</span></h4>
       <Timeline api={api} entries={d.entries} fileUrl={fileUrl} fresh={fresh} canDelete={mode === 'employee' && st === 'active'} onDelete={delStep} />
@@ -419,12 +424,12 @@ const FollowUpBoard = ({ api, mode = 'employee', theme, onCount, hub = false }) 
 
   const counts = useMemo(() => {
     const c = { all: (rows || []).length, unread: 0 };
-    (rows || []).forEach(r => { const s = stateOf(r); c[s] = (c[s] || 0) + 1; c.unread += r.unread || 0; });
+    (rows || []).forEach(r => { const s = stateOf(r); c[s] = (c[s] || 0) + 1; c.unread += r.unread || 0; if (r.financePending > 0) { c.finance = (c.finance || 0) + 1; c.financeReq = (c.financeReq || 0) + r.financePending; } });
     return c;
   }, [rows]);
   useEffect(() => {
     if (!rows) return;
-    const waiting = WAITING.reduce((a, k) => a + (counts[k] || 0), 0);
+    const waiting = WAITING.reduce((a, k) => a + (counts[k] || 0), 0) + (counts.financeReq || 0);
     // hub: what waits for the manager; «قصص النجاح» (viewing): new steps.
     onCount?.(mode === 'manager' ? (hub ? waiting : counts.unread) : (counts.active || 0) + (counts.planning || 0));
   }, [rows, counts, mode, onCount, hub]);
@@ -434,6 +439,7 @@ const FollowUpBoard = ({ api, mode = 'employee', theme, onCount, hub = false }) 
       { key: 'unassigned', label: 'بانتظار الإسناد', dot: 'amber' },
       { key: 'plan_review', label: 'خطط بانتظار اعتمادي', dot: 'violet' },
       { key: 'completed', label: 'مشاريع مُسلَّمة للاعتماد', dot: 'green' },
+      { key: 'finance', label: '💰 طلبات مالية بانتظار اعتمادي', dot: 'amber' },
       { key: 'planning', label: 'تُعدّ خطتها', dot: 'gray' },
       { key: 'active', label: 'قيد التنفيذ', dot: 'blue' }
     ]
@@ -442,6 +448,7 @@ const FollowUpBoard = ({ api, mode = 'employee', theme, onCount, hub = false }) 
       { key: 'unassigned', label: 'بانتظار الإسناد', dot: 'amber' },
       { key: 'planning', label: 'إعداد الخطة', dot: 'gray' },
       { key: 'plan_review', label: 'خطط بانتظار اعتمادي', dot: 'violet' },
+      { key: 'finance', label: '💰 طلبات مالية', dot: 'amber' },
       { key: 'active', label: 'قيد التنفيذ', dot: 'blue' },
       { key: 'completed', label: 'مُسلَّمة بانتظار اعتمادي', dot: 'violet' },
       { key: 'success', label: '🏆 قصص النجاح', dot: 'green' },
@@ -458,25 +465,25 @@ const FollowUpBoard = ({ api, mode = 'employee', theme, onCount, hub = false }) 
       { key: 'all', label: 'الكل' }
     ];
   const firstBusy = hub
-    ? ['plan_review', 'completed', 'unassigned', 'active', 'planning'].find(k => counts[k]) || 'plan_review'
+    ? ['plan_review', 'finance', 'completed', 'unassigned', 'active', 'planning'].find(k => counts[k]) || 'plan_review'
     : mode === 'manager'
-    ? ['completed', 'plan_review', 'unassigned', 'active', 'planning', 'success'].find(k => counts[k]) || 'success'
+    ? ['completed', 'plan_review', 'finance', 'unassigned', 'active', 'planning', 'success'].find(k => counts[k]) || 'success'
     : ['planning', 'active', 'plan_review', 'completed', 'success'].find(k => counts[k]) || 'all';
   const active = filter || firstBusy;
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
     return (rows || [])
-      .filter(r => active === 'all' || stateOf(r) === active)
+      .filter(r => active === 'all' || (active === 'finance' ? r.financePending > 0 : stateOf(r) === active))
       .filter(r => !s || [fullName(r), r.projectTitle, r.number, r.followEmployeeName, r.successTitle].some(v => String(v || '').toLowerCase().includes(s)));
   }, [rows, active, q]);
 
   if (!rows) return <div className="tq" data-theme={theme}><div className="tq-empty">جارٍ التحميل…</div></div>;
 
   const intro = hub
-    ? 'بعد قبول طلب الدعم: أسند المشروع لموظف، فيُعدّ خطة التنفيذ (الخطوات والمدة والتكلفة والاحتياجات) وترفع لك للاعتماد. بعدها ينفّذ ويوثّق كل خطوة، ثم يُقفل المشروع ويسلّمه بالإثباتات والصور — فتعتمده قصةَ نجاح بملصقها أو تعيده للتعديل.'
+    ? 'بعد قبول طلب الدعم: أسند المشروع لموظف، فيُعدّ خطة التنفيذ (الخطوات والمدة والتكلفة والاحتياجات) وترفع لك للاعتماد. بعدها ينفّذ ويوثّق كل خطوة، ويرسل لك «نموذج طلب مالي» لكل ما يحتاج شراءه فتعتمده (وتطبعه للتوقيع) قبل الشراء، ويرفع الفواتير — ثم يُقفل المشروع ويسلّمه بالإثباتات والصور، فتعتمده قصةَ نجاح بملصقها أو تعيده للتعديل.'
     : mode === 'manager'
-    ? 'المشاريع التي قبلتَ دعمها: أسند كل مشروع لموظف يُعدّ خطة التنفيذ وترفع لك للاعتماد، ثم ينفّذ ويوثّق كل خطوة أولًا بأول، ويُقفل المشروع بالإثباتات والصور لتعتمده قصةَ نجاح.'
-    : 'المشاريع المدعومة التي أسندها إليك المدير: ابدأ بإعداد خطة التنفيذ (الخطوات والمدة الكاملة والتكلفة المادية والاحتياجات) وارفعها للمدير. بعد اعتمادها نفّذ ووثّق كل خطوة بملاحظاتها وملفاتها، وعند الانتهاء أقفل المشروع وارفع الإثباتات والصور ليعتمده المدير قصةَ نجاح.';
+    ? 'المشاريع التي قبلتَ دعمها: أسند كل مشروع لموظف يُعدّ خطة التنفيذ وترفع لك للاعتماد، ثم ينفّذ ويوثّق كل خطوة أولًا بأول، ويرسل طلبات الشراء لاعتمادك ويرفع الفواتير، ويُقفل المشروع بالإثباتات والصور لتعتمده قصةَ نجاح — مع ملف كامل للمشروع بمراحله ومدته وتكلفته.'
+    : 'المشاريع المدعومة التي أسندها إليك المدير: ابدأ بإعداد خطة التنفيذ (الخطوات والمدة الكاملة والتكلفة المادية والاحتياجات) وارفعها للمدير. بعد اعتمادها نفّذ ووثّق كل خطوة بملاحظاتها وملفاتها، وأرسل «نموذج طلب مالي» للمدير قبل شراء أي قطع أو خامات، وارفع كل فاتورة تدفعها. وعند الانتهاء أقفل المشروع وارفع الإثباتات والصور ليعتمده المدير قصةَ نجاح.';
   const poster = (r) => openSuccessPoster(api, r,
     () => api.get(mode === 'manager' ? `${BASE}/admin/${r.requestId}?peek=1` : `${BASE}/mine/${r.requestId}`).then(({ data }) => data.entries || []).catch(() => []),
     (fileId) => (mode === 'manager' ? `${BASE}/admin/files/${fileId}` : `${BASE}/mine/files/${fileId}`));
@@ -523,16 +530,17 @@ const FollowUpBoard = ({ api, mode = 'employee', theme, onCount, hub = false }) 
                       </div>
                       <div className="fu-pills">
                         {mode === 'manager' && r.unread > 0 && <span className="tq-pill red">{r.unread} جديدة</span>}
+                        {r.financePending > 0 && <span className="tq-pill amber">💰 {r.financePending === 1 ? 'طلب مالي' : `${r.financePending} طلبات مالية`} {mode === 'manager' ? 'بانتظار اعتمادك' : 'بانتظار المدير'}</span>}
                         <span className={`tq-pill ${STATUS[st].tone}`}>{STATUS[st].text}</span>
                       </div>
                     </div>
                     {mode === 'employee' && r.followReturnNote && st === 'active' && <div className="tq-note amber">أعاد المدير المشروع لاستكمال التسليم: {r.followReturnNote}</div>}
                     {mode === 'employee' && r.followPlanNote && st === 'planning' && <div className="tq-note amber">أعاد المدير الخطة للتعديل: {r.followPlanNote}</div>}
-                    {r.followPlan?.version > 0 && st !== 'planning' && <div className="fu-plan-mini">🗺 {r.followPlan.steps?.length || 0} خطوات · {r.followPlan.durationDays || 0} يومًا{r.followPlan.total ? ` · ${Number(r.followPlan.total).toLocaleString('en-US')} ر.س` : ''}</div>}
+                    {r.followPlan?.version > 0 && st !== 'planning' && <div className="fu-plan-mini">🗺 {r.followPlan.steps?.length || 0} خطوات · {r.followPlan.durationDays || 0} يومًا{r.followPlan.total ? ` · ${Number(r.followPlan.total).toLocaleString('en-US')} ر.س` : ''}{(r.financeApproved > 0 || r.financeSpent > 0) ? ` · 💰 المعتمد ${Number(r.financeApproved || 0).toLocaleString('en-US')} · المصروف ${Number(r.financeSpent || 0).toLocaleString('en-US')} ر.س` : ''}</div>}
                     <div className="tq-actions">
                       <button type="button" className={`tq-btn sm ${st === 'unassigned' || st === 'completed' ? 'primary' : ''}`} onClick={() => setOpenId(r.requestId)}>
                         {mode === 'manager'
-                          ? (st === 'unassigned' ? 'إسناد لموظف' : st === 'plan_review' ? 'مراجعة الخطة' : st === 'completed' ? 'مراجعة التسليم' : 'فتح المتابعة')
+                          ? (st === 'unassigned' ? 'إسناد لموظف' : st === 'plan_review' ? 'مراجعة الخطة' : st === 'completed' ? 'مراجعة التسليم' : r.financePending > 0 ? '💰 مراجعة الطلب المالي' : 'فتح المتابعة')
                           : (st === 'planning' ? 'إعداد الخطة' : st === 'active' ? 'فتح وتوثيق' : 'فتح')}
                       </button>
                     </div>
