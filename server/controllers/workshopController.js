@@ -2236,7 +2236,8 @@ exports.downloadInvoicePdf = async (req, res) => {
     const total = Math.max(0, price - discountValue);
 
     const fmt = (n) => new Intl.NumberFormat('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
-    const invoiceNo = 'FAB-' + (student.studentId || '').substring(0, 8).toUpperCase() + '-' + new Date().getFullYear();
+    // The invoice number keeps the registration year (not the download year).
+    const invoiceNo = 'FAB-' + (student.studentId || '').substring(0, 8).toUpperCase() + '-' + require('../utils/platformYear').yearOf(student.createdAt || Date.now());
     const issueDate = new Date().toLocaleDateString('ar-SA-u-ca-gregory', { year: 'numeric', month: 'long', day: 'numeric' });
     const issueDateG = new Date().toISOString().split('T')[0];
 
@@ -2764,7 +2765,7 @@ body::before {
   <div class="footer">
     <div>fablabsahsa.com</div>
     <div class="center">شكراً لاختياركم فاب لاب الأحساء</div>
-    <div class="ltr">FABLAB Al-Ahsa · ${new Date().getFullYear()}</div>
+    <div class="ltr">FABLAB Al-Ahsa · ${require('../utils/platformYear').yearOf(student.createdAt || Date.now())}</div>
   </div>
 </div>
 </body>

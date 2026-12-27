@@ -54,7 +54,7 @@ const SAUDI_STATIC_HOLIDAYS = {
 // GET /calendar-events?year=2026 — user's saved events for the year
 exports.list = async (req, res) => {
   try {
-    const year = Number(req.query.year) || new Date().getFullYear();
+    const year = Number(req.query.year) || require('../utils/platformYear').riyadhYear();
     const rows = await CalendarEvent.findAll({
       where: { year },
       order: [['startDate', 'ASC'], ['createdAt', 'ASC']]
@@ -69,7 +69,7 @@ exports.list = async (req, res) => {
 // GET /calendar-events/saudi-holidays?year=2026
 exports.saudiHolidays = async (req, res) => {
   try {
-    const year = Number(req.query.year) || new Date().getFullYear();
+    const year = Number(req.query.year) || require('../utils/platformYear').riyadhYear();
     const list = SAUDI_STATIC_HOLIDAYS[year] || [];
     // Shape it like a saved event so the client renders it identically.
     const events = list.map(h => ({

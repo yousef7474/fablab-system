@@ -33,6 +33,9 @@ const executiveMessages = require('../controllers/executiveMessageController');
 router.get('/overview/:token/messages',                 overviewController.requireToken, executiveMessages.publicList);
 router.post('/overview/:token/messages',                overviewController.requireToken, executiveMessages.publicSend);
 router.get('/overview/:token/messages/files/:fileId',   overviewController.requireToken, executiveMessages.publicFile);
+// The year archive (أرشيف الأعوام) for the higher management.
+router.get('/overview/:token/years',                    overviewController.requireToken, require('../controllers/platformYearController').publicList);
+router.get('/overview/:token/years/:year/report',       overviewController.requireToken, require('../controllers/platformYearController').publicReport);
 
 // Overtime approval — email-link flow. Manager clicks the link in
 // the notification, previews the request, and hits approve/reject

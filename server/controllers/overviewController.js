@@ -25,9 +25,10 @@ const {
   BeneficiaryAttendance,
   WorkspaceRequest, WorkspaceAttendance,
   Workshop, WorkshopStudent,
-  FablabVisit, CalendarEvent
+  FablabVisit, CalendarEvent, PlatformYear
 } = require('../models');
 const { UNITS } = require('../utils/workspaceBooking');
+const { activeYearSafe } = require('../utils/platformYear');
 const calendarEventController = require('./calendarEventController');
 
 const TOKEN_KEY = 'manager_overview_share_token';
@@ -90,17 +91,24 @@ const dateStr = (v) => {
   return null;
 };
 
-const clock = () => {
+// `activeYear` — the platform's open year (PlatformYear): the year figures
+// cover [Jan 1, next Jan 1) of it, even when the calendar has moved on and
+// the year was not archived yet (or the next year was started in December).
+const clock = (activeYear) => {
   const r = riyadh();
   const today = isoOf(r);
   const dow = r.getUTCDay(); // Sunday = 0, the Saudi week starts on Sunday
+  const calendarYear = Number(today.slice(0, 4));
+  const year = Number(activeYear) || calendarYear;
   return {
     today,
     now: r.toISOString().slice(11, 16),
     weekStart: addDays(today, -dow),
     monthStart: `${today.slice(0, 7)}-01`,
-    yearStart: `${today.slice(0, 4)}-01-01`,
-    year: Number(today.slice(0, 4))
+    yearStart: `${year}-01-01`,
+    yearEnd: `${year + 1}-01-01`,
+    year,
+    calendarYear
   };
 };
 
@@ -169,7 +177,7 @@ const _periodSql = `
   COUNT(*) FILTER (WHERE "createdAt" >= :day)   AS day,
   COUNT(*) FILTER (WHERE "createdAt" >= :week)  AS week,
   COUNT(*) FILTER (WHERE "createdAt" >= :month) AS month,
-  COUNT(*) FILTER (WHERE "createdAt" >= :year)  AS year,
+  COUNT(*) FILTER (WHERE "createdAt" >= :year AND "createdAt" < :yearEnd) AS year,
   COUNT(*) AS total`;
 
 const _num = (row, k) => Number(row?.[k] || 0);
@@ -181,7 +189,7 @@ const _periods = (row) => ({
 const _registrations = async (c) => {
   const repl = {
     day: startOf(c.today), week: startOf(c.weekStart),
-    month: startOf(c.monthStart), year: startOf(c.yearStart)
+    month: startOf(c.monthStart), year: startOf(c.yearStart), yearEnd: startOf(c.yearEnd)
   };
   // Daily counts from whichever is earlier: Jan 1 or 30 days ago, so
   // the page can draw both the 30-day and the by-month chart.
@@ -222,7 +230,7 @@ const _registrations = async (c) => {
               COUNT(*) FILTER (WHERE r."createdAt" >= :day)   AS day,
               COUNT(*) FILTER (WHERE r."createdAt" >= :week)  AS week,
               COUNT(*) FILTER (WHERE r."createdAt" >= :month) AS month,
-              COUNT(*) FILTER (WHERE r."createdAt" >= :year)  AS year,
+              COUNT(*) FILTER (WHERE r."createdAt" >= :year AND r."createdAt" < :yearEnd) AS year,
               COUNT(*) AS total
          FROM "registrations" r JOIN "users" u ON u."userId" = r."userId"
         GROUP BY 1`,
@@ -570,13 +578,13 @@ const _workshops = async (c, visits) => {
     const [[row]] = await sequelize.query(
       `SELECT COUNT(*) FILTER (WHERE "status" <> 'cancelled') AS workshops,
               COUNT(*) FILTER (WHERE "status" = 'completed') AS completed
-         FROM "workshops" WHERE "startDate" >= :y`,
-      { replacements: { y: c.yearStart } }
+         FROM "workshops" WHERE "startDate" >= :y AND "startDate" < :e`,
+      { replacements: { y: c.yearStart, e: c.yearEnd } }
     );
     const [[st]] = await sequelize.query(
       `SELECT COUNT(*) AS students FROM "workshop_students" s JOIN "workshops" w ON w."workshopId" = s."workshopId"
-        WHERE w."startDate" >= :y AND (s."paymentStatus" <> 'rejected' OR s."paymentStatus" IS NULL)`,
-      { replacements: { y: c.yearStart } }
+        WHERE w."startDate" >= :y AND w."startDate" < :e AND (s."paymentStatus" <> 'rejected' OR s."paymentStatus" IS NULL)`,
+      { replacements: { y: c.yearStart, e: c.yearEnd } }
     );
     return { workshops: Number(row.workshops), completed: Number(row.completed), students: Number(st.students) };
   }, { workshops: 0, completed: 0, students: 0 });
@@ -649,7 +657,7 @@ const _weekEvents = async (c) => {
 // GET /api/public/overview/:token
 exports.getOverview = async (req, res) => {
   try {
-    const c = clock();
+    const c = clock(await activeYearSafe());
     const [workshopsToday, todayAppointments, registrations, visitsUpcoming, events] = await Promise.all([
       safe('workshops today', () => Workshop.findAll({
         where: {
@@ -695,7 +703,9 @@ exports.getOverview = async (req, res) => {
       workspaces,
       workshops,
       visits: visitsUpcoming,
-      events
+      events,
+      // The archive: every platform year (the snapshot is fetched on demand).
+      years: await safe('years', async () => (await PlatformYear.findAll({ attributes: ['year', 'status', 'archivedAt', 'finalizedAt'], order: [['year', 'DESC']] })).map(y => y.toJSON()), [])
     });
   } catch (err) {
     console.error('overview getOverview:', err);
@@ -773,3 +783,8 @@ exports.calendarSchedule = async (req, res) => {
     res.status(500).json({ message: 'Server error' });
   }
 };
+
+// For the year archive (platformYearController): the same module catalogue.
+exports.MODULES = MODULES;
+exports.SECTION_AR = SECTION_AR;
+exports.APPLICANT_AR = APPLICANT_AR;

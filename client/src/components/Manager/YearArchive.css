@@ -1,0 +1,85 @@
+/* «العام والأرشيف» (YearArchive.jsx) — on the tk-* tokens and the ManagerHub (mh-*) layout. */
+.ya { display: grid; gap: 14px; }
+.ya .mh-hero, .ya .mh-kpis { margin-bottom: 0; }
+.ya-hero-tools { position: relative; z-index: 1; display: flex; gap: 8px; flex-wrap: wrap; }
+.ya-note, .ya-undo { margin: 0; }
+.ya-undo { align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.ya-undo b { display: block; }
+.ya .mh-kpi b { font-size: 26px; }
+.ya-goalbar { height: 6px; border-radius: 999px; background: var(--tk-panel-2); overflow: hidden; margin-top: 6px; }
+.ya-goalbar i { display: block; height: 100%; border-radius: 999px; background: var(--tk-cyan); }
+.ya-goalbar i.done { background: var(--tk-mint); }
+
+.ya-panel { padding: 0 0 14px; }
+.ya-panel-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 14px 16px 8px; }
+.ya-panel-h h3 { margin: 0; font-size: 15.5px; font-weight: 800; color: var(--tk-ink); }
+.ya-panel-h small { color: var(--tk-muted); font-size: 12.5px; }
+.ya-panel > .tk-note { margin: 0 16px; }
+
+/* Monthly bars — one series, one hue */
+.ya-chart { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; align-items: end; height: 190px; padding: 6px 16px 0; }
+.ya-bar { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.ya-bar em { font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--tk-ink-2); min-height: 16px; font-variant-numeric: tabular-nums; }
+.ya-bar i { display: block; width: min(30px, 70%); border-radius: 4px 4px 0 0; background: var(--tk-cyan); transition: height .4s var(--tk-ease, ease); }
+.ya-bar.is-now i { background: var(--tk-red); }
+.ya-bar.is-future i { opacity: .35; }
+.ya-bar span { font-size: 11px; color: var(--tk-muted); border-top: 1px solid var(--tk-line); width: 100%; text-align: center; padding-top: 4px; }
+.ya-bar:hover i { filter: brightness(1.1); }
+
+/* Tables and lists */
+.ya-table-wrap { overflow: auto; max-height: 420px; padding: 0 16px; }
+.ya-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.ya-table th { text-align: start; font-size: 12px; color: var(--tk-muted); font-weight: 700; padding: 6px 8px; border-bottom: 1px solid var(--tk-line); position: sticky; top: 0; background: var(--tk-panel); }
+.ya-table td { padding: 7px 8px; border-bottom: 1px solid var(--tk-line); color: var(--tk-ink); }
+.ya-table td:nth-child(n+2), .ya-table th:nth-child(n+2) { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ya-open { list-style: none; margin: 0; padding: 0 16px; display: grid; gap: 6px; }
+.ya-open li { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 12px; background: var(--tk-panel-2); font-size: 13.5px; color: var(--tk-ink); }
+.ya-open b { font-variant-numeric: tabular-nums; }
+.ya-mini { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px 16px 0; }
+.ya-mini > div { display: grid; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--tk-line); }
+.ya-mini small { font-size: 12px; color: var(--tk-muted); }
+.ya-mini b { font-size: 20px; color: var(--tk-ink); }
+.ya-mini span { font-size: 12px; color: var(--tk-ink-2); }
+
+/* Goals + wizard */
+.ya-goals { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; padding: 0 16px; }
+.ya-step .ya-goals { padding: 0; margin-top: 8px; }
+.ya-field { display: grid; gap: 4px; font-size: 12.5px; font-weight: 700; color: var(--tk-ink-2); }
+.ya-field .tk-in { min-height: 40px; font-size: 14px; }
+.ya-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 16px 0; }
+.ya-step .ya-actions, .ya-year .ya-actions { padding: 10px 0 0; }
+.ya-next.is-ready { border-color: color-mix(in srgb, var(--tk-red) 35%, var(--tk-line)); }
+.ya-next-intro { padding: 0 16px; display: grid; gap: 12px; justify-items: start; }
+.ya-facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ya-facts li { display: flex; gap: 8px; font-size: 13.5px; line-height: 1.75; color: var(--tk-ink); }
+.ya-facts b { color: var(--tk-mint); flex: none; }
+.ya-wizard { display: grid; gap: 12px; padding: 0 16px; }
+.ya-step { padding: 12px 14px; border-radius: 14px; border: 1px solid var(--tk-line); background: var(--tk-panel-2); display: grid; gap: 8px; justify-items: start; }
+.ya-step > * { justify-self: stretch; }
+.ya-step > .tk-btn { justify-self: start; }
+.ya-step h4 { margin: 0; font-size: 14.5px; display: flex; align-items: center; gap: 8px; color: var(--tk-ink); }
+.ya-step h4 span { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12.5px; background: var(--tk-red); color: #fff; }
+.ya-step h4 small { font-weight: 500; color: var(--tk-muted); }
+.ya-check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--tk-ink); cursor: pointer; }
+.ya-check.is-off { color: var(--tk-muted); cursor: default; }
+.ya-check input { width: 18px; height: 18px; accent-color: var(--tk-red); }
+.ya-hint { font-size: 12px; color: var(--tk-muted); line-height: 1.7; }
+.ya-confirm { max-width: 160px; font-size: 18px !important; font-weight: 800; letter-spacing: .1em; text-align: center; }
+
+/* Archive */
+.ya-years { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; padding: 0 16px; }
+.ya-year { padding: 14px; border-radius: 16px; border: 1px solid var(--tk-line); background: var(--tk-panel-2); display: grid; gap: 8px; }
+.ya-year-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ya-year h4 { margin: 0; font-size: 18px; font-weight: 800; color: var(--tk-ink); }
+.ya-year-nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.ya-year-nums div { display: grid; text-align: center; padding: 6px 4px; border-radius: 10px; background: var(--tk-panel); }
+.ya-year-nums b { font-size: 17px; color: var(--tk-ink); font-variant-numeric: tabular-nums; }
+.ya-year-nums small { font-size: 11px; color: var(--tk-muted); }
+.ya-year-by { font-size: 12px; color: var(--tk-muted); }
+
+@media (max-width: 760px) {
+  .ya-chart { gap: 3px; padding: 6px 8px 0; height: 160px; }
+  .ya-bar em { font-size: 10px; }
+  .ya-bar span { font-size: 9.5px; }
+  .ya-mini { grid-template-columns: 1fr; }
+}

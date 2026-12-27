@@ -52,10 +52,8 @@ exports.getAllSectionsStatus = async (req, res) => {
     });
 
     // Get today's date for determining current availability
-    const now = new Date();
-    const todayStr = now.getFullYear() + '-' +
-      String(now.getMonth() + 1).padStart(2, '0') + '-' +
-      String(now.getDate()).padStart(2, '0');
+    // Riyadh date (the server runs in UTC).
+    const todayStr = require('../utils/platformYear').riyadhToday();
 
     // Filter to only deactivations currently in effect (for isAvailable flag)
     const currentDeactivations = allActiveDeactivations.filter(d => {

@@ -435,4 +435,6 @@ const renderProjectReport = (project, { entries = [], requests = [], invoices = 
   return shell(title, [p1, p2, p3, p4].filter(Boolean));
 };
 
-module.exports = { renderFinanceRequest, renderProjectReport, CATS, PURCHASE, FIN_STATUS, sar, pfrNo, ymdRiyadh };
+module.exports = { renderFinanceRequest, renderProjectReport, CATS, PURCHASE, FIN_STATUS, sar, pfrNo, ymdRiyadh,
+  // shared with the annual report (yearReportDoc)
+  doc: { shell, band, foot, esc, dash, fmtDay, money } };

@@ -136,6 +136,7 @@ const ApprovalArchive = require('./ApprovalArchive');
 const ProjectSupportRequest = require('./ProjectSupportRequest');
 const { ProjectFollowUpEntry, ProjectFollowUpFile } = require('./ProjectFollowUp');
 const { ProjectFinanceRequest, ProjectInvoice } = require('./ProjectFinance');
+const PlatformYear = require('./PlatformYear');
 const ProjectSupportQuota = require('./ProjectSupportQuota');
 const { ServiceAssignment, ServiceAssignmentFile } = require('./ServiceAssignment');
 const ServiceEvent = require('./ServiceEvent');
@@ -1073,6 +1074,7 @@ const syncDatabase = async () => {
       await sequelize.query(`ALTER TABLE service_assignments ADD COLUMN IF NOT EXISTS "deliveryProofs" JSON`);
       // Follow-up files attached to an invoice / a signed finance request (not an entry).
       await sequelize.query(`ALTER TABLE project_followup_files ADD COLUMN IF NOT EXISTS "attachedTo" VARCHAR(60)`);
+      await sequelize.query(`ALTER TABLE platform_years ADD COLUMN IF NOT EXISTS "meta" JSON`);
     } catch (migrationError) {
       if (!/does not exist/i.test(migrationError.message)) {
         console.log('meeting columns migration note:', migrationError.message);
@@ -1607,16 +1609,17 @@ const syncDatabase = async () => {
     try {
       const seasonCount = await MawhbaSeason.count();
       if (seasonCount === 0) {
+        const seedYear = require('../utils/platformYear').riyadhYear();
         const season = await MawhbaSeason.create({
-          name: 'موهبة 2026',
-          year: 2026,
+          name: `موهبة ${seedYear}`,
+          year: seedYear,
           isActive: true
         });
         await MawhbaStudent.update(
           { seasonId: season.seasonId },
           { where: { seasonId: null } }
         );
-        console.log('Seeded default Mawhba season 2026 and back-filled existing students.');
+        console.log(`Seeded default Mawhba season ${seedYear} and back-filled existing students.`);
       }
     } catch (e) {
       console.log('Mawhba season seed note:', e.message);
@@ -1627,7 +1630,7 @@ const syncDatabase = async () => {
     try {
       const seasonCount = await SummerSeason.count();
       if (seasonCount === 0) {
-        const year = new Date().getFullYear();
+        const year = require('../utils/platformYear').riyadhYear();
         const season = await SummerSeason.create({
           name: `صيف فاب لاب ${year}`,
           year,
@@ -1791,6 +1794,7 @@ module.exports = {
   ProjectFollowUpFile,
   ProjectFinanceRequest,
   ProjectInvoice,
+  PlatformYear,
   ProjectSupportQuota,
   ServiceAssignment,
   ServiceAssignmentFile,

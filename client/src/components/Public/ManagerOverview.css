@@ -472,3 +472,33 @@ a.mo-exec-file:hover { color: var(--fx-red); }
   .mo-exec-row { grid-template-columns: 1fr; }
 }
 @media print { .mo-exec-btn, .mo-exec-layer { display: none !important; } }
+
+/* «أرشيف الأعوام» (YearArchiveDrawer.jsx) — reuses the drawer of «مراسلة المسؤول التنفيذي». */
+.mo-year-btn {
+  display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: 11px;
+  border: 1px solid var(--fx-line-2); background: var(--fx-surface-2, var(--mo-card)); color: var(--fx-ink); font: 600 13px var(--fx-font); cursor: pointer; white-space: nowrap;
+}
+.mo-year-btn:hover { border-color: var(--fx-red); }
+.mo-year-btn:focus-visible { outline: 2px solid var(--fx-red); outline-offset: 2px; }
+.mo-years-list { display: grid; gap: 12px; }
+.mo-year { padding: 16px; border-radius: 16px; background: var(--mo-card); border: 1px solid var(--fx-line); display: grid; gap: 12px; }
+.mo-year.is-open { border-color: color-mix(in srgb, var(--fx-red) 35%, var(--fx-line)); }
+.mo-year-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.mo-year-top h3 { font: 800 20px/1.2 var(--fx-font); }
+.mo-year-tag { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--fx-surface-3); color: var(--fx-ink-2); }
+.mo-year-tag.now { background: var(--fx-red-soft, rgba(215, 25, 32, .12)); color: var(--fx-red-ink, var(--fx-red)); }
+.mo-year-tag.final { background: var(--fx-green-soft); color: var(--fx-green-ink); }
+.mo-year-nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.mo-year-nums div { display: grid; text-align: center; padding: 8px 4px; border-radius: 12px; background: var(--fx-surface-3); }
+.mo-year-nums b { font: 800 18px var(--fx-font); font-variant-numeric: tabular-nums; }
+.mo-year-nums small { font-size: 11.5px; color: var(--fx-ink-3); }
+.mo-year-bars { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; align-items: end; height: 96px; }
+.mo-year-bars div { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; }
+.mo-year-bars i { display: block; width: 70%; max-width: 22px; border-radius: 3px 3px 0 0; background: var(--fx-navy); }
+.mo-year-bars span { font-size: 9.5px; color: var(--fx-ink-3); }
+.mo-year-top5 { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.mo-year-top5 li { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 5px 10px; border-radius: 8px; background: var(--fx-surface-3); color: var(--fx-ink-2); }
+.mo-year-top5 b { color: var(--fx-ink); font-variant-numeric: tabular-nums; }
+.mo-year-live { font-size: 13px; color: var(--fx-ink-3); }
+.mo-year-report { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 10px; background: var(--fx-grad); color: #fff; font: 700 13px var(--fx-font); text-decoration: none; }
+.mo-year-report:hover { filter: brightness(1.06); }

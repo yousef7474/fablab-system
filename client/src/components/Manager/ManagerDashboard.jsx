@@ -33,6 +33,7 @@ import ManagerTaskModal from '../Tasks/ManagerTaskModal';
 import ManagerReview from './ManagerReview';
 import StaffMessages from './StaffMessages';
 import ExecutiveInbox from './ExecutiveInbox';
+import YearArchive from './YearArchive';
 import EmployeeChat from '../Chat/EmployeeChat';
 import NotificationsPanel, { useUnreadNotifications } from '../Tasks/NotificationsPanel';
 import '../Admin/Admin.css';
@@ -110,7 +111,7 @@ const ManagerDashboard = () => {
 
   // Valid tabs for URL persistence
   const [unreadNotifications, , setUnreadNotifications] = useUnreadNotifications(api, 'manager');
-  const validTabs = ['review', 'schedule', 'tasks', 'notifications', 'chat', 'staff-messages', 'executive', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'success-stories', 'year-calendar', 'settings'];
+  const validTabs = ['review', 'schedule', 'tasks', 'notifications', 'chat', 'staff-messages', 'executive', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'success-stories', 'year-calendar', 'years', 'settings'];
 
   // Get initial tab from URL, localStorage, or default to 'schedule'
   const getInitialTab = () => {
@@ -149,6 +150,11 @@ const ManagerDashboard = () => {
   // «المحادثات»: unread messages for the sidebar badge (the chat itself
   // refreshes it while open).
   const [chatUnread, setChatUnread] = useState(0);
+  // «العام والأرشيف»: from December the next year can be started (a reminder badge).
+  const [yearStatus, setYearStatus] = useState(null);
+  useEffect(() => {
+    api.get('/platform-years/status').then(({ data }) => setYearStatus(data)).catch(() => {});
+  }, []);
   // «رسائل المدير الأعلى» not opened yet (from the overview page).
   const [execNew, setExecNew] = useState(0);
   useEffect(() => {
@@ -2983,6 +2989,21 @@ const ManagerDashboard = () => {
             {sidebarOpen && <span>{isRTL ? 'التقويم السنوي' : 'Year Calendar'}</span>}
           </button>
           <button
+            className={`nav-item ${activeTab === 'years' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('years'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
+            title={isRTL ? 'أرقام العام وأهدافه، وبدء العام الجديد وأرشيف الأعوام' : 'The year, its goals, the new year and the archive'}
+            aria-label={yearStatus?.canStartNext ? `العام والأرشيف — يمكن بدء عام ${yearStatus.next}` : 'العام والأرشيف'}
+            style={{ position: 'relative' }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="2" y="3" width="20" height="5" rx="1"/>
+              <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/>
+              <line x1="10" y1="12" x2="14" y2="12"/>
+            </svg>
+            {sidebarOpen && <span>{isRTL ? 'العام والأرشيف' : 'Year & archive'}</span>}
+            {yearStatus?.canStartNext && <span className="tq-badge nav-badge" title={isRTL ? `يمكن بدء عام ${yearStatus.next}` : `Start ${yearStatus.next}`}>{yearStatus.overdue ? '!' : yearStatus.next}</span>}
+          </button>
+          <button
             className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
             onClick={() => { setActiveTab('settings'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
           >
@@ -3075,6 +3096,8 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'التدريب المدرسي' : 'School Education')
               : activeTab === 'year-calendar'
               ? (isRTL ? 'التقويم السنوي' : 'Year Calendar')
+              : activeTab === 'years'
+              ? (isRTL ? 'العام والأرشيف' : 'Year & archive')
               : (isRTL ? 'الإعدادات' : 'Settings')
             }</h1>
             <p>{activeTab === 'review'
@@ -3117,6 +3140,8 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'إدارة برامج التدريب المدرسي' : 'Manage school education programs')
               : activeTab === 'year-calendar'
               ? (isRTL ? 'عرض التقويم السنوي والفعاليات' : 'View the yearly calendar and events')
+              : activeTab === 'years'
+              ? (isRTL ? 'أرقام العام وأهدافه، وبدء العام الجديد مع أرشفة السابق دون حذف أي بيانات' : 'The year live, its goals, and starting the next year')
               : (isRTL ? 'إدارة إعدادات الحساب واللغة' : 'Manage account and language settings')
             }</p>
             </div>
@@ -6392,6 +6417,8 @@ const ManagerDashboard = () => {
         {activeTab === 'year-calendar' && (
           <YearCalendar />
         )}
+
+        {activeTab === 'years' && <YearArchive onStatus={(st) => setYearStatus(y => ({ ...(y || {}), ...st }))} />}
 
         {activeTab === 'settings' && (
           <div className="settings-content">
