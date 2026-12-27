@@ -95,6 +95,7 @@ router.get('/:id/objectives', adminAuth, reports.adminObjectives);
 router.put('/:id/objectives', adminAuth, reports.adminSaveObjectives);
 
 // Admin routes
+router.get('/:id/photo', controller.workshopPhoto); // public, cached (the cover photo of the list)
 router.get('/', adminAuth, controller.getAllWorkshops);
 router.post('/', adminAuth, requireManager, controller.createWorkshop);
 router.get('/:id', adminAuth, controller.getWorkshopById);

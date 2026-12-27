@@ -105,6 +105,29 @@ exports.createWorkshop = async (req, res) => {
 };
 
 // Get all workshops (admin)
+// Cover photo: a data: URL (base64) in workshops.photo.
+const HAS_PHOTO = (table) => sequelize.literal(`("${table}"."photo" IS NOT NULL AND "${table}"."photo" <> '')`);
+const photoPath = (w) => (w.hasPhoto ? `/workshops/${w.workshopId}/photo?v=${new Date(w.updatedAt).getTime() || 0}` : null);
+
+// GET /:id/photo — the cover photo as an image. Public like the photo on
+// the site; the ?v= (last update) lets the browser keep it for a year.
+exports.workshopPhoto = async (req, res) => {
+  try {
+    const w = await Workshop.findByPk(String(req.params.id), { attributes: ['workshopId', 'photo'] });
+    const src = String(w?.photo || '');
+    if (/^https?:\/\//i.test(src)) return res.redirect(src);
+    const m = /^data:([\w.+/-]+);base64,(.+)$/s.exec(src);
+    if (!m) return res.status(404).json({ message: 'No photo', messageAr: 'لا توجد صورة' });
+    res.set('Content-Type', m[1]);
+    res.set('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'public, max-age=300');
+    res.send(Buffer.from(m[2], 'base64'));
+  } catch (error) {
+    if (error?.name === 'SequelizeDatabaseError') return res.status(404).json({ message: 'No photo', messageAr: 'لا توجد صورة' });
+    console.error('Error sending workshop photo:', error);
+    res.status(500).json({ message: 'Server error', messageAr: 'خطأ في الخادم' });
+  }
+};
+
 exports.getAllWorkshops = async (req, res) => {
   try {
     // Auto-update workshop statuses based on dates
@@ -123,7 +146,12 @@ exports.getAllWorkshops = async (req, res) => {
       { where: { status: 'completed', startDate: { [Op.gt]: today } } }
     );
 
+    // The cover photo is a base64 blob (~500 KB each): the list carries
+    // only its address (photoPath → GET /:id/photo, cached by the browser),
+    // so the admin's workshops tab no longer downloads every photo on
+    // every visit (45 workshops were ~20 MB).
     const workshops = await Workshop.findAll({
+      attributes: { exclude: ['photo'], include: [[HAS_PHOTO('Workshop'), 'hasPhoto']] },
       include: [
         {
           model: Employee,
@@ -158,7 +186,9 @@ exports.getAllWorkshops = async (req, res) => {
       plain.teacherCount = teacherCounts.get(plain.workshopId) || 0;
       plain.closedReason = _closedReason(plain, plain.studentCount);
       plain.registrationDeadline = eduDeadline(plain)?.toISOString() || null;
+      plain.photoPath = photoPath(plain);
       delete plain.students;
+      delete plain.hasPhoto;
       return plain;
     });
 
@@ -174,7 +204,11 @@ exports.getWorkshopById = async (req, res) => {
   try {
     const { id } = req.params;
 
+    // Without the cover photo, and the students' transfer receipts without
+    // their bytes (the page only needs to know one exists — «الإثبات»
+    // opens it from /students/:id/payment-proof).
     const workshop = await Workshop.findByPk(id, {
+      attributes: { exclude: ['photo'], include: [[HAS_PHOTO('Workshop'), 'hasPhoto']] },
       include: [
         {
           model: Employee,
@@ -189,9 +223,13 @@ exports.getWorkshopById = async (req, res) => {
         {
           model: WorkshopStudent,
           as: 'students',
-          order: [['createdAt', 'ASC']]
+          attributes: {
+            exclude: ['paymentProof'],
+            include: [[sequelize.literal(`CASE WHEN "students"."paymentProof" IS NULL THEN NULL ELSE ("students"."paymentProof"::jsonb - 'fileData') END`), 'paymentProof']]
+          }
         }
-      ]
+      ],
+      order: [[{ model: WorkshopStudent, as: 'students' }, 'createdAt', 'ASC']]
     });
 
     if (!workshop) {
@@ -207,6 +245,8 @@ exports.getWorkshopById = async (req, res) => {
       .map(t => ({ ...t.toJSON(), roomLabel: roomById(t.room)?.ar || t.room }));
     out.closedReason = _closedReason(out, out.students.length);
     out.registrationDeadline = eduDeadline(out)?.toISOString() || null;
+    out.photoPath = photoPath(out);
+    delete out.hasPhoto;
     res.json(out);
   } catch (error) {
     console.error('Error fetching workshop:', error);
@@ -230,10 +270,14 @@ exports.updateWorkshop = async (req, res) => {
     const {
       title, description, presenter, assignedEmployeeId,
       startDate, endDate, startTime, endTime, totalHours,
-      content, objectives, photo, maxParticipants, price,
+      content, objectives, maxParticipants, price,
       status, isActive, isPublic, notes, color, minAge, maxAge,
       isEducation, room, registrationEnabled, registrationForceOpen
     } = req.body;
+    // The edit form shows the photo from its address (GET /:id/photo):
+    // sent back unchanged, it means «keep the current photo».
+    let { photo } = req.body;
+    if (typeof photo === 'string' && /\/workshops\/[^/]+\/photo/.test(photo)) photo = undefined;
 
     // Education workshops never appear in the public picker.
     const nextIsEdu = isEducation !== undefined ? !!isEducation : workshop.isEducation;

@@ -2172,6 +2172,23 @@
    ===================================================================== */
 
 /* ── Mode header (bar with mode toggle + bulk actions + counter) ── */
+/* Workshop card: open / close its students list. */
+.emp-ws-more {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--term-divider);
+  background: var(--term-inline-panel);
+  color: var(--ink-secondary, inherit);
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.85rem;
+  cursor: pointer;
+  text-align: center;
+}
+.emp-ws-more:hover { border-color: #EE2329; color: #EE2329; }
+.emp-ws-more.is-open { width: auto; display: inline-block; padding: 4px 12px; margin-bottom: 8px; border-style: solid; font-size: 0.78rem; }
 .emp-att-header {
   display: flex;
   align-items: center;

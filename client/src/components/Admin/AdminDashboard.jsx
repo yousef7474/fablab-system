@@ -1030,7 +1030,8 @@ const AdminDashboard = () => {
   const fetchWorkshops = useCallback(async () => {
     try {
       const response = await api.get('/workshops');
-      setWorkshopsList(response.data || []);
+      // The cover photo comes by its own (cached) address, not inside the list.
+      setWorkshopsList((response.data || []).map(w => ({ ...w, photo: w.photoPath ? `${api.defaults.baseURL}${w.photoPath}` : '' })));
     } catch (error) {
       console.error('Error fetching workshops:', error);
     }
@@ -1149,7 +1150,10 @@ const AdminDashboard = () => {
     setWorkshopLoading(true);
     try {
       if (selectedWorkshop) {
-        await api.put(`/workshops/${selectedWorkshop.workshopId}`, workshopForm);
+        // photo: a new picture is a data: URL; the current one (its address) is left as is.
+        const payload = { ...workshopForm };
+        if (payload.photo && !String(payload.photo).startsWith('data:')) delete payload.photo;
+        await api.put(`/workshops/${selectedWorkshop.workshopId}`, payload);
         toast.success(isRTL ? 'تم تحديث الورشة' : 'Workshop updated');
       } else {
         await api.post('/workshops', workshopForm);

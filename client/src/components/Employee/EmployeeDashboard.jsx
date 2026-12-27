@@ -300,6 +300,10 @@ const EmployeeDashboard = () => {
   // doesn't affect others. Also tracks in-flight PATCH keys to disable
   // toggles during a network roundtrip.
   const [attMode, setAttMode] = useState({});           // { [workshopId]: 'rollcall' | 'matrix' }
+  // Students list of each workshop card: open by default only on its days
+  // (attendance today); the others open on demand — rendering every
+  // student of every workshop at once made the tab slow to open.
+  const [wsOpen, setWsOpen] = useState({});             // { [workshopId]: bool }
   const [attSearch, setAttSearch] = useState({});       // { [workshopId]: string }
   const [attBusy, setAttBusy] = useState(() => new Set()); // Set of `${studentId}:${date}` in flight
 
@@ -2616,7 +2620,11 @@ const EmployeeDashboard = () => {
                   ? myWorkshops
                   : (workshopViewFilter || 'active') === 'completed'
                     ? myWorkshops.filter(w => w.status === 'completed')
-                    : myWorkshops.filter(w => w.status !== 'completed' && w.status !== 'cancelled');
+                    : myWorkshops.filter(w => w.status !== 'completed' && w.status !== 'cancelled')
+                      // today's workshops (attendance to take) first
+                      .map((w, i) => ({ w, i, now: !!w.startDate && w.startDate <= _todayISO && (w.endDate || w.startDate) >= _todayISO }))
+                      .sort((a, b) => (b.now - a.now) || (a.i - b.i))
+                      .map(x => x.w);
                 return filtered.length === 0 ? (
                   <motion.div variants={itemVariants} className="emp-empty-state">
                     <p>{isRTL ? '— لا توجد ورش —' : '— No workshops —'}</p>
@@ -2677,9 +2685,20 @@ const EmployeeDashboard = () => {
                       if ((workshop.students || []).length === 0) {
                         return <p className="emp-empty" style={{ padding: 16 }}>{isRTL ? '— لا يوجد طلاب —' : '— No students —'}</p>;
                       }
+                      const listOpen = wsOpen[workshop.workshopId] ?? todayInRange;
+                      if (!listOpen) {
+                        return (
+                          <button type="button" className="emp-ws-more" onClick={() => setWsOpen(prev => ({ ...prev, [workshop.workshopId]: true }))}>
+                            {isRTL ? `عرض الطلاب والحضور (${workshop.students.length})` : `Show students & attendance (${workshop.students.length})`}
+                          </button>
+                        );
+                      }
 
                       return (
                         <>
+                          <button type="button" className="emp-ws-more is-open" onClick={() => setWsOpen(prev => ({ ...prev, [workshop.workshopId]: false }))}>
+                            {isRTL ? 'إخفاء الطلاب' : 'Hide students'}
+                          </button>
                           {/* ── Mode header ── */}
                           {workshopDays.length > 0 && (
                             <div className="emp-att-header">
@@ -2739,19 +2758,15 @@ const EmployeeDashboard = () => {
                             <div className="emp-att-rollcall">
                               {students.length === 0 ? (
                                 <div className="emp-att-empty">{isRTL ? '— لا نتائج —' : '— No matches —'}</div>
-                              ) : students.map((s, si) => {
+                              ) : students.map((s) => {
                                 const attendedDates = Array.isArray(s.attendanceDates) ? s.attendanceDates : [];
                                 const isPresent = todayInRange && attendedDates.includes(_todayISO);
                                 const busyKey = `${s.studentId}:${_todayISO}`;
                                 const isBusy = attBusy.has(busyKey);
                                 return (
-                                  <motion.div
+                                  <div
                                     key={s.studentId}
                                     className={`emp-att-row ${isPresent ? 'present' : ''}`}
-                                    initial={{ opacity: 0, y: 4 }}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    transition={{ delay: Math.min(si * 0.015, 0.2) }}
-                                    layout
                                   >
                                     <div className="emp-att-row-info">
                                       <span className="emp-att-row-name">{s.firstName} {s.lastName}</span>
@@ -2794,7 +2809,7 @@ const EmployeeDashboard = () => {
                                         {isRTL ? 'غير متاح اليوم' : 'N/A today'}
                                       </span>
                                     )}
-                                  </motion.div>
+                                  </div>
                                 );
                               })}
                             </div>
