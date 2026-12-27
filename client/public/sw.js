@@ -12,7 +12,13 @@ self.addEventListener('push', (event) => {
   const options = {
     body: data.body || '',
     icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
+    // Android draws the status-bar badge from its alpha only: a white
+    // silhouette on transparent (a full-colour icon shows as a blank square).
+    badge: '/icons/badge-96.png',
+    // Older Android versions / some phones use it; Android 8+ follows the
+    // notification category's own sound / vibration / «pop on screen».
+    vibrate: [180, 80, 180],
+    timestamp: Date.now(),
     dir: 'rtl',
     lang: 'ar',
     data: { url: data.url || '/app' },

@@ -18,6 +18,7 @@ const fmtDate = (v) => {
   if (Number.isNaN(d.getTime())) return '';
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
 };
+const isAndroid = () => /android/i.test(navigator.userAgent || '');
 const isPhone = () => /iphone|ipad|ipod|android/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 const BellPhone = () => (
@@ -152,6 +153,22 @@ const PushButton = ({ api, isRTL = true, className = '', nudge = true, bell = fa
               <button type="button" className="pb-primary" onClick={test} disabled={busy}>{T('إرسال إشعار تجريبي', 'Send a test')}</button>
               <button type="button" className="pb-ghost" onClick={turnOff} disabled={busy}>{T('إيقاف على هذا الجهاز', 'Turn off here')}</button>
             </div>
+            {isAndroid() && (
+              // Android shows a web app's notification on top of the screen only
+              // when its category allows «pop on screen» — Chrome creates the
+              // category without it, and only the user can turn it on.
+              <details className="pb-tip">
+                <summary>{T('يصل الإشعار في القائمة العلوية فقط ولا يظهر منبثقًا على الشاشة؟', 'Arrives in the shade only, no pop-up on screen?')}</summary>
+                <p className="pb-text">{T('أندرويد يقرّر ذلك من إعدادات الإشعارات في الجوال نفسه، وتُفعَّل مرة واحدة:', 'Android decides this from the phone\'s notification settings — turn it on once:')}</p>
+                <ol className="pb-steps">
+                  <li><span>{T('اضغط «إرسال إشعار تجريبي»، ثم اضغط مطولًا على الإشعار حين يصل في القائمة العلوية', 'Send a test, then long-press the notification in the shade')}</span></li>
+                  <li><span>{T('اضغط ⚙ «الإعدادات» أو «إعدادات الإشعارات» (أو: الإعدادات ← التطبيقات ← «فاب لاب» أو Chrome ← الإشعارات)', 'Tap ⚙ Settings (or: Settings → Apps → «فاب لاب» or Chrome → Notifications)')}</span></li>
+                  <li><span>{T('اختر الفئة التي يصل منها الإشعار (اسم موقعنا أو «عام») واجعلها «تنبيه / Alerting» لا «صامت»', 'Open the category the notification uses (our site or «General») and set it to «Alerting», not «Silent»')}</span></li>
+                  <li><span>{T('فعّل «الظهور على الشاشة» أو «إظهار كنافذة منبثقة» (Pop on screen)، ويفضّل تفعيل الصوت', 'Turn on «Pop on screen» (and sound)')}</span></li>
+                </ol>
+                <p className="pb-text pb-small">{T('سامسونج: الإعدادات ← الإشعارات ← «نمط الإشعارات المنبثقة» = موجز أو مفصّل. وللوصول الفوري: الإعدادات ← التطبيقات ← «فاب لاب» أو Chrome ← البطارية ← «غير مقيّد»، وتأكّد أن «عدم الإزعاج» متوقف.', 'Samsung: Settings → Notifications → «Notification pop-up style» = Brief or Detailed. For instant delivery: the app (or Chrome) → Battery → «Unrestricted», and Do Not Disturb off.')}</p>
+              </details>
+            )}
           </>
         )}
 
