@@ -17,6 +17,11 @@ router.get('/mine/:id/model/:index',  employeeAuth, ctrl.myModel);
 router.post('/mine/:id/respond',      employeeAuth, ctrl.myRespond);
 router.post('/mine/:id/files',        employeeAuth, rawFile, ctrl.myUpload);
 router.post('/mine/:id/done',         employeeAuth, ctrl.myDone);
+router.get('/mine/:id/rates',         employeeAuth, ctrl.myRates);
+router.post('/mine/:id/quote',        employeeAuth, ctrl.myQuote);
+router.post('/mine/:id/status',       employeeAuth, ctrl.myStatus);
+router.post('/mine/:id/paid',         employeeAuth, ctrl.myPaid);
+router.post('/mine/:id/delivered',    employeeAuth, ctrl.myDelivered);
 
 // ── Manager: assign (الاعتمادات والطلبات ← المتجر والطباعة) ──
 router.get('/admin',                  adminAuth, requireManager, ctrl.adminList);

@@ -137,6 +137,7 @@ const ProjectSupportRequest = require('./ProjectSupportRequest');
 const { ProjectFollowUpEntry, ProjectFollowUpFile } = require('./ProjectFollowUp');
 const ProjectSupportQuota = require('./ProjectSupportQuota');
 const { ServiceAssignment, ServiceAssignmentFile } = require('./ServiceAssignment');
+const ServiceEvent = require('./ServiceEvent');
 const PushSubscription = require('./PushSubscription');
 
 MawhbaAttendance.belongsTo(MawhbaStudent, { foreignKey: 'studentId', as: 'student', constraints: false });
@@ -1061,6 +1062,12 @@ const syncDatabase = async () => {
       await sequelize.query(`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS "decidedBy" VARCHAR(255)`);
       await sequelize.query(`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS "decidedAt" TIMESTAMP WITH TIME ZONE`);
       await sequelize.query(`ALTER TABLE online_meetings ADD COLUMN IF NOT EXISTS "reminderSentAt" TIMESTAMP WITH TIME ZONE`);
+      // 3D printing quote: print time + expected ready date; delivery proof of an assignment.
+      await sequelize.query(`ALTER TABLE print3d_requests ADD COLUMN IF NOT EXISTS "printHours" DECIMAL(6,2)`);
+      await sequelize.query(`ALTER TABLE print3d_requests ADD COLUMN IF NOT EXISTS "readyBy" DATE`);
+      await sequelize.query(`ALTER TABLE service_assignments ADD COLUMN IF NOT EXISTS "deliveredAt" TIMESTAMP WITH TIME ZONE`);
+      await sequelize.query(`ALTER TABLE service_assignments ADD COLUMN IF NOT EXISTS "deliveryNote" TEXT`);
+      await sequelize.query(`ALTER TABLE service_assignments ADD COLUMN IF NOT EXISTS "deliveryProofs" JSON`);
     } catch (migrationError) {
       if (!/does not exist/i.test(migrationError.message)) {
         console.log('meeting columns migration note:', migrationError.message);
@@ -1780,6 +1787,7 @@ module.exports = {
   ProjectSupportQuota,
   ServiceAssignment,
   ServiceAssignmentFile,
+  ServiceEvent,
   PushSubscription,
   syncDatabase
 };

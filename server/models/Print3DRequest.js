@@ -52,6 +52,9 @@ const Print3DRequest = sequelize.define('Print3DRequest', {
   taxRate:         { type: DataTypes.DECIMAL(5, 4),  allowNull: false, defaultValue: 0 }, // VAT retired (was 0.15)
   taxAmount:       { type: DataTypes.DECIMAL(10, 2), allowNull: true },
   estimatedCost:   { type: DataTypes.DECIMAL(10, 2), allowNull: true }, // grand total (after any discount)
+  // With the quote: the estimated print time (hours) and the expected ready date.
+  printHours:      { type: DataTypes.DECIMAL(6, 2), allowNull: true },
+  readyBy:         { type: DataTypes.DATEONLY, allowNull: true },
 
   // Discount code (admin / 3D printing staff «أكواد الخصم»): the code and
   // its percent as they were when applied; the amount comes off

@@ -153,6 +153,12 @@ exports.applyToRequest = async (req, res) => {
   try {
     const r = await applyTo({ requestId: req.params.id }, req.body?.code);
     console.log(`print3d request ${r.requestNumber} coupon → ${r.couponCode || 'none'} by ${who(req)}`);
+    const SL = require('../utils/serviceLog');
+    SL.log('print3d', r.requestId, {
+      action: 'coupon', actor: SL.actorOf(req),
+      title: r.couponCode ? `طُبّق كود الخصم ${r.couponCode} (${r.discountPercent}%)` : 'أُزيل كود الخصم',
+      data: { coupon: r.couponCode || null, percent: r.discountPercent || null, total: r.estimatedCost != null ? Number(r.estimatedCost) : null }
+    });
     res.json(stripFiles(r));
   } catch (e) { fail('applyToRequest')(res, e); }
 };

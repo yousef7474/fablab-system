@@ -4,36 +4,84 @@ import '../Tasks/Tasks.css';
 import './ServiceAssignBoard.css';
 
 /**
- * طلبات المتجر والطباعة ثلاثية الأبعاد — the manager assigns, the employee executes.
+ * طلبات المتجر والطباعة ثلاثية الأبعاد — one card per request, from the
+ * assignment to the delivery, for the manager and the employee alike.
  *
- *   mode="manager"  — «الاعتمادات والطلبات ← المتجر والطباعة»: every new store
- *     order / 3D printing request waits for the manager to assign it
- *     (defaults: 3D printing → سعد السلمان, store → يوسف علي — changeable per
- *     request and as the defaults); a rejection comes back with its reason
- *     to be reassigned; completions arrive with their proof.
- *   mode="employee" — «طلبات المتجر والطباعة» in the employee dashboard:
- *     accept, or reject with a reason (to the manager); once accepted,
- *     execute and press «الانتهاء» with proof of completion.
+ *   mode="manager"  — «الاعتمادات والطلبات ← المتجر والطباعة»: assign each new
+ *     request (defaults: 3D printing → سعد السلمان, store → يوسف علي), then
+ *     follow it step by step: the quote and its details (weight, total,
+ *     print time, ready date), the beneficiary's decision, printing, ready,
+ *     delivered with proof — and «سجل العملية»: every step and every e-mail
+ *     the beneficiary received, with the proof files.
+ *   mode="employee" — «طلبات المتجر والطباعة»: accept (or decline with a
+ *     reason), then do every step from the same card — the quote (3D
+ *     printing) or the confirmation (store), «بدء الطباعة», «جاهز للاستلام»
+ *     with proof, payment, «تم التسليم» with proof. Each step is logged for
+ *     the manager and can e-mail the beneficiary.
  *
  * API: /service-assignments/admin… and /service-assignments/mine…
  */
 
 const BASE = '/service-assignments';
 const errText = (err, fb) => err?.response?.data?.messageAr || err?.response?.data?.message || fb;
-const fmtT = (d) => (d ? new Date(d).toLocaleString('ar-SA-u-ca-gregory-nu-latn', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
-const money = (n) => (n == null ? '—' : `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })} ر.س`);
+const L = 'ar-SA-u-ca-gregory-nu-latn';
+const fmtT = (d) => (d ? new Date(d).toLocaleString(L, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+const fmtDay = (d) => (d ? new Date(`${String(d).slice(0, 10)}T12:00:00+03:00`).toLocaleDateString(L, { weekday: 'short', day: 'numeric', month: 'short' }) : '');
+const money = (n) => (n == null ? '—' : Number(n) === 0 ? 'مجاني' : `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })} ر.س`);
 const bytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`);
-const KIND = { print3d: { icon: '🖨', ar: 'طباعة ثلاثية الأبعاد' }, store: { icon: '🛒', ar: 'طلب متجر' } };
-const STATE = {
-  unassigned: { tone: 'amber', ar: 'بانتظار الإسناد' },
-  rejected: { tone: 'red', ar: 'رفضه الموظف' },
-  awaiting: { tone: 'violet', ar: 'بانتظار قبول الموظف' },
-  accepted: { tone: 'blue', ar: 'قيد التنفيذ' },
-  done: { tone: 'green', ar: 'نُفّذ' },
-  closed: { tone: 'gray', ar: 'مغلق' }
+const countAr = (n, one, two, few, many) => (n === 1 ? one : n === 2 ? two : n <= 10 ? `${n} ${few}` : `${n} ${many}`);
+const hoursText = (h) => {
+  const n = Number(h);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  const H = Math.floor(n); const M = Math.round((n - H) * 60);
+  return [H ? countAr(H, 'ساعة', 'ساعتان', 'ساعات', 'ساعة') : '', M ? countAr(M, 'دقيقة', 'دقيقتان', 'دقائق', 'دقيقة') : ''].filter(Boolean).join(' و') || 'أقل من ساعة';
 };
-const EMP_STATE = { awaiting: 'بانتظار ردّك', accepted: 'قيد التنفيذ', done: 'نُفّذ', rejected: 'رفضتَه' };
-const ACTION_AR = { assigned: 'أُسند', accepted: 'قُبل', rejected: 'رُفض', done: 'نُفّذ' };
+const todayRiyadh = () => new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
+const KIND = { print3d: { icon: '🖨', ar: 'طباعة ثلاثية الأبعاد' }, store: { icon: '🛒', ar: 'طلب متجر' } };
+
+// Where the request stands (server: serviceAssignmentController stageOf).
+const STAGE = {
+  unassigned: ['بانتظار الإسناد', 'amber'],
+  awaiting: ['بانتظار قبول الموظف', 'violet'],
+  emp_rejected: ['اعتذر الموظف', 'red'],
+  quote: ['يُعدّ عرض السعر', 'blue'],
+  customer: ['بانتظار موافقة المستفيد', 'amber'],
+  customer_rejected: ['رفض المستفيد العرض', 'red'],
+  to_print: ['وافق المستفيد — بانتظار الطباعة', 'blue'],
+  printing: ['قيد الطباعة', 'blue'],
+  confirm: ['بانتظار تأكيد الطلب', 'blue'],
+  preparing: ['قيد التجهيز', 'blue'],
+  ready: ['جاهز للاستلام', 'green'],
+  delivered: ['سُلّم — مكتمل', 'green'],
+  cancelled: ['ملغى', 'gray']
+};
+const STEPS = {
+  print3d: ['الإسناد', 'قبول الموظف', 'عرض السعر', 'موافقة المستفيد', 'الطباعة', 'جاهز', 'التسليم'],
+  store: ['الإسناد', 'قبول الموظف', 'تأكيد الطلب', 'جاهز', 'التسليم']
+};
+const STEP_AT = {
+  print3d: { unassigned: 0, awaiting: 1, emp_rejected: 1, quote: 2, customer: 3, customer_rejected: 3, to_print: 4, printing: 4, ready: 6, delivered: 7 },
+  store: { unassigned: 0, awaiting: 1, emp_rejected: 1, confirm: 2, preparing: 3, ready: 4, delivered: 5 }
+};
+const GROUPS = {
+  manager: [
+    ['waiting', 'تحتاج إسنادك', 'amber', ['unassigned', 'emp_rejected']],
+    ['progress', 'قيد التنفيذ', 'blue', ['awaiting', 'quote', 'to_print', 'printing', 'confirm', 'preparing']],
+    ['customer', 'بانتظار المستفيد', 'violet', ['customer']],
+    ['ready', 'جاهزة للاستلام', 'green', ['ready']],
+    ['delivered', 'مكتملة', 'green', ['delivered']],
+    ['closed', 'ملغاة / مرفوضة', 'gray', ['cancelled', 'customer_rejected']],
+    ['all', 'الكل', null, null]
+  ],
+  employee: [
+    ['todo', 'بانتظارك', 'violet', ['awaiting', 'quote', 'to_print', 'printing', 'confirm', 'preparing']],
+    ['customer', 'بانتظار المستفيد', 'amber', ['customer']],
+    ['ready', 'جاهزة — للتسليم', 'green', ['ready']],
+    ['delivered', 'مكتملة', 'green', ['delivered']],
+    ['closed', 'مغلقة', 'gray', ['emp_rejected', 'cancelled', 'customer_rejected']],
+    ['all', 'الكل', null, null]
+  ]
+};
 
 const download = async (api, url, name) => {
   try {
@@ -46,6 +94,45 @@ const download = async (api, url, name) => {
   } catch (err) { toast.error(errText(err, 'تعذّر تنزيل الملف')); }
 };
 
+// The journey: done steps, the current one, a stop (rejected / cancelled).
+const Steps = ({ r }) => {
+  const steps = STEPS[r.kind];
+  const stopped = ['emp_rejected', 'customer_rejected', 'cancelled'].includes(r.stage);
+  const at = r.stage === 'cancelled' ? -1 : (STEP_AT[r.kind][r.stage] ?? 0);
+  return (
+    <ol className={`sv-steps${stopped ? ' is-stopped' : ''}`} aria-label="مراحل الطلب">
+      {steps.map((s, i) => {
+        const cls = i < at ? 'done' : i === at ? (stopped ? 'stop' : 'now') : '';
+        return <li key={s} className={cls} aria-current={i === at ? 'step' : undefined}><i aria-hidden="true">{i < at ? '✓' : i === at && stopped ? '✕' : i + 1}</i><span>{s}</span></li>;
+      })}
+    </ol>
+  );
+};
+
+// The figures that matter at a glance: the quote, the decision, payment.
+const Facts = ({ r }) => {
+  const q = r.quote;
+  const items = [];
+  if (r.kind === 'print3d') {
+    if (q) {
+      items.push(['عرض السعر', money(q.total)]);
+      if (q.weight != null) items.push(['الوزن', `${q.weight} غ`]);
+      if (q.printHours) items.push(['مدة الطباعة', hoursText(q.printHours)]);
+      if (q.readyBy) items.push(['موعد الجاهزية', fmtDay(q.readyBy)]);
+      if (q.quotedAt) items.push(['أُرسل العرض', fmtT(q.quotedAt)]);
+    }
+    if (r.decision) items.push([r.decision.accepted ? 'وافق المستفيد' : 'رفض المستفيد', fmtT(r.decision.at)]);
+  } else {
+    items.push(['الإجمالي', money(r.amount)]);
+    items.push(['الدفع', r.paymentMethod === 'cash' ? 'نقدًا عند الاستلام' : r.paymentMethod === 'mada' ? 'مدى عند الاستلام' : r.paymentMethod === 'bank_transfer' ? 'تحويل بنكي' : r.paymentMethod === 'free' ? 'مجاني' : (r.paymentMethod || '—')]);
+  }
+  if (r.paidAt) items.push(['الدفع', `✓ ${fmtT(r.paidAt)}`]);
+  if (r.assignment?.deliveredAt) items.push(['التسليم', `✓ ${fmtT(r.assignment.deliveredAt)}`]);
+  else if (r.completedAt) items.push(['اكتمل', fmtT(r.completedAt)]);
+  if (!items.length) return null;
+  return <dl className="sv-facts">{items.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+};
+
 // What was requested: the 3D print's material / colors, or the order's items.
 const Details = ({ r, api, modelFiles, assignmentId }) => (
   <div className="sv-details">
@@ -53,9 +140,7 @@ const Details = ({ r, api, modelFiles, assignmentId }) => (
       <div><dt>العميل</dt><dd>{r.customerName}</dd></div>
       <div><dt>الجوال</dt><dd dir="ltr"><a href={`tel:${r.customerPhone}`}>{r.customerPhone}</a></dd></div>
       <div><dt>البريد</dt><dd dir="ltr">{r.customerEmail}</dd></div>
-      <div><dt>حالة الطلب</dt><dd>{r.statusAr}</dd></div>
-      {r.amount != null && <div><dt>{r.kind === 'store' ? 'الإجمالي' : 'التكلفة التقديرية'}</dt><dd>{money(r.amount)}</dd></div>}
-      {r.kind === 'store' && r.paymentMethod && <div><dt>الدفع</dt><dd>{r.paymentMethod === 'cash' ? 'نقدًا عند الاستلام' : r.paymentMethod}{r.paymentStatus === 'verified' ? ' · مدفوع' : ''}</dd></div>}
+      {r.coupon && <div><dt>كود الخصم</dt><dd dir="ltr">{r.coupon}{r.discountPercent ? ` (${r.discountPercent}%)` : ''}</dd></div>}
       {r.deliveryAddress && <div className="wide"><dt>العنوان</dt><dd>{r.deliveryAddress}</dd></div>}
     </dl>
     {r.kind === 'print3d' ? (
@@ -84,24 +169,51 @@ const Details = ({ r, api, modelFiles, assignmentId }) => (
   </div>
 );
 
-const Proofs = ({ a, api, fileUrl }) => (a?.proofs?.length ? (
-  <div className="sv-proofs">
-    <b>إثبات التنفيذ{a.doneAt ? ` — ${fmtT(a.doneAt)}` : ''}</b>
-    {a.doneNote && <p>{a.doneNote}</p>}
-    <div className="sv-files">
-      {a.proofs.map(f => (
-        <button type="button" key={f.fileId} className="sv-file" onClick={() => download(api, fileUrl(f.fileId), f.name)}>⬇ <b>{f.name}</b><small dir="ltr">{bytes(f.size)}</small></button>
-      ))}
-    </div>
-  </div>
-) : null);
+// ───────────────────────── «سجل العملية» ─────────────────────────
 
-const History = ({ a }) => (a?.history?.length ? (
-  <details className="sv-hist">
-    <summary>السجل ({a.history.length})</summary>
-    <ul>{a.history.slice().reverse().map((h, i) => <li key={i}><b>{ACTION_AR[h.action] || h.action}</b> — {h.by} · {fmtT(h.at)}{h.note ? <span> — {h.note}</span> : null}</li>)}</ul>
-  </details>
-) : null);
+const ACTOR_AR = { customer: 'المستفيد', employee: 'الموظف', manager: 'المدير', admin: 'الإدارة', system: 'النظام' };
+const iconOf = (e) => {
+  if (e.action === 'status') return ({ printing: '🖨', ready: '📦', completed: '🤝', cancelled: '⛔', confirmed: '✔', accepted: '👍', rejected: '👎' })[e.data?.to] || '🔄';
+  return ({
+    submitted: '📝', quoted: '💰', quote_accepted: '👍', quote_rejected: '👎', paid: '💳', payment: '💳', coupon: '🏷', email: '📧', note: '🗒',
+    assign_assigned: '📌', assign_accepted: '✅', assign_rejected: '↩', assign_done: '📦', assign_delivered: '🤝'
+  })[e.action] || '•';
+};
+const QuoteChips = ({ d }) => (
+  <div className="sv-tl-chips">
+    {d.weight != null && <span>الوزن <b>{d.weight} غ</b></span>}
+    {d.materialRate != null && <span>{d.material || 'الخامة'} <b>{money(d.materialRate)}/غ</b></span>}
+    {d.setupFee != null && <span>الإعداد <b>{money(d.setupFee)}</b></span>}
+    {Number(d.multiColorFee) > 0 && <span>الألوان <b>{money(d.multiColorFee)}</b></span>}
+    {d.discountPercent ? <span>خصم <b>{d.discountPercent}%{d.coupon ? ` (${d.coupon})` : ''}</b></span> : null}
+    {d.total != null && <span className="is-total">الإجمالي <b>{money(d.total)}</b></span>}
+    {d.printHours ? <span>مدة الطباعة <b>{hoursText(d.printHours)}</b></span> : null}
+    {d.readyBy ? <span>موعد الجاهزية <b>{fmtDay(d.readyBy)}</b></span> : null}
+  </div>
+);
+const Timeline = ({ items, api, fileUrl }) => (
+  items?.length ? (
+    <ol className="sv-tl">
+      {items.map((e, i) => (
+        <li key={i} className={`sv-tl-item${e.email ? (e.email.ok ? ' mail-ok' : ' mail-fail') : ''}${e.actorType === 'customer' ? ' by-customer' : ''}`}>
+          <span className="sv-tl-dot" aria-hidden="true">{iconOf(e)}</span>
+          <div className="sv-tl-body">
+            <div className="sv-tl-head"><b>{e.title}</b><time dateTime={new Date(e.at).toISOString()}>{fmtT(e.at)}</time></div>
+            <div className="sv-tl-meta">{ACTOR_AR[e.actorType] || ''}{e.actorName ? `: ${e.actorName}` : ''}{e.rebuilt ? ' · من بيانات الطلب' : ''}</div>
+            {e.email && <div className="sv-tl-mail">{e.email.ok ? '✓ أُرسل إلى' : '✕ لم يُرسل إلى'} <span dir="ltr">{e.email.to}</span>{!e.email.ok && e.note ? <small> — {e.note.replace(/^لم يُرسل\s*/, '').replace(/^\((.*)\)$/, '$1')}</small> : null}</div>}
+            {e.action === 'quoted' && e.data && <QuoteChips d={e.data} />}
+            {e.note && !e.email && <p className="sv-tl-note">{e.note}</p>}
+            {e.files?.length > 0 && (
+              <div className="sv-files">
+                {e.files.map(f => <button type="button" key={f.fileId} className="sv-file" onClick={() => download(api, fileUrl(f.fileId), f.name)}>⬇ <b>{f.name}</b><small dir="ltr">{bytes(f.size)}</small></button>)}
+              </div>
+            )}
+          </div>
+        </li>
+      ))}
+    </ol>
+  ) : <div className="sv-muted">لا توجد خطوات مسجّلة بعد</div>
+);
 
 // ───────────────────────── Manager ─────────────────────────
 
@@ -173,44 +285,61 @@ const Defaults = ({ api, employees, defaults, onSaved }) => {
   );
 };
 
-const ManagerCard = ({ r, api, employees, defaults, onChanged }) => {
-  const [open, setOpen] = useState(['unassigned', 'rejected'].includes(r.state));
-  const [reassign, setReassign] = useState(false);
-  const a = r.assignment;
-  const st = STATE[r.state] || STATE.closed;
+const CardHead = ({ r, who }) => {
+  const [label, tone] = STAGE[r.stage] || ['—', 'gray'];
   return (
-    <article className={`tq-card sv-card is-${r.state}`}>
-      <div className="tq-card-top">
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <h4><span aria-hidden="true">{KIND[r.kind].icon}</span> {KIND[r.kind].ar} <span className="sv-no" dir="ltr">{r.no}</span></h4>
-          <div className="tq-meta">
-            <span>👤 <b>{r.customerName}</b></span>
-            <span>{fmtT(r.createdAt)}</span>
-            {r.kind === 'store' ? <span>{(r.items || []).length} أصناف · {money(r.amount)}</span> : <span>{r.material} · {r.colorMode === 'multi' ? 'متعدد الألوان' : 'لون واحد'}</span>}
-            {a && <span>🧑‍🔧 {a.employeeName}</span>}
-          </div>
+    <div className="tq-card-top">
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <h4><span aria-hidden="true">{KIND[r.kind].icon}</span> {KIND[r.kind].ar} <span className="sv-no" dir="ltr">{r.no}</span></h4>
+        <div className="tq-meta">
+          <span>👤 <b>{r.customerName}</b></span>
+          <span>{fmtT(r.createdAt)}</span>
+          {r.kind === 'store' ? <span>{(r.items || []).length} أصناف · {money(r.amount)}</span> : <span>{r.material} · {r.colorMode === 'multi' ? 'متعدد الألوان' : 'لون واحد'}</span>}
+          {who}
         </div>
-        <span className={`tq-pill ${st.tone}`}>{st.ar}</span>
       </div>
-      {r.state === 'rejected' && <div className="tq-note red"><b>{a.employeeName} رفض الطلب: </b>{a.reason}</div>}
-      {a?.managerNote && r.state !== 'rejected' && <div className="tq-note blue"><b>ملاحظتك: </b>{a.managerNote}</div>}
+      <span className={`tq-pill ${tone}`}>{label}</span>
+    </div>
+  );
+};
+
+const ManagerCard = ({ r, api, employees, defaults, onChanged }) => {
+  const [open, setOpen] = useState(['unassigned', 'emp_rejected'].includes(r.stage));
+  const [reassign, setReassign] = useState(false);
+  const [log, setLog] = useState(null);
+  const [showLog, setShowLog] = useState(false);
+  const a = r.assignment;
+  useEffect(() => {
+    if (!showLog || log) return;
+    api.get(`${BASE}/admin/${r.kind}/${r.refId}`).then(({ data }) => setLog(data.timeline || [])).catch((err) => { toast.error(errText(err, 'تعذّر تحميل السجل')); setShowLog(false); });
+  }, [showLog, log, api, r.kind, r.refId]);
+  const canReassign = a && ['awaiting', 'accepted'].includes(a.status) && !['delivered', 'cancelled'].includes(r.stage);
+  return (
+    <article className={`tq-card sv-card st-${r.stage}`}>
+      <CardHead r={r} who={a && <span>🧑‍🔧 {a.employeeName}</span>} />
+      <Steps r={r} />
+      <Facts r={r} />
+      {r.stage === 'emp_rejected' && <div className="tq-note red"><b>{a.employeeName} اعتذر عن الطلب: </b>{a.reason}</div>}
+      {r.stage === 'customer_rejected' && r.decision?.message && <div className="tq-note red"><b>رسالة المستفيد: </b>{r.decision.message}</div>}
+      {a?.managerNote && r.stage !== 'emp_rejected' && <div className="tq-note blue"><b>ملاحظتك: </b>{a.managerNote}</div>}
       {open && <Details r={r} api={api} />}
-      {r.state === 'done' && <Proofs a={a} api={api} fileUrl={(id) => `${BASE}/admin/files/${id}`} />}
-      {(r.state === 'unassigned' || r.state === 'rejected' || reassign) && (
+      {(r.stage === 'unassigned' || r.stage === 'emp_rejected' || reassign) && (
         <AssignForm api={api} r={r} employees={employees} defaults={defaults} onDone={() => { setReassign(false); onChanged(); }} onCancel={reassign ? () => setReassign(false) : null} />
       )}
       <div className="tq-actions">
+        <button type="button" className="tq-btn sm" aria-expanded={showLog} onClick={() => setShowLog(s => !s)}>🧾 {showLog ? 'إخفاء سجل العملية' : 'سجل العملية'}</button>
         <button type="button" className="tq-link" onClick={() => setOpen(o => !o)}>{open ? 'إخفاء التفاصيل' : 'تفاصيل الطلب'}</button>
-        {['awaiting', 'accepted'].includes(r.state) && !reassign && <button type="button" className="tq-btn sm ghost" onClick={() => setReassign(true)}>↺ تغيير الموظف</button>}
+        {canReassign && !reassign && <button type="button" className="tq-btn sm ghost" onClick={() => setReassign(true)}>↺ تغيير الموظف</button>}
       </div>
-      <History a={a} />
+      {showLog && (log ? <Timeline items={log} api={api} fileUrl={(id) => `${BASE}/admin/files/${id}`} /> : <div className="sv-muted">جارٍ التحميل…</div>)}
     </article>
   );
 };
 
 // ───────────────────────── Employee ─────────────────────────
 
-const DoneForm = ({ api, a, onDone, onCancel }) => {
+// Proof upload + note + «e-mail the beneficiary»: «جاهز للاستلام» and «تم التسليم».
+const ProofForm = ({ api, a, endpoint, title, hint, notifyLabel, confirmLabel, onDone, onCancel }) => {
   const [files, setFiles] = useState([]);
   const [up, setUp] = useState(0);
   const [note, setNote] = useState('');
@@ -234,83 +363,183 @@ const DoneForm = ({ api, a, onDone, onCancel }) => {
   const go = async () => {
     setBusy(true);
     try {
-      const { data } = await api.post(`${BASE}/mine/${a.assignmentId}/done`, { note, fileIds: files.map(f => f.fileId), notifyCustomer });
-      toast.success(data.messageAr || 'سُجّل الانتهاء');
-      onDone?.();
+      const { data } = await api.post(`${BASE}/mine/${a.assignmentId}/${endpoint}`, { note, fileIds: files.map(f => f.fileId), notifyCustomer });
+      toast.success(data.messageAr || 'تم');
+      onDone?.(data);
     } catch (err) { toast.error(errText(err, 'تعذّر الحفظ')); }
     setBusy(false);
   };
   return (
     <div className="sv-done">
-      <b>🏁 الانتهاء — إثبات التنفيذ</b>
-      <small>أرفق صورة الطلب المنفّذ أو ما يثبت التسليم (ملف واحد على الأقل).</small>
+      <b>{title}</b>
+      <small>{hint}</small>
       <div className="sv-files">
         <label className="tq-btn sm">📎 إرفاق صور / ملفات<input type="file" multiple hidden accept="image/*,application/pdf" onChange={pick} /></label>
         {up > 0 && <small>جارٍ الرفع…</small>}
         {files.map(f => <span key={f.fileId} className="sv-chip">{f.name} <button type="button" aria-label={`إزالة ${f.name}`} onClick={() => setFiles(fs => fs.filter(x => x.fileId !== f.fileId))}>✕</button></span>)}
       </div>
-      <textarea className="tq-in" rows={2} value={note} maxLength={3000} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة (اختياري): ما الذي نُفّذ، موعد الاستلام…" aria-label="ملاحظة الانتهاء" />
-      <label className="sv-check"><input type="checkbox" checked={notifyCustomer} onChange={(e) => setNotify(e.target.checked)} /> إشعار العميل بالبريد أن طلبه جاهز للاستلام</label>
+      <textarea className="tq-in" rows={2} value={note} maxLength={3000} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة (اختياري)" aria-label="ملاحظة" />
+      <label className="sv-check"><input type="checkbox" checked={notifyCustomer} onChange={(e) => setNotify(e.target.checked)} /> {notifyLabel}</label>
       <div className="tq-actions">
-        <button type="button" className="tq-btn sm ok" disabled={busy || up > 0 || !files.length} onClick={go}>{busy ? 'جارٍ الحفظ…' : 'تأكيد الانتهاء'}</button>
+        <button type="button" className="tq-btn sm ok" disabled={busy || up > 0 || !files.length} onClick={go}>{busy ? 'جارٍ الحفظ…' : confirmLabel}</button>
         <button type="button" className="tq-btn sm ghost" disabled={busy} onClick={onCancel}>إلغاء</button>
       </div>
     </div>
   );
 };
 
-const EmployeeCard = ({ r, api, onChanged }) => {
-  const a = r.assignment;
-  const [open, setOpen] = useState(a.status === 'awaiting' || a.status === 'accepted');
-  const [full, setFull] = useState(null);
-  const [reject, setReject] = useState(null);
-  const [done, setDone] = useState(false);
+// The 3D print's quote: the cost (weight × rate + setup [+ colors]), the
+// estimated print time and the expected ready date → e-mailed to the beneficiary.
+const QuoteForm = ({ api, r, a, onDone, onCancel }) => {
+  const q = r.quote || {};
+  const [rates, setRates] = useState(null);
+  const [v, setV] = useState({
+    weight: q.weight ?? '', printHours: q.printHours ?? '', readyBy: q.readyBy || '',
+    materialRate: q.materialRate ?? '', setupFee: q.setupFee ?? '', multiColorFee: q.multiColorFee ?? ''
+  });
+  const [more, setMore] = useState(false);
+  const [sendEmail, setSendEmail] = useState(true);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (!open || full) return;
-    api.get(`${BASE}/mine/${a.assignmentId}`).then(({ data }) => setFull(data)).catch(() => {});
-  }, [open, full, api, a.assignmentId]);
+  useEffect(() => { api.get(`${BASE}/mine/${a.assignmentId}/rates`).then(({ data }) => setRates(data)).catch(() => {}); }, [api, a.assignmentId]);
+  const set = (k) => (e) => setV(x => ({ ...x, [k]: e.target.value }));
+  const mat = String(r.material || '').toUpperCase();
+  const preview = useMemo(() => {
+    const w = Number(v.weight);
+    if (!rates || !(w > 0)) return null;
+    const rate = v.materialRate !== '' ? Number(v.materialRate) : Number(rates[mat] || 0);
+    const setup = v.setupFee !== '' ? Number(v.setupFee) : Number(rates.setupFee || 0);
+    const multi = r.colorMode === 'multi' ? (v.multiColorFee !== '' ? Number(v.multiColorFee) : Number(rates.multiColorFee || 0)) : 0;
+    const sub = Math.max(w * rate + setup + multi, Number(rates.minCharge || 0));
+    const pct = Number(r.discountPercent) || 0;
+    return { sub, total: Math.round((sub - sub * pct / 100) * 100) / 100, pct };
+  }, [rates, v, mat, r.colorMode, r.discountPercent]);
+  const go = async () => {
+    setBusy(true);
+    try {
+      const body = { estimatedWeight: Number(v.weight), printHours: v.printHours === '' ? null : Number(v.printHours), readyBy: v.readyBy || null, sendEmail };
+      ['materialRate', 'setupFee', 'multiColorFee'].forEach(k => { if (v[k] !== '' && Number.isFinite(Number(v[k]))) body[k] = Number(v[k]); });
+      const { data } = await api.post(`${BASE}/mine/${a.assignmentId}/quote`, body);
+      toast.success(data.messageAr || 'أُرسل عرض السعر');
+      onDone?.(data);
+    } catch (err) { toast.error(errText(err, 'تعذّر حفظ عرض السعر')); }
+    setBusy(false);
+  };
+  return (
+    <div className="sv-done sv-quote">
+      <b>💰 عرض السعر</b>
+      <small>يصل للمستفيد بالبريد مع رابط الموافقة أو الرفض، ويظهر للمدير بتفاصيله في سجل العملية.</small>
+      <div className="sv-quote-grid">
+        <label><span>الوزن التقديري (غ) <i>*</i></span><input className="tq-in" type="number" min="0.1" step="0.1" value={v.weight} onChange={set('weight')} placeholder="مثال: 45.5" /></label>
+        <label><span>مدة الطباعة (ساعات)</span><input className="tq-in" type="number" min="0.25" step="0.25" value={v.printHours} onChange={set('printHours')} placeholder="مثال: 3.5" /></label>
+        <label><span>موعد الجاهزية المتوقع</span><input className="tq-in" type="date" min={todayRiyadh()} value={v.readyBy} onChange={set('readyBy')} /></label>
+      </div>
+      {!more ? <button type="button" className="tq-link" onClick={() => setMore(true)}>تعديل سعر الغرام / رسوم الإعداد</button> : (
+        <div className="sv-quote-grid">
+          <label><span>سعر الغرام ({r.material})</span><input className="tq-in" type="number" min="0" step="0.01" value={v.materialRate} onChange={set('materialRate')} placeholder={rates ? String(rates[mat] ?? '') : 'الافتراضي'} /></label>
+          <label><span>رسوم الإعداد</span><input className="tq-in" type="number" min="0" step="0.01" value={v.setupFee} onChange={set('setupFee')} placeholder={rates ? String(rates.setupFee ?? '') : 'الافتراضي'} /></label>
+          {r.colorMode === 'multi' && <label><span>رسوم الألوان</span><input className="tq-in" type="number" min="0" step="0.01" value={v.multiColorFee} onChange={set('multiColorFee')} placeholder={rates ? String(rates.multiColorFee ?? '') : 'الافتراضي'} /></label>}
+        </div>
+      )}
+      {preview && <div className="sv-quote-preview">الإجمالي: {preview.pct ? <><s>{money(preview.sub)}</s> − {preview.pct}% → </> : null}<b>{money(preview.total)}</b>{v.printHours ? ` · ${hoursText(v.printHours)}` : ''}{v.readyBy ? ` · جاهز ${fmtDay(v.readyBy)}` : ''}</div>}
+      <label className="sv-check"><input type="checkbox" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} /> إرسال عرض السعر للمستفيد بالبريد الآن</label>
+      <div className="tq-actions">
+        <button type="button" className="tq-btn sm primary" disabled={busy || !(Number(v.weight) > 0)} onClick={go}>{busy ? 'جارٍ الحفظ…' : sendEmail ? 'إرسال عرض السعر' : 'حفظ عرض السعر'}</button>
+        {onCancel && <button type="button" className="tq-btn sm ghost" disabled={busy} onClick={onCancel}>إلغاء</button>}
+      </div>
+    </div>
+  );
+};
+
+// A single step button with «e-mail the beneficiary» (start printing / confirm the order).
+const StepAction = ({ label, notifyLabel, busy, onGo }) => {
+  const [notifyCustomer, setNotify] = useState(true);
+  return (
+    <div className="sv-step-action">
+      <button type="button" className="tq-btn sm primary" disabled={busy} onClick={() => onGo(notifyCustomer)}>{label}</button>
+      <label className="sv-check"><input type="checkbox" checked={notifyCustomer} onChange={(e) => setNotify(e.target.checked)} /> {notifyLabel}</label>
+    </div>
+  );
+};
+
+const EmployeeCard = ({ r: row, api, onChanged }) => {
+  const [full, setFull] = useState(null);
+  const r = full ? { ...row, ...full } : row;
+  const a = r.assignment;
+  const active = !['delivered', 'cancelled', 'customer_rejected', 'emp_rejected'].includes(r.stage);
+  const [open, setOpen] = useState(active);
+  const [reject, setReject] = useState(null);
+  const [form, setForm] = useState(null); // quote | ready | delivered
+  const [showLog, setShowLog] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => api.get(`${BASE}/mine/${a.assignmentId}`).then(({ data }) => setFull(data)).catch(() => {}), [api, a.assignmentId]);
+  useEffect(() => { if ((open || showLog) && !full) load(); }, [open, showLog, full, load]);
+  const after = (data) => { if (data?.assignment) setFull(data); setForm(null); onChanged(); };
+  const post = async (path, body, fb) => {
+    setBusy(true);
+    try {
+      const { data } = await api.post(`${BASE}/mine/${a.assignmentId}/${path}`, body);
+      toast.success(data.messageAr || 'تم');
+      after(data);
+    } catch (err) { toast.error(errText(err, fb)); }
+    setBusy(false);
+  };
   const respond = async (accept) => {
     setBusy(true);
     try {
       const { data } = await api.post(`${BASE}/mine/${a.assignmentId}/respond`, accept ? { accept: true } : { accept: false, reason: reject });
       toast.success(data.messageAr || 'تم');
-      setReject(null); onChanged();
+      setReject(null); setFull(null); onChanged();
     } catch (err) { toast.error(errText(err, 'تعذّر الحفظ')); }
     setBusy(false);
   };
+  const canPay = !r.paidAt && ['to_print', 'printing', 'ready', 'confirm', 'preparing'].includes(r.stage) && Number(r.amount) !== 0;
   return (
-    <article className={`tq-card sv-card is-${a.status}`}>
-      <div className="tq-card-top">
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <h4><span aria-hidden="true">{KIND[r.kind].icon}</span> {KIND[r.kind].ar} <span className="sv-no" dir="ltr">{r.no}</span></h4>
-          <div className="tq-meta"><span>👤 <b>{r.customerName}</b></span><span>أُسند {fmtT(a.assignedAt)} — {a.assignedBy}</span></div>
-        </div>
-        <span className={`tq-pill ${STATE[a.status]?.tone || 'gray'}`}>{EMP_STATE[a.status]}</span>
-      </div>
+    <article className={`tq-card sv-card st-${r.stage}`}>
+      <CardHead r={r} who={<span>أُسند {fmtT(a.assignedAt)} — {a.assignedBy}</span>} />
+      <Steps r={r} />
+      <Facts r={r} />
       {a.managerNote && <div className="tq-note blue"><b>ملاحظة المدير: </b>{a.managerNote}</div>}
-      {a.status === 'rejected' && <div className="tq-note"><b>سبب رفضك: </b>{a.reason} — بانتظار إعادة إسناد المدير.</div>}
-      {open && <Details r={full || r} api={api} modelFiles={full?.modelFiles} assignmentId={a.assignmentId} />}
-      {a.status === 'done' && <Proofs a={a} api={api} fileUrl={(id) => `${BASE}/mine/files/${id}`} />}
-      {a.status === 'awaiting' && reject == null && (
+      {r.stage === 'emp_rejected' && <div className="tq-note"><b>سبب اعتذارك: </b>{a.reason} — بانتظار إعادة إسناد المدير.</div>}
+      {r.stage === 'customer_rejected' && <div className="tq-note red"><b>رفض المستفيد عرض السعر{r.decision?.message ? ': ' : ''}</b>{r.decision?.message || ''}</div>}
+      {r.stage === 'customer' && <div className="tq-note amber">⏳ أُرسل عرض السعر — بانتظار موافقة المستفيد من الرابط في بريده. يمكنك تعديله وإعادة إرساله.</div>}
+      {open && <Details r={r} api={api} modelFiles={full?.modelFiles} assignmentId={a.assignmentId} />}
+
+      {/* The next step, right here */}
+      {r.stage === 'awaiting' && reject == null && (
         <div className="tq-actions">
           <button type="button" className="tq-btn sm ok" disabled={busy} onClick={() => respond(true)}>✓ قبول الطلب</button>
-          <button type="button" className="tq-btn sm danger" disabled={busy} onClick={() => setReject('')}>✕ رفض</button>
+          <button type="button" className="tq-btn sm danger" disabled={busy} onClick={() => setReject('')}>✕ اعتذار</button>
         </div>
       )}
       {reject != null && (
         <div className="sv-reject">
-          <label htmlFor={`sv-r-${a.assignmentId}`}>سبب الرفض <i>*</i> <small>— يصل للمدير ليعيد إسناده</small></label>
+          <label htmlFor={`sv-r-${a.assignmentId}`}>سبب الاعتذار <i>*</i> <small>— يصل للمدير ليعيد إسناده</small></label>
           <textarea id={`sv-r-${a.assignmentId}`} className="tq-in" rows={2} value={reject} onChange={(e) => setReject(e.target.value)} autoFocus />
           <div className="tq-actions">
-            <button type="button" className="tq-btn sm danger" disabled={busy || reject.trim().length < 5} onClick={() => respond(false)}>إرسال الرفض</button>
+            <button type="button" className="tq-btn sm danger" disabled={busy || reject.trim().length < 5} onClick={() => respond(false)}>إرسال</button>
             <button type="button" className="tq-btn sm ghost" disabled={busy} onClick={() => setReject(null)}>إلغاء</button>
           </div>
         </div>
       )}
-      {a.status === 'accepted' && !done && <div className="tq-actions"><button type="button" className="tq-btn sm primary" onClick={() => setDone(true)}>🏁 الانتهاء</button></div>}
-      {a.status === 'accepted' && done && <DoneForm api={api} a={a} onCancel={() => setDone(false)} onDone={() => { setDone(false); onChanged(); }} />}
-      <div className="tq-actions"><button type="button" className="tq-link" onClick={() => setOpen(o => !o)}>{open ? 'إخفاء التفاصيل' : 'تفاصيل الطلب'}</button></div>
+      {r.kind === 'print3d' && r.stage === 'quote' && <QuoteForm api={api} r={r} a={a} onDone={after} />}
+      {r.kind === 'print3d' && r.stage === 'customer' && (form === 'quote'
+        ? <QuoteForm api={api} r={r} a={a} onDone={after} onCancel={() => setForm(null)} />
+        : <div className="tq-actions"><button type="button" className="tq-btn sm ghost" onClick={() => setForm('quote')}>✎ تعديل عرض السعر وإعادة إرساله</button></div>)}
+      {r.kind === 'print3d' && r.stage === 'to_print' && <StepAction busy={busy} label="🖨 بدء الطباعة" notifyLabel="إشعار المستفيد بالبريد أن طلبه قيد الطباعة" onGo={(n) => post('status', { status: 'printing', notifyCustomer: n }, 'تعذّر الحفظ')} />}
+      {r.kind === 'store' && r.stage === 'confirm' && <StepAction busy={busy} label="✓ تأكيد الطلب والبدء في تجهيزه" notifyLabel="إشعار المستفيد بالبريد بتأكيد طلبه" onGo={(n) => post('status', { status: 'confirmed', notifyCustomer: n }, 'تعذّر الحفظ')} />}
+      {['to_print', 'printing', 'confirm', 'preparing'].includes(r.stage) && (form === 'ready'
+        ? <ProofForm api={api} a={a} endpoint="done" title="📦 جاهز للاستلام — إثبات التنفيذ" hint="أرفق صورة الطلب المنفّذ (ملف واحد على الأقل)." notifyLabel="إشعار المستفيد بالبريد أن طلبه جاهز للاستلام" confirmLabel="تأكيد: جاهز للاستلام" onDone={after} onCancel={() => setForm(null)} />
+        : (r.stage === 'printing' || r.stage === 'preparing' || r.stage === 'confirm' || r.stage === 'to_print') && <div className="tq-actions"><button type="button" className={`tq-btn sm ${['printing', 'preparing'].includes(r.stage) ? 'primary' : 'ghost'}`} onClick={() => setForm('ready')}>📦 جاهز للاستلام</button></div>)}
+      {r.stage === 'ready' && (form === 'delivered'
+        ? <ProofForm api={api} a={a} endpoint="delivered" title="🤝 تم التسليم — إثبات التسليم" hint="أرفق صورة التسليم للمستفيد أو سند الاستلام الموقّع." notifyLabel="إرسال بريد للمستفيد بإتمام التسليم" confirmLabel="تأكيد التسليم" onDone={after} onCancel={() => setForm(null)} />
+        : <div className="tq-actions"><button type="button" className="tq-btn sm ok" onClick={() => setForm('delivered')}>🤝 تم التسليم للمستفيد</button></div>)}
+      {canPay && <div className="tq-actions"><button type="button" className="tq-btn sm ghost" disabled={busy} onClick={() => post('paid', {}, 'تعذّر تسجيل الدفع')}>💳 تسجيل استلام الدفع ({money(r.amount)})</button></div>}
+
+      <div className="tq-actions">
+        <button type="button" className="tq-btn sm" aria-expanded={showLog} onClick={() => setShowLog(s => !s)}>🧾 {showLog ? 'إخفاء سجل العملية' : 'سجل العملية'}</button>
+        <button type="button" className="tq-link" onClick={() => setOpen(o => !o)}>{open ? 'إخفاء التفاصيل' : 'تفاصيل الطلب'}</button>
+      </div>
+      {showLog && (full ? <Timeline items={full.timeline} api={api} fileUrl={(id) => `${BASE}/mine/files/${id}`} /> : <div className="sv-muted">جارٍ التحميل…</div>)}
     </article>
   );
 };
@@ -323,6 +552,7 @@ const ServiceAssignBoard = ({ api, mode = 'manager', theme, onCount }) => {
   const [employees, setEmployees] = useState([]);
   const [filter, setFilter] = useState(null);
   const [kind, setKind] = useState('all');
+  const [q, setQ] = useState('');
   const load = useCallback(async () => {
     try {
       if (mode === 'manager') {
@@ -330,7 +560,7 @@ const ServiceAssignBoard = ({ api, mode = 'manager', theme, onCount }) => {
         setRows(data.rows || []); setDefaults(data.defaults || null);
       } else {
         const { data } = await api.get(`${BASE}/mine`);
-        setRows((Array.isArray(data) ? data : []).map(r => ({ ...r, state: r.assignment.status })));
+        setRows(Array.isArray(data) ? data : []);
       }
     } catch (err) { toast.error(errText(err, 'تعذّر تحميل الطلبات')); setRows([]); }
   }, [api, mode]);
@@ -339,23 +569,26 @@ const ServiceAssignBoard = ({ api, mode = 'manager', theme, onCount }) => {
     if (mode !== 'manager') return;
     api.get(`${BASE}/admin/employees`).then(({ data }) => setEmployees(data.employees || [])).catch(() => {});
   }, [api, mode]);
+  const groups = GROUPS[mode === 'manager' ? 'manager' : 'employee'];
+  const inGroup = (r, g) => !g[3] || g[3].includes(r.stage);
   const counts = useMemo(() => {
-    const c = { all: 0 };
-    (rows || []).filter(r => kind === 'all' || r.kind === kind).forEach(r => { c[r.state] = (c[r.state] || 0) + 1; c.all++; });
+    const c = {};
+    const list = (rows || []).filter(r => kind === 'all' || r.kind === kind);
+    groups.forEach(g => { c[g[0]] = list.filter(r => inGroup(r, g)).length; });
     return c;
-  }, [rows, kind]);
+  }, [rows, kind, groups]);
   useEffect(() => {
     if (!rows) return;
-    const all = {}; rows.forEach(r => { all[r.state] = (all[r.state] || 0) + 1; });
-    onCount?.(mode === 'manager' ? (all.unassigned || 0) + (all.rejected || 0) : (all.awaiting || 0) + (all.accepted || 0));
-  }, [rows, mode, onCount]);
+    const g = groups[0];
+    onCount?.(rows.filter(r => inGroup(r, g)).length + (mode === 'manager' ? 0 : rows.filter(r => r.stage === 'ready').length));
+  }, [rows, mode, onCount, groups]);
 
-  const filters = mode === 'manager'
-    ? [['unassigned', 'بانتظار الإسناد', 'amber'], ['rejected', 'رفضها الموظف', 'red'], ['awaiting', 'بانتظار قبول الموظف', 'violet'], ['accepted', 'قيد التنفيذ', 'blue'], ['done', 'نُفّذت', 'green'], ['all', 'الكل']]
-    : [['awaiting', 'بانتظار ردّي', 'violet'], ['accepted', 'قيد التنفيذ', 'blue'], ['done', 'نُفّذت', 'green'], ['rejected', 'رفضتُها', 'gray'], ['all', 'الكل']];
-  const first = (mode === 'manager' ? ['rejected', 'unassigned', 'awaiting', 'accepted', 'done'] : ['awaiting', 'accepted', 'done']).find(k => counts[k]) || 'all';
+  const first = groups.find(g => g[0] !== 'all' && counts[g[0]])?.[0] || 'all';
   const active = filter || first;
-  const shown = (rows || []).filter(r => (kind === 'all' || r.kind === kind) && (active === 'all' || r.state === active));
+  const g = groups.find(x => x[0] === active) || groups[groups.length - 1];
+  const needle = q.trim().toLowerCase();
+  const shown = (rows || []).filter(r => (kind === 'all' || r.kind === kind) && inGroup(r, g)
+    && (!needle || `${r.no} ${r.customerName} ${r.customerPhone} ${r.assignment?.employeeName || ''}`.toLowerCase().includes(needle)));
 
   if (!rows) return <div className="tq" data-theme={theme}><div className="tq-empty">جارٍ التحميل…</div></div>;
   return (
@@ -364,17 +597,20 @@ const ServiceAssignBoard = ({ api, mode = 'manager', theme, onCount }) => {
         <div>
           <h2>{mode === 'manager' ? 'طلبات المتجر والطباعة ثلاثية الأبعاد' : 'طلبات المتجر والطباعة'}</h2>
           <p>{mode === 'manager'
-            ? 'كل طلب جديد من المستفيدين يصلك أولًا: أسنده لموظف (الافتراضي للطباعة سعد السلمان وللمتجر يوسف علي، ويمكنك التغيير). يقبله الموظف أو يرفضه مع السبب فيعود إليك، ثم ينفّذه ويضغط «الانتهاء» مع إثبات التنفيذ.'
-            : 'الطلبات التي أسندها إليك المدير: اقبل الطلب أو ارفضه مع ذكر السبب، وبعد القبول نفّذه ثم اضغط «الانتهاء» وارفع إثبات التنفيذ.'}</p>
+            ? 'كل طلب من الإسناد إلى التسليم في بطاقة واحدة: أسنده لموظف، ثم تابع مراحله — عرض السعر بتفاصيله ومدة الطباعة وموعد الجاهزية، قرار المستفيد، الطباعة، الجاهزية، والتسليم مع الإثبات. «سجل العملية» يعرض كل خطوة وكل بريد وصل للمستفيد.'
+            : 'نفّذ كل خطوة من البطاقة نفسها: اقبل الطلب، أرسل عرض السعر (للطباعة) أو أكّد الطلب (للمتجر)، ابدأ التنفيذ، ثم «جاهز للاستلام» و«تم التسليم» مع الإثبات. كل خطوة تُسجَّل للمدير ويمكن إشعار المستفيد بها.'}</p>
         </div>
       </div>
       {mode === 'manager' && <Defaults api={api} employees={employees} defaults={defaults} onSaved={load} />}
-      <div className="tq-sum" role="tablist" aria-label="حالة الطلبات">
-        {filters.map(([k, label, dot]) => (
+      <div className="tq-sum" role="tablist" aria-label="مراحل الطلبات">
+        {groups.map(([k, label, dot]) => (
           <button type="button" key={k} role="tab" aria-selected={active === k} className={active === k ? 'on' : ''} onClick={() => setFilter(k)}>
             {dot && <i className={`tq-dot-${dot}`} />}{label} <b>{counts[k] || 0}</b>
           </button>
         ))}
+      </div>
+      <div className="sv-bar">
+        <input className="tq-in sv-q" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="بحث برقم الطلب أو اسم المستفيد أو الجوال" aria-label="بحث" />
         <select className="tq-in sv-kind" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="نوع الطلب">
           <option value="all">كل الطلبات</option>
           <option value="print3d">🖨 الطباعة ثلاثية الأبعاد</option>
@@ -384,11 +620,11 @@ const ServiceAssignBoard = ({ api, mode = 'manager', theme, onCount }) => {
       {shown.length ? (
         <div className="tq-list">
           {shown.map(r => (mode === 'manager'
-            ? <ManagerCard key={`${r.kind}:${r.refId}:${r.assignment?.status || ''}:${r.assignment?.employeeId || ''}`} r={r} api={api} employees={employees} defaults={defaults} onChanged={load} />
-            : <EmployeeCard key={`${r.assignment.assignmentId}:${r.assignment.status}`} r={r} api={api} onChanged={load} />))}
+            ? <ManagerCard key={`${r.kind}:${r.refId}:${r.stage}:${r.assignment?.employeeId || ''}`} r={r} api={api} employees={employees} defaults={defaults} onChanged={load} />
+            : <EmployeeCard key={`${r.assignment.assignmentId}:${r.stage}`} r={r} api={api} onChanged={load} />))}
         </div>
       ) : (
-        <div className="tq-empty">{mode === 'manager' ? (active === 'unassigned' ? 'لا توجد طلبات بانتظار الإسناد' : 'لا توجد طلبات هنا') : (rows.length ? 'لا توجد طلبات هنا' : 'لم يُسند إليك أي طلب بعد')}</div>
+        <div className="tq-empty">{mode === 'manager' ? (active === 'waiting' ? 'لا توجد طلبات بانتظار الإسناد' : 'لا توجد طلبات هنا') : (rows.length ? 'لا توجد طلبات هنا' : 'لم يُسند إليك أي طلب بعد')}</div>
       )}
     </div>
   );

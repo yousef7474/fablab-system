@@ -73,6 +73,10 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
   const [setupOverride, setSetupOverride] = useState('');
   const [multiOverride, setMultiOverride] = useState('');
   const [sendEmail, setSendEmail] = useState(true);
+  // The estimated print time and the expected ready date (in the quote e-mail
+  // and in the manager's «سجل العملية»).
+  const [printHours, setPrintHours] = useState('');
+  const [readyBy, setReadyBy] = useState('');
   const [savingQuote, setSavingQuote] = useState(false);
   const [adminNote, setAdminNote] = useState('');
   const [statusEdit, setStatusEdit] = useState('');
@@ -131,6 +135,8 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
     setSelected(r);
     setDetail(null);
     setWeight(r.estimatedWeight || '');
+    setPrintHours(r.printHours != null ? Number(r.printHours) : '');
+    setReadyBy(r.readyBy ? String(r.readyBy).slice(0, 10) : '');
     setRateOverride(r.materialRate != null ? r.materialRate : (rates?.[String(r.material || '').toUpperCase()] ?? ''));
     setSetupOverride(r.setupFee != null ? r.setupFee : (rates?.setupFee ?? ''));
     setMultiOverride(r.multiColorFee != null ? r.multiColorFee : (rates?.multiColorFee ?? ''));
@@ -151,7 +157,7 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
   };
 
   const closeDetail = () => {
-    setSelected(null); setDetail(null); setWeight(''); setRateOverride(''); setSetupOverride(''); setMultiOverride(''); setAdminNote(''); setStatusEdit('');
+    setSelected(null); setDetail(null); setWeight(''); setRateOverride(''); setSetupOverride(''); setMultiOverride(''); setPrintHours(''); setReadyBy(''); setAdminNote(''); setStatusEdit('');
   };
 
   const submitQuote = async () => {
@@ -162,7 +168,7 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
     }
     setSavingQuote(true);
     try {
-      const body = { estimatedWeight: w, sendEmail };
+      const body = { estimatedWeight: w, sendEmail, printHours: printHours === '' ? null : Number(printHours), readyBy: readyBy || null };
       if (rateOverride !== '' && Number.isFinite(Number(rateOverride))) body.materialRate = Number(rateOverride);
       if (setupOverride !== '' && Number.isFinite(Number(setupOverride))) body.setupFee = Number(setupOverride);
       if (multiOverride !== '' && Number.isFinite(Number(multiOverride))) body.multiColorFee = Number(multiOverride);
@@ -171,7 +177,7 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
       setDetail(data);
       setRows(rs => rs.map(x => x.requestId === selected.requestId ? { ...x, ...data, fileData: undefined } : x));
     } catch (err) {
-      toast.error(err?.response?.data?.message || (isRTL ? 'تعذّر إرسال العرض' : 'Quote failed'));
+      toast.error((isRTL ? err?.response?.data?.messageAr : null) || err?.response?.data?.message || (isRTL ? 'تعذّر إرسال العرض' : 'Quote failed'));
     } finally {
       setSavingQuote(false);
     }
@@ -656,6 +662,14 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
                           />
                         </label>
                       )}
+                      <label>
+                        <span>{isRTL ? 'مدة الطباعة (ساعات)' : 'Print time (hours)'}</span>
+                        <input type="number" step="0.25" min="0" value={printHours} onChange={e => setPrintHours(e.target.value)} placeholder={isRTL ? 'مثال: 3.5' : 'e.g., 3.5'} />
+                      </label>
+                      <label>
+                        <span>{isRTL ? 'موعد الجاهزية المتوقع' : 'Ready by'}</span>
+                        <input type="date" value={readyBy} onChange={e => setReadyBy(e.target.value)} />
+                      </label>
                     </div>
                     <div className="p3t-quote-preview">
                       {(() => {

@@ -23,6 +23,10 @@ const ServiceAssignment = sequelize.define('ServiceAssignment', {
   doneAt: { type: DataTypes.DATE, allowNull: true },
   doneNote: { type: DataTypes.TEXT, allowNull: true },
   proofs: { type: DataTypes.JSON, allowNull: true },        // [{ fileId, name, mime, size }]
+  // «تم التسليم»: handed over to the beneficiary, with proof (photo / receipt).
+  deliveredAt: { type: DataTypes.DATE, allowNull: true },
+  deliveryNote: { type: DataTypes.TEXT, allowNull: true },
+  deliveryProofs: { type: DataTypes.JSON, allowNull: true }, // [{ fileId, name, mime, size }]
   seenByManagerAt: { type: DataTypes.DATE, allowNull: true }, // a rejection / completion seen
   history: { type: DataTypes.JSON, allowNull: true }        // [{ at, by, action, note }]
 }, {

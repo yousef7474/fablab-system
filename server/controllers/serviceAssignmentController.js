@@ -14,6 +14,7 @@ const { sequelize } = require('../config/database');
 const { ServiceAssignment, ServiceAssignmentFile, Print3DRequest, StoreOrder, Employee, Settings, Notification } = require('../models');
 const { sendMail, commentBox, esc } = require('./reviewFlow');
 const { canMail } = require('../utils/onlineMeetingEmail');
+const SL = require('../utils/serviceLog');
 
 const KINDS = ['print3d', 'store'];
 const KIND_AR = { print3d: 'طلب طباعة ثلاثية الأبعاد', store: 'طلب متجر' };
@@ -71,25 +72,40 @@ const defaults = async () => {
 exports.defaults = defaults;
 
 // ── The requests, summarized (nothing heavy: no file bytes) ──
-const P3D_ATTRS = ['requestId', 'requestNumber', 'customerName', 'customerPhone', 'customerEmail', 'deliveryAddress', 'material', 'colorMode', 'singleColor', 'multiColorParts', 'notes', 'status', 'estimatedCost', 'fileName', 'fileSize', 'createdAt'];
-const STORE_ATTRS = ['orderId', 'orderNumber', 'customerName', 'customerPhone', 'customerEmail', 'deliveryAddress', 'notes', 'items', 'total', 'status', 'paymentMethod', 'paymentStatus', 'createdAt'];
+const P3D_ATTRS = ['requestId', 'requestNumber', 'customerName', 'customerPhone', 'customerEmail', 'deliveryAddress', 'material', 'colorMode', 'singleColor', 'multiColorParts', 'notes', 'status', 'estimatedCost', 'fileName', 'fileSize', 'createdAt',
+  'estimatedWeight', 'materialRate', 'setupFee', 'multiColorFee', 'subtotal', 'couponCode', 'discountPercent', 'discountAmount', 'printHours', 'readyBy',
+  'quotedAt', 'acceptedAt', 'rejectedAt', 'customerDecisionMessage', 'paidAt', 'completedAt', 'cancelledAt', 'adminNotes'];
+const STORE_ATTRS = ['orderId', 'orderNumber', 'customerName', 'customerPhone', 'customerEmail', 'deliveryAddress', 'notes', 'items', 'total', 'status', 'paymentMethod', 'paymentStatus', 'createdAt',
+  'subtotal', 'couponCode', 'discountAmount', 'paidAt', 'completedAt', 'cancelledAt', 'adminNotes'];
+const num = (v) => (v == null ? null : Number(v));
 const summary = (kind, r) => (kind === 'print3d'
   ? {
     kind, refId: r.requestId, no: p3dNo(r.requestNumber), customerName: r.customerName, customerPhone: r.customerPhone, customerEmail: r.customerEmail,
     deliveryAddress: r.deliveryAddress, notes: r.notes, status: r.status, statusAr: P3D_STATUS_AR[r.status] || r.status, createdAt: r.createdAt,
     material: r.material, colorMode: r.colorMode, singleColor: r.singleColor, multiColorParts: r.multiColorParts || [], fileName: r.fileName, fileSize: r.fileSize,
-    amount: r.estimatedCost != null ? Number(r.estimatedCost) : null
+    amount: r.estimatedCost != null ? Number(r.estimatedCost) : null,
+    coupon: r.couponCode || null, discountPercent: r.discountPercent || null,
+    quote: r.quotedAt || r.estimatedWeight != null ? {
+      weight: num(r.estimatedWeight), materialRate: num(r.materialRate), setupFee: num(r.setupFee), multiColorFee: num(r.multiColorFee),
+      subtotal: num(r.subtotal), coupon: r.couponCode || null, discountPercent: r.discountPercent || null, discountAmount: num(r.discountAmount),
+      total: num(r.estimatedCost), printHours: num(r.printHours), readyBy: r.readyBy || null, quotedAt: r.quotedAt || null
+    } : null,
+    decision: r.acceptedAt ? { accepted: true, at: r.acceptedAt, message: r.customerDecisionMessage || null } : r.rejectedAt ? { accepted: false, at: r.rejectedAt, message: r.customerDecisionMessage || null } : null,
+    paidAt: r.paidAt || null, completedAt: r.completedAt || null, cancelledAt: r.cancelledAt || null
   }
   : {
     kind, refId: r.orderId, no: storeNo(r.orderNumber), customerName: r.customerName, customerPhone: r.customerPhone, customerEmail: r.customerEmail,
     deliveryAddress: r.deliveryAddress, notes: r.notes, status: r.status, statusAr: STORE_STATUS_AR[r.status] || r.status, createdAt: r.createdAt,
     items: (Array.isArray(r.items) ? r.items : []).map(i => ({ name: i.nameAr || i.name || i.title || '—', quantity: i.quantity || i.qty || 1, price: i.price != null ? Number(i.price) : null })),
-    paymentMethod: r.paymentMethod, paymentStatus: r.paymentStatus, amount: r.total != null ? Number(r.total) : null
+    paymentMethod: r.paymentMethod, paymentStatus: r.paymentStatus, amount: r.total != null ? Number(r.total) : null,
+    subtotal: num(r.subtotal), coupon: r.couponCode || null, discountAmount: num(r.discountAmount),
+    paidAt: r.paidAt || null, completedAt: r.completedAt || null, cancelledAt: r.cancelledAt || null
   });
 const assignmentJson = (a) => (a ? {
   assignmentId: a.assignmentId, employeeId: a.employeeId, employeeName: a.employeeName, assignedAt: a.assignedAt, assignedBy: a.assignedBy,
   managerNote: a.managerNote, status: a.status, statusAr: ASSIGN_AR[a.status], reason: a.reason, respondedAt: a.respondedAt,
-  doneAt: a.doneAt, doneNote: a.doneNote, proofs: a.proofs || [], history: a.history || [], seenByManagerAt: a.seenByManagerAt
+  doneAt: a.doneAt, doneNote: a.doneNote, proofs: a.proofs || [], history: a.history || [], seenByManagerAt: a.seenByManagerAt,
+  deliveredAt: a.deliveredAt || null, deliveryNote: a.deliveryNote || null, deliveryProofs: a.deliveryProofs || []
 } : null);
 const model = (kind) => (kind === 'print3d' ? Print3DRequest : StoreOrder);
 const pk = (kind) => (kind === 'print3d' ? 'requestId' : 'orderId');
@@ -118,6 +134,23 @@ const stateOf = (r) => {
   return a.status; // awaiting | accepted | rejected | done
 };
 const isWaiting = (r) => ['unassigned', 'rejected'].includes(stateOf(r));
+// Where the request stands end to end (the board's steps and filters):
+//   unassigned | awaiting (the employee's answer) | emp_rejected |
+//   print3d: quote (to price) → customer (quote sent) → to_print → printing → ready → delivered
+//            (customer_rejected / cancelled close it)
+//   store:   confirm → preparing → ready → delivered (cancelled)
+const P3D_STAGE = { submitted: 'quote', quoted: 'customer', accepted: 'to_print', rejected: 'customer_rejected', printing: 'printing', ready: 'ready', completed: 'delivered', cancelled: 'cancelled' };
+const STORE_STAGE = { pending: 'confirm', confirmed: 'preparing', ready: 'ready', completed: 'delivered', cancelled: 'cancelled' };
+const stageOf = (r) => {
+  const a = r.assignment;
+  if (r.status === 'cancelled') return 'cancelled';
+  if (r.status === 'completed') return 'delivered';
+  if (!a) return CLOSED[r.kind].includes(r.status) ? (r.kind === 'print3d' && r.status === 'rejected' ? 'customer_rejected' : 'cancelled') : 'unassigned';
+  if (a.status === 'rejected') return 'emp_rejected';
+  if (a.status === 'awaiting') return 'awaiting';
+  return (r.kind === 'print3d' ? P3D_STAGE : STORE_STAGE)[r.status] || 'awaiting';
+};
+const withStage = (r) => ({ ...r, state: stateOf(r), stage: stageOf(r) });
 
 // ═════════════════════ Hooks (public submit) ═════════════════════
 
@@ -142,7 +175,7 @@ exports.adminList = async (req, res) => {
     else if (scope === 'active') rows = rows.filter(r => ['awaiting', 'accepted'].includes(stateOf(r)));
     else if (scope === 'done') rows = rows.filter(r => stateOf(r) === 'done');
     res.set('Cache-Control', 'no-store');
-    res.json({ rows: rows.map(r => ({ ...r, state: stateOf(r) })), defaults: await defaults(), since: await since() });
+    res.json({ rows: rows.map(withStage), defaults: await defaults(), since: await since() });
   } catch (err) { fail(res, 'adminList')(err); }
 };
 
@@ -195,7 +228,8 @@ exports.adminGet = async (req, res) => {
     const a = await ServiceAssignment.findOne({ where: { kind: req.params.kind, refId: req.params.id } });
     if (a && !a.seenByManagerAt && ['rejected', 'done'].includes(a.status)) await a.update({ seenByManagerAt: new Date() });
     const row = { ...summary(req.params.kind, r), assignment: assignmentJson(a) };
-    res.json({ ...row, state: stateOf(row) });
+    res.set('Cache-Control', 'no-store');
+    res.json({ ...withStage(row), timeline: await SL.timeline(req.params.kind, r, a) });
   } catch (err) { fail(res, 'adminGet')(err); }
 };
 
@@ -227,7 +261,7 @@ exports.adminAssign = async (req, res) => {
     }
     console.log(`service ${kind} ${s.no} assigned to ${emp.employeeId} by admin ${req.admin.adminId}`);
     const row = { ...s, assignment: assignmentJson(a) };
-    res.json({ ...row, state: stateOf(row), messageAr: `أُسند الطلب إلى ${emp.name}` });
+    res.json({ ...withStage(row), messageAr: `أُسند الطلب إلى ${emp.name}` });
   } catch (err) { fail(res, 'adminAssign')(err); }
 };
 
@@ -249,7 +283,9 @@ exports.adminFile = async (req, res) => {
 const mineOne = (req) => ServiceAssignment.findOne({ where: { assignmentId: req.params.id, employeeId: req.employee.employeeId } });
 const withRef = async (a) => {
   const r = await model(a.kind).findByPk(a.refId, { attributes: attrs(a.kind) });
-  return r ? { ...summary(a.kind, r), assignment: assignmentJson(a), state: a.status } : null;
+  if (!r) return null;
+  const row = { ...summary(a.kind, r), assignment: assignmentJson(a) };
+  return { ...row, state: a.status, stage: stageOf(row) };
 };
 
 // GET /mine — the requests assigned to me (a rejected one leaves my list
@@ -266,13 +302,21 @@ exports.myList = async (req, res) => {
 // GET /mine/count — the tab badge: to answer + to finish.
 exports.myCount = async (req, res) => {
   try {
-    const [awaiting, accepted, total] = await Promise.all([
+    const [awaiting, accepted, total, done] = await Promise.all([
       ServiceAssignment.count({ where: { employeeId: req.employee.employeeId, status: 'awaiting' } }),
       ServiceAssignment.count({ where: { employeeId: req.employee.employeeId, status: 'accepted' } }),
-      ServiceAssignment.count({ where: { employeeId: req.employee.employeeId } })
+      ServiceAssignment.count({ where: { employeeId: req.employee.employeeId } }),
+      ServiceAssignment.findAll({ where: { employeeId: req.employee.employeeId, status: 'done', deliveredAt: null }, attributes: ['kind', 'refId'] })
     ]);
+    // Ready and waiting for the beneficiary to collect it (to hand over with proof).
+    let toDeliver = 0;
+    for (const a of done) {
+      // eslint-disable-next-line no-await-in-loop
+      const r = await model(a.kind).findByPk(a.refId, { attributes: ['status'] });
+      if (r?.status === 'ready') toDeliver++;
+    }
     res.set('Cache-Control', 'no-store');
-    res.json({ awaiting, accepted, total, todo: awaiting + accepted });
+    res.json({ awaiting, accepted, total, toDeliver, todo: awaiting + accepted + toDeliver });
   } catch (err) { fail(res, 'myCount')(err); }
 };
 
@@ -288,6 +332,9 @@ exports.myGet = async (req, res) => {
       const files = Array.isArray(full.files) && full.files.length ? full.files : (full.fileName ? [{ fileName: full.fileName, fileSize: full.fileSize }] : []);
       row.modelFiles = files.map((f, index) => ({ index, fileName: f.fileName, fileSize: f.fileSize }));
     }
+    const ref = await model(a.kind).findByPk(a.refId, { attributes: attrs(a.kind) });
+    row.timeline = await SL.timeline(a.kind, ref, a);
+    res.set('Cache-Control', 'no-store');
     res.json(row);
   } catch (err) { fail(res, 'myGet')(err); }
 };
@@ -336,7 +383,7 @@ exports.myUpload = async (req, res) => {
   try {
     const a = await mineOne(req);
     if (!a) return bad(res, 404, 'Not found', 'الطلب غير موجود أو لم يُسند إليك');
-    if (a.status !== 'accepted') return bad(res, 409, 'Not in progress', 'يُرفع إثبات التنفيذ بعد قبول الطلب');
+    if (!['accepted', 'done'].includes(a.status) || a.deliveredAt) return bad(res, 409, 'Not in progress', a.deliveredAt ? 'سُلّم هذا الطلب' : 'يُرفع إثبات التنفيذ بعد قبول الطلب');
     const buf = req.body;
     if (!Buffer.isBuffer(buf) || !buf.length) return bad(res, 400, 'Empty file', 'الملف فارغ');
     if (buf.length > MAX_FILE_BYTES) return bad(res, 413, 'File too large', `الملف أكبر من ${MAX_FILE_BYTES / 1048576} MB`);
@@ -366,6 +413,11 @@ exports.myDone = async (req, res) => {
     const a = await mineOne(req);
     if (!a) return bad(res, 404, 'Not found', 'الطلب غير موجود أو لم يُسند إليك');
     if (a.status !== 'accepted') return bad(res, 409, 'Not in progress', a.status === 'done' ? 'أنهيتَ هذا الطلب مسبقًا' : 'اقبل الطلب أولًا');
+    if (a.kind === 'print3d') {
+      const cur = await Print3DRequest.findByPk(a.refId, { attributes: ['status'] });
+      if (cur && ['submitted', 'quoted'].includes(cur.status)) return bad(res, 409, 'Quote not accepted', cur.status === 'submitted' ? 'أرسل عرض السعر للمستفيد أولًا — تبدأ الطباعة بعد موافقته' : 'بانتظار موافقة المستفيد على عرض السعر');
+      if (cur && ['rejected', 'cancelled', 'completed'].includes(cur.status)) return bad(res, 409, 'Closed', 'هذا الطلب مغلق');
+    }
     const ids = (Array.isArray(req.body?.fileIds) ? req.body.fileIds : []).filter(x => typeof x === 'string').slice(0, MAX_PROOFS);
     const files = ids.length ? await ServiceAssignmentFile.findAll({ where: { fileId: ids, assignmentId: a.assignmentId }, attributes: ['fileId', 'name', 'mime', 'size'] }) : [];
     if (!files.length) return bad(res, 400, 'Attach the proof', 'أرفق إثبات التنفيذ (صورة أو ملف واحد على الأقل)');
@@ -380,8 +432,8 @@ exports.myDone = async (req, res) => {
     const ref = await model(a.kind).findByPk(a.refId);
     try {
       ready = a.kind === 'print3d'
-        ? await require('./print3DController').markReady(ref, req.body?.notifyCustomer === true)
-        : await require('./storeOrderController').markReady(ref, req.body?.notifyCustomer === true);
+        ? await require('./print3DController').markReady(ref, req.body?.notifyCustomer === true, SL.actorOf(req))
+        : await require('./storeOrderController').markReady(ref, req.body?.notifyCustomer === true, SL.actorOf(req));
     } catch (e) { console.error('service markReady:', e.message); }
     const row = await withRef(a);
     notify({ type: 'svc_done', tone: 'success', actorName: req.employee.name, employeeId: req.employee.employeeId,
@@ -389,6 +441,125 @@ exports.myDone = async (req, res) => {
       body: `${proofs.length} ${proofs.length === 1 ? 'ملف إثبات' : 'ملفات إثبات'}${note ? ` — ${note.slice(0, 300)}` : ''}` });
     res.json({ ...row, ready, messageAr: ready ? 'سُجّل الانتهاء وصار الطلب جاهزًا للاستلام' : 'سُجّل الانتهاء مع الإثبات' });
   } catch (err) { fail(res, 'myDone')(err); }
+};
+
+// ── The steps of the work itself, from the same card («طلبات المتجر والطباعة») ──
+const refFull = (a) => model(a.kind).findByPk(a.refId);
+const reply = async (res, a, messageAr) => {
+  await a.reload();
+  const row = await withRef(a);
+  const ref = await model(a.kind).findByPk(a.refId, { attributes: attrs(a.kind) });
+  res.json({ ...row, timeline: ref ? await SL.timeline(a.kind, ref, a) : [], messageAr });
+};
+const working = async (req, res) => {
+  const a = await mineOne(req);
+  if (!a) { bad(res, 404, 'Not found', 'الطلب غير موجود أو لم يُسند إليك'); return null; }
+  if (!['accepted', 'done'].includes(a.status)) { bad(res, 409, 'Accept it first', a.status === 'awaiting' ? 'اقبل الطلب أولًا' : 'الطلب ليس قيد التنفيذ'); return null; }
+  return a;
+};
+
+// GET /mine/:id/rates — the price list for the quote form (3D printing).
+exports.myRates = async (req, res) => {
+  try {
+    const a = await mineOne(req);
+    if (!a || a.kind !== 'print3d') return bad(res, 404, 'Not found', 'الطلب غير موجود أو لم يُسند إليك');
+    res.json(await require('./print3DController').loadRates());
+  } catch (err) { fail(res, 'myRates')(err); }
+};
+
+// POST /mine/:id/quote { estimatedWeight, materialRate?, setupFee?, multiColorFee?, printHours, readyBy, sendEmail }
+exports.myQuote = async (req, res) => {
+  try {
+    const a = await working(req, res);
+    if (!a) return;
+    if (a.kind !== 'print3d') return bad(res, 400, 'Print requests only', 'عرض السعر لطلبات الطباعة');
+    const r = await refFull(a);
+    if (!r || !['submitted', 'quoted'].includes(r.status)) return bad(res, 409, 'Quote closed', 'لا يمكن تعديل عرض السعر بعد قرار المستفيد');
+    const P = require('./print3DController');
+    try {
+      await P.applyQuote(r, req.body, SL.actorOf(req));
+    } catch (e) {
+      if (e instanceof P.QuoteError) return bad(res, 400, e.message, e.messageAr);
+      throw e;
+    }
+    await reply(res, a, req.body?.sendEmail === false ? 'حُفظ عرض السعر' : 'أُرسل عرض السعر للمستفيد بالبريد');
+  } catch (err) { fail(res, 'myQuote')(err); }
+};
+
+// POST /mine/:id/status { status, note, notifyCustomer } — the steps between
+// the quote and «جاهز»: 3D printing → «قيد الطباعة»; store → «مؤكد».
+const EMP_STEPS = { print3d: { printing: ['accepted'] }, store: { confirmed: ['pending'] } };
+exports.myStatus = async (req, res) => {
+  try {
+    const a = await working(req, res);
+    if (!a) return;
+    const status = String(req.body?.status || '');
+    const from = EMP_STEPS[a.kind][status];
+    if (!from) return bad(res, 400, 'Invalid step', 'خطوة غير صحيحة');
+    const r = await refFull(a);
+    if (!r || !from.includes(r.status)) return bad(res, 409, 'Not now', a.kind === 'print3d' ? 'تبدأ الطباعة بعد موافقة المستفيد على عرض السعر' : 'هذا الطلب مؤكد مسبقًا');
+    const note = str(req.body?.note, 3000);
+    const notifyCustomer = req.body?.notifyCustomer === true;
+    if (a.kind === 'print3d') {
+      await require('./print3DController').setStatus(r, { status, ...(note ? { adminNotes: note } : {}), notifyCustomer, includeNote: !!note }, SL.actorOf(req));
+    } else {
+      await require('./storeOrderController').setStatus(r, { status, ...(note ? { adminNotes: note } : {}), notifyCustomer }, SL.actorOf(req));
+    }
+    await reply(res, a, status === 'printing' ? 'بدأت الطباعة — سُجّلت في سجل العملية' : 'أُكّد الطلب');
+  } catch (err) { fail(res, 'myStatus')(err); }
+};
+
+// POST /mine/:id/paid — payment received.
+exports.myPaid = async (req, res) => {
+  try {
+    const a = await working(req, res);
+    if (!a) return;
+    const r = await refFull(a);
+    if (!r || r.status === 'cancelled') return bad(res, 409, 'Closed', 'هذا الطلب ملغى');
+    const first = a.kind === 'print3d'
+      ? await require('./print3DController').markPaidFor(r, SL.actorOf(req))
+      : await require('./storeOrderController').markPaidFor(r, SL.actorOf(req));
+    await reply(res, a, first ? 'سُجّل الدفع' : 'الدفع مسجّل مسبقًا');
+  } catch (err) { fail(res, 'myPaid')(err); }
+};
+
+// POST /mine/:id/delivered { note, fileIds, notifyCustomer } — «تم التسليم»:
+// handed over to the beneficiary with proof (photo / receipt); the request
+// is completed (and paid), the manager is notified.
+exports.myDelivered = async (req, res) => {
+  try {
+    const a = await mineOne(req);
+    if (!a) return bad(res, 404, 'Not found', 'الطلب غير موجود أو لم يُسند إليك');
+    if (a.deliveredAt) return bad(res, 409, 'Delivered', 'سُجّل تسليم هذا الطلب مسبقًا');
+    if (!['accepted', 'done'].includes(a.status)) return bad(res, 409, 'Not ready', a.status === 'awaiting' ? 'اقبل الطلب أولًا' : 'الطلب ليس قيد التنفيذ');
+    const r = await refFull(a);
+    if (!r || r.status !== 'ready') return bad(res, 409, 'Not ready', 'اضغط «جاهز للاستلام» أولًا مع إثبات التنفيذ');
+    const ids = (Array.isArray(req.body?.fileIds) ? req.body.fileIds : []).filter(x => typeof x === 'string').slice(0, MAX_PROOFS);
+    const files = ids.length ? await ServiceAssignmentFile.findAll({ where: { fileId: ids, assignmentId: a.assignmentId }, attributes: ['fileId', 'name', 'mime', 'size'] }) : [];
+    if (!files.length) return bad(res, 400, 'Attach the proof', 'أرفق إثبات التسليم (صورة التسليم أو سند الاستلام)');
+    const note = str(req.body?.note, 3000) || null;
+    const proofs = files.map(f => ({ fileId: f.fileId, name: f.name, mime: f.mime, size: f.size }));
+    await sequelize.transaction(async (transaction) => {
+      await ServiceAssignmentFile.update({ attached: true }, { where: { fileId: proofs.map(p => p.fileId) }, transaction });
+      await a.update({ deliveredAt: new Date(), deliveryNote: note, deliveryProofs: proofs, seenByManagerAt: null,
+        ...(a.status === 'accepted' ? { status: 'done', doneAt: new Date() } : {}),
+        history: pushHistory(a, { by: req.employee.name, action: 'delivered', note }) }, { transaction });
+    });
+    const actor = SL.actorOf(req);
+    const notifyCustomer = req.body?.notifyCustomer === true;
+    if (a.kind === 'print3d') {
+      const P = require('./print3DController');
+      await P.markPaidFor(r, actor);
+      await P.setStatus(r, { status: 'completed', notifyCustomer }, actor);
+    } else {
+      await require('./storeOrderController').setStatus(r, { status: 'completed', notifyCustomer }, actor);
+    }
+    const row = await withRef(a);
+    notify({ type: 'svc_delivered', tone: 'success', actorName: req.employee.name, employeeId: req.employee.employeeId,
+      title: `${req.employee.name} سلّم ${KIND_AR[a.kind]} ${row?.no || ''} للمستفيد`,
+      body: `${proofs.length} ${proofs.length === 1 ? 'ملف إثبات' : 'ملفات إثبات'} للتسليم${note ? ` — ${note.slice(0, 300)}` : ''}` });
+    await reply(res, a, 'سُجّل التسليم — اكتمل الطلب');
+  } catch (err) { fail(res, 'myDelivered')(err); }
 };
 
 // Uploads never attached (the employee did not press «الانتهاء») after a day.

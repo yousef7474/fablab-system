@@ -335,6 +335,8 @@ const arabicStatus = (s) => ({
   cancelled: 'ملغى'
 }[s] || s);
 
+const SL = require('../utils/serviceLog');
+const SAR_ = (n) => `${Number(n || 0).toFixed(2)} ر.س`;
 const _sendMail = async (to, subject, html, text) => {
   if (!process.env.SENDGRID_API_KEY) return { ok: false, reason: 'no-api-key' };
   try {
@@ -499,6 +501,10 @@ exports.publicCreate = async (req, res) => {
 
     // The manager's feed: he assigns the order to an employee.
     try { require('./serviceAssignmentController').onSubmitted('store', order); } catch (e) { console.error('store assign notify:', e.message); }
+    SL.log('store', order.orderId, {
+      action: 'submitted', actor: { type: 'customer', name: order.customerName }, title: `قدّم المستفيد طلب المتجر: ${SAR_(order.total)}`,
+      data: { items: (order.items || []).length, total: Number(order.total), paymentMethod: order.paymentMethod, coupon: order.couponCode || null }
+    });
 
     // Fire off emails asynchronously — don't block the response.
     (async () => {
@@ -510,6 +516,7 @@ exports.publicCreate = async (req, res) => {
         const pay = await _getPaymentSettings();
         const custMail = _buildCustomerInvoiceEmail(order, _statusMeta('pending'), pay);
         const custRes = await _sendMail(order.customerEmail, custMail.subject, custMail.html, custMail.text);
+        SL.logEmail('store', order.orderId, { to: order.customerEmail, subject: custMail.subject, ok: custRes.ok, reason: custRes.reason });
         if (custRes.ok) await order.update({ customerEmailSentAt: new Date() });
       } catch (err) {
         console.error('store email dispatch error:', err);
@@ -748,15 +755,13 @@ exports.get = async (req, res) => {
 };
 
 // PATCH /store/orders/:id/status — body { status, adminNotes?, notifyCustomer? }
-exports.updateStatus = async (req, res) => {
-  try {
-    const order = await StoreOrder.findByPk(req.params.id);
-    if (!order) return res.status(404).json({ message: 'Not found' });
-    const { status, adminNotes, notifyCustomer } = req.body || {};
-    const valid = ['pending', 'confirmed', 'ready', 'completed', 'cancelled'];
-    if (status && !valid.includes(status)) {
-      return res.status(400).json({ message: 'Invalid status' });
-    }
+// A status change (admin page or the assigned employee), optionally
+// e-mailing the customer — logged in «سجل العملية» with the e-mail.
+const STORE_STATUSES = ['pending', 'confirmed', 'ready', 'completed', 'cancelled'];
+const setStatus = async (order, { status, adminNotes, notifyCustomer }, actor) => {
+  {
+    const from = order.status;
+    const prevNote = String(order.adminNotes || '').trim();
     const patch = {};
     if (status) patch.status = status;
     if (adminNotes !== undefined) patch.adminNotes = adminNotes ? String(adminNotes).trim() : null;
@@ -766,22 +771,48 @@ exports.updateStatus = async (req, res) => {
       patch.paidAt = order.paidAt || new Date();
       if (order.paymentStatus !== 'verified') {
         patch.paymentStatus = 'verified';
-        patch.paymentReviewedBy = req.admin?.fullName || 'Admin';
+        patch.paymentReviewedBy = actor?.name || 'Admin';
         patch.paymentReviewedAt = new Date();
       }
     }
     if (status === 'cancelled') patch.cancelledAt = new Date();
     await order.update(patch);
+    const noteNow = String(order.adminNotes || '').trim();
+    const noteChanged = adminNotes !== undefined && noteNow !== prevNote;
+    if ((status && from !== status) || noteChanged) {
+      SL.log('store', order.orderId, {
+        action: 'status', actor, title: status && from !== status ? `الحالة: ${SL.statusAr('store', status)}` : 'ملاحظة على الطلب',
+        note: noteChanged ? (noteNow || null) : null, data: { from, to: status || from }
+      });
+    }
 
     // Email the customer about the change, when asked. The status-
     // specific meta gives the recipient a detailed explanation + a
     // progress-timeline visual, not just a swapped headline.
+    let emailSent = false;
     if (notifyCustomer && order.customerEmail && ['confirmed', 'ready', 'completed', 'cancelled'].includes(status)) {
       const meta = _statusMeta(status);
       const mail = _buildCustomerInvoiceEmail(order, meta, await _getPaymentSettings());
-      await _sendMail(order.customerEmail, mail.subject, mail.html, mail.text);
-      await order.update({ customerEmailSentAt: new Date() });
+      const sent = await _sendMail(order.customerEmail, mail.subject, mail.html, mail.text);
+      SL.logEmail('store', order.orderId, { to: order.customerEmail, subject: mail.subject, ok: sent.ok, reason: sent.reason, actor });
+      emailSent = sent.ok;
+      if (sent.ok) await order.update({ customerEmailSentAt: new Date() });
     }
+    return { emailSent };
+  }
+};
+exports.setStatus = setStatus;
+exports.STORE_STATUSES = STORE_STATUSES;
+
+exports.updateStatus = async (req, res) => {
+  try {
+    const order = await StoreOrder.findByPk(req.params.id);
+    if (!order) return res.status(404).json({ message: 'Not found' });
+    const { status } = req.body || {};
+    if (status && !STORE_STATUSES.includes(status)) {
+      return res.status(400).json({ message: 'Invalid status' });
+    }
+    await setStatus(order, req.body || {}, SL.actorOf(req));
     res.json(order);
   } catch (err) {
     console.error('updateStatus order:', err);
@@ -794,12 +825,7 @@ exports.markPaid = async (req, res) => {
   try {
     const order = await StoreOrder.findByPk(req.params.id);
     if (!order) return res.status(404).json({ message: 'Not found' });
-    await order.update({
-      paidAt: new Date(),
-      paymentStatus: 'verified',
-      paymentReviewedBy: req.admin?.fullName || 'Admin',
-      paymentReviewedAt: new Date()
-    });
+    await exports.markPaidFor(order, SL.actorOf(req));
     res.json(order);
   } catch (err) {
     console.error('markPaid:', err);
@@ -821,12 +847,16 @@ exports.updatePayment = async (req, res) => {
         messageAr: 'حالة الدفع غير صالحة'
       });
     }
+    const before = order.paymentStatus;
     await order.update({
       paymentStatus,
       paymentReviewedBy: req.admin?.fullName || 'Admin',
       paymentReviewedAt: new Date(),
       paidAt: paymentStatus === 'verified' ? (order.paidAt || new Date()) : null
     });
+    if (before !== paymentStatus) {
+      SL.log('store', order.orderId, { action: 'payment', actor: SL.actorOf(req), title: `الدفع: ${SL.PAY_AR[paymentStatus] || paymentStatus}`, data: { paymentStatus, from: before } });
+    }
     res.json(order);
   } catch (err) {
     console.error('updatePayment order:', err);
@@ -885,13 +915,24 @@ exports.remove = async (req, res) => {
 
 // The assigned employee finished the order (service assignment «الانتهاء»):
 // pending / confirmed → ready, optionally emailing the customer.
-exports.markReady = async (order, notify) => {
+// Payment received (admin page or the assigned employee).
+exports.markPaidFor = async (order, actor) => {
+  const first = !order.paidAt || order.paymentStatus !== 'verified';
+  await order.update({ paidAt: order.paidAt || new Date(), paymentStatus: 'verified', paymentReviewedBy: actor?.name || 'Admin', paymentReviewedAt: new Date() });
+  if (first) SL.log('store', order.orderId, { action: 'paid', actor, title: `سُجّل الدفع: ${SAR_(order.total)}`, data: { paymentMethod: order.paymentMethod } });
+  return first;
+};
+
+exports.markReady = async (order, notify, actor) => {
   if (!order || !['pending', 'confirmed'].includes(order.status)) return false;
+  const from = order.status;
   await order.update({ status: 'ready' });
+  SL.log('store', order.orderId, { action: 'status', actor, title: `الحالة: ${SL.statusAr('store', 'ready')}`, data: { from, to: 'ready' } });
   if (notify && order.customerEmail) {
     try {
       const mail = _buildCustomerInvoiceEmail(order, _statusMeta('ready'), await _getPaymentSettings());
       const sent = await _sendMail(order.customerEmail, mail.subject, mail.html, mail.text);
+      SL.logEmail('store', order.orderId, { to: order.customerEmail, subject: mail.subject, ok: !!sent?.ok, reason: sent?.reason, actor });
       if (sent?.ok) await order.update({ customerEmailSentAt: new Date() });
     } catch (e) { console.error('store markReady email:', e.message); }
   }

@@ -1,12 +1,65 @@
 /* Store / 3D printing requests — the manager assigns, the employee executes
    (ServiceAssignBoard.jsx). Built on the tq-* tokens of Tasks.css. */
 .sv .sv-no { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: var(--tq-muted); margin-inline-start: 4px; }
-.sv-card.is-unassigned { border-inline-start: 4px solid var(--tq-amber, #f59e0b); }
-.sv-card.is-rejected { border-inline-start: 4px solid var(--tq-red); }
-.sv-card.is-awaiting { border-inline-start: 4px solid var(--tq-violet); }
-.sv-card.is-accepted { border-inline-start: 4px solid var(--tq-blue); }
-.sv-card.is-done { border-inline-start: 4px solid var(--tq-green); }
-.sv-kind { margin-inline-start: auto; min-width: 180px; }
+/* The card's edge follows the stage. */
+.sv-card { border-inline-start: 4px solid var(--tq-blue); }
+.sv-card.st-unassigned, .sv-card.st-customer { border-inline-start-color: var(--tq-amber, #f59e0b); }
+.sv-card.st-emp_rejected, .sv-card.st-customer_rejected { border-inline-start-color: var(--tq-red); }
+.sv-card.st-awaiting { border-inline-start-color: var(--tq-violet); }
+.sv-card.st-ready, .sv-card.st-delivered { border-inline-start-color: var(--tq-green); }
+.sv-card.st-cancelled { border-inline-start-color: var(--tq-gray); opacity: .85; }
+.sv-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.sv-q { flex: 1 1 240px; }
+
+/* The journey: ① الإسناد → … → التسليم */
+.sv-steps { list-style: none; margin: 12px 0 4px; padding: 0; display: flex; gap: 0; overflow-x: auto; scrollbar-width: thin; }
+.sv-steps li { flex: 1 1 0; min-width: 64px; display: grid; justify-items: center; gap: 4px; position: relative; font-size: 11.5px; color: var(--tq-muted); text-align: center; }
+.sv-steps li::before { content: ''; position: absolute; top: 11px; inset-inline-start: 50%; width: 100%; height: 2px; background: var(--tq-line); z-index: 0; }
+.sv-steps li:last-child::before { display: none; }
+.sv-steps li.done::before { background: var(--tq-green); }
+.sv-steps i { position: relative; z-index: 1; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 800; background: var(--tq-card-2, var(--tq-card)); border: 2px solid var(--tq-line); color: var(--tq-muted); }
+.sv-steps li.done i { background: var(--tq-green); border-color: var(--tq-green); color: #fff; }
+.sv-steps li.now i { border-color: var(--tq-blue); color: var(--tq-blue); box-shadow: 0 0 0 4px var(--tq-blue-bg); }
+.sv-steps li.now, .sv-steps li.done { color: var(--tq-ink-2, var(--tq-ink)); font-weight: 700; }
+.sv-steps li.stop i { border-color: var(--tq-red); background: var(--tq-red); color: #fff; }
+.sv-steps li.stop { color: var(--tq-red); font-weight: 700; }
+
+/* The figures at a glance */
+.sv-facts { margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.sv-facts > div { padding: 6px 10px; border-radius: 10px; background: var(--tq-card-2, var(--tq-field)); border: 1px solid var(--tq-line); min-width: 0; }
+.sv-facts dt { font-size: 11px; color: var(--tq-muted); }
+.sv-facts dd { margin: 1px 0 0; font-size: 13px; font-weight: 700; }
+
+/* «سجل العملية» */
+.sv-tl { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 0; }
+.sv-tl-item { display: grid; grid-template-columns: 30px 1fr; gap: 10px; position: relative; padding-bottom: 12px; }
+.sv-tl-item::before { content: ''; position: absolute; top: 30px; bottom: 0; inset-inline-start: 14px; width: 2px; background: var(--tq-line); }
+.sv-tl-item:last-child::before { display: none; }
+.sv-tl-dot { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; background: var(--tq-card-2, var(--tq-field)); border: 1px solid var(--tq-line); }
+.sv-tl-item.by-customer .sv-tl-dot { background: var(--tq-violet-bg); border-color: transparent; }
+.sv-tl-item.mail-ok .sv-tl-dot { background: var(--tq-blue-bg); border-color: transparent; }
+.sv-tl-item.mail-fail .sv-tl-dot { background: var(--tq-red-bg); border-color: transparent; }
+.sv-tl-body { min-width: 0; padding-top: 4px; }
+.sv-tl-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; font-size: 13.5px; }
+.sv-tl-head time { font-size: 12px; color: var(--tq-muted); white-space: nowrap; }
+.sv-tl-meta { font-size: 12px; color: var(--tq-muted); margin-top: 1px; }
+.sv-tl-mail { font-size: 12.5px; margin-top: 3px; color: var(--tq-blue); }
+.sv-tl-item.mail-fail .sv-tl-mail { color: var(--tq-red); }
+.sv-tl-note { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--tq-card-2, var(--tq-field)); font-size: 13px; white-space: pre-wrap; }
+.sv-tl-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.sv-tl-chips span { padding: 3px 8px; border-radius: 999px; border: 1px solid var(--tq-line); font-size: 12px; color: var(--tq-muted); }
+.sv-tl-chips b { color: var(--tq-ink); }
+.sv-tl-chips .is-total { background: var(--tq-green-bg); border-color: transparent; }
+.sv-tl .sv-files { margin-top: 6px; }
+
+/* The employee's steps */
+.sv-quote-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.sv-quote-grid label { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: var(--tq-ink-2, var(--tq-ink)); }
+.sv-quote-grid label i { color: var(--tq-red); font-style: normal; }
+.sv-quote-preview { padding: 8px 12px; border-radius: 10px; background: var(--tq-green-bg); color: var(--tq-green); font-size: 13.5px; }
+.sv-quote-preview b { font-size: 15px; }
+.sv-step-action { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; }
+.sv-kind { min-width: 180px; }
 .sv-defaults { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: var(--tq-card-2); border: 1px solid var(--tq-line); font-size: 13px; }
 .sv-defaults-edit { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 .sv-defaults-edit label { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: var(--tq-ink-2); }
@@ -41,11 +94,9 @@
 .sv-reject label { font-size: 13px; font-weight: 700; }
 .sv-reject label i { color: var(--tq-red); font-style: normal; }
 .sv-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
-.sv-hist { margin-top: 6px; font-size: 12.5px; }
-.sv-hist summary { cursor: pointer; color: var(--tq-muted); }
-.sv-hist ul { margin: 6px 0 0; padding-inline-start: 18px; display: grid; gap: 3px; }
 @media (max-width: 640px) {
-  .sv-kind { margin-inline-start: 0; width: 100%; }
+  .sv-kind { width: 100%; }
+  .sv-steps li { min-width: 56px; font-size: 10.5px; }
   .sv-assign label { min-width: 0; width: 100%; }
 }
 .sv .tq-note.blue { background: var(--tq-blue-bg); border-color: transparent; color: var(--tq-blue); }

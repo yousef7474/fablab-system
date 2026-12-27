@@ -14,6 +14,10 @@ if (process.env.SENDGRID_API_KEY) sgMail.setApiKey(process.env.SENDGRID_API_KEY)
 
 const PRINT3D_NOTIFY_EMAIL = 'fablabspec@fablabsahsa.com';
 const SAR = (n) => `${Number(n || 0).toFixed(2)} ر.س`;
+const SL = require('../utils/serviceLog');
+const DAY_AR = (d) => (d ? new Date(`${String(d).slice(0, 10)}T12:00:00+03:00`).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Riyadh' }) : '');
+const COUNT_AR = (n, one, two, few, many) => (n === 1 ? one : n === 2 ? two : n <= 10 ? `${n} ${few}` : `${n} ${many}`);
+const HOURS_AR = (h) => { const n = Number(h); if (!Number.isFinite(n) || n <= 0) return ''; const H = Math.floor(n); const M = Math.round((n - H) * 60); return [H ? COUNT_AR(H, 'ساعة', 'ساعتان', 'ساعات', 'ساعة') : '', M ? COUNT_AR(M, 'دقيقة', 'دقيقتان', 'دقائق', 'دقيقة') : ''].filter(Boolean).join(' و') || 'أقل من ساعة'; };
 const fmtRequestNumber = (n) => n == null ? '—' : `P3D-${String(n).padStart(4, '0')}`;
 
 const _publicOrigin = () =>
@@ -317,6 +321,10 @@ exports.publicCreate = async (req, res) => {
 
     // The manager's feed: he assigns the request to an employee.
     try { require('./serviceAssignmentController').onSubmitted('print3d', r); } catch (e) { console.error('print3d assign notify:', e.message); }
+    SL.log('print3d', r.requestId, {
+      action: 'submitted', actor: { type: 'customer', name: r.customerName }, title: 'قدّم المستفيد طلب الطباعة',
+      data: { material: r.material, colorMode: r.colorMode, files: normalizedFiles.length, coupon: r.couponCode || null }
+    });
 
     // Emails — customer confirmation + admin notification. Fire and
     // forget so a slow SendGrid doesn't stall the submit response.
@@ -368,7 +376,8 @@ exports.publicCreate = async (req, res) => {
             </div>
           </div>
         </div>`;
-        await _sendMail(r.customerEmail, `تم استلام طلب الطباعة ${reqNo}`, customerHtml, `Print request ${reqNo} received`);
+        const cs = await _sendMail(r.customerEmail, `تم استلام طلب الطباعة ${reqNo}`, customerHtml, `Print request ${reqNo} received`);
+        SL.logEmail('print3d', r.requestId, { to: r.customerEmail, subject: `تم استلام طلب الطباعة ${reqNo}`, ok: cs.ok, reason: cs.reason });
 
         await r.update({ adminEmailSentAt: new Date(), customerEmailSentAt: new Date() });
       } catch (e) { console.error('print3d emails:', e); }
@@ -439,6 +448,11 @@ exports.publicDecide = async (req, res) => {
       patch.rejectedAt = new Date();
     }
     await r.update(patch);
+    SL.log('print3d', r.requestId, {
+      action: decision === 'accept' ? 'quote_accepted' : 'quote_rejected', actor: { type: 'customer', name: r.customerName },
+      title: decision === 'accept' ? 'وافق المستفيد على عرض السعر' : 'رفض المستفيد عرض السعر', note: patch.customerDecisionMessage,
+      data: { total: r.estimatedCost != null ? Number(r.estimatedCost) : null }
+    });
 
     // Notify admin of the customer's decision.
     process.nextTick(async () => {
@@ -819,16 +833,29 @@ exports.publicOptions = async (req, res) => {
 // admin overrides for material rate, setup fee, and multi-color fee
 // so the operator can tune the price for a specific job without
 // changing the global defaults.
-exports.quote = async (req, res) => {
-  try {
-    const { estimatedWeight, materialRate, setupFee, multiColorFee, sendEmail } = req.body || {};
-    const r = await Print3DRequest.findByPk(req.params.id);
-    if (!r) return res.status(404).json({ message: 'Not found' });
-
-    const w = Number(estimatedWeight);
-    if (!Number.isFinite(w) || w <= 0) {
-      return res.status(400).json({ message: 'estimatedWeight must be a positive number' });
-    }
+class QuoteError extends Error {
+  constructor(message, messageAr) { super(message); this.messageAr = messageAr; }
+}
+// The quote: the cost from the weight and rates, the estimated print time
+// and the expected ready date — e-mailed to the customer (accept / reject
+// link) unless sendEmail is false. Used by the staff page and by the
+// assigned employee («طلبات المتجر والطباعة»). Logged in «سجل العملية».
+const applyQuote = async (r, body, actor) => {
+  const { estimatedWeight, materialRate, setupFee, multiColorFee, sendEmail, printHours, readyBy } = body || {};
+  const w = Number(estimatedWeight);
+  if (!Number.isFinite(w) || w <= 0) throw new QuoteError('estimatedWeight must be a positive number', 'أدخل الوزن التقديري بالغرام');
+  let hours = null;
+  if (printHours !== undefined && printHours !== null && printHours !== '') {
+    hours = Number(printHours);
+    if (!Number.isFinite(hours) || hours <= 0 || hours > 2000) throw new QuoteError('printHours must be a positive number of hours', 'مدة الطباعة غير صحيحة (بالساعات)');
+    hours = Math.round(hours * 100) / 100;
+  }
+  let ready = null;
+  if (readyBy) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(readyBy))) throw new QuoteError('readyBy must be YYYY-MM-DD', 'موعد الجاهزية غير صحيح');
+    ready = String(readyBy);
+  }
+  {
 
     const rates = await _loadRates();
     // Layer any per-request overrides on top of the seeded defaults.
@@ -846,6 +873,9 @@ exports.quote = async (req, res) => {
     q.discountAmount = disc.discountAmount;
     q.estimatedCost = disc.estimatedCost;
     await r.update({
+      quoteToken: r.quoteToken || crypto.randomBytes(24).toString('hex'),
+      printHours: hours,
+      readyBy: ready,
       discountAmount: q.discountAmount,
       estimatedWeight: w,
       materialRate: q.materialRate,
@@ -883,6 +913,10 @@ exports.quote = async (req, res) => {
                   ${r.couponCode ? `<tr><td style="padding:8px 12px;color:#15803d">خصم ${r.discountPercent}% (كود <span dir="ltr">${esc(r.couponCode)}</span>):</td><td style="padding:8px 12px;color:#15803d;font-weight:700">− ${SAR(q.discountAmount)}</td></tr>` : ''}
                   <tr style="background:#0ea5e9;color:#fff"><td style="padding:12px;font-weight:800">الإجمالي:</td><td style="padding:12px;font-weight:800;font-size:16px">${Number(q.estimatedCost) === 0 ? 'مجاني' : SAR(q.estimatedCost)}</td></tr>
                 </table>
+                ${hours || ready ? `<table style="width:100%;font-size:13px;border-collapse:collapse;margin:0 0 12px;background:#f0f9ff;border-radius:8px">
+                  ${hours ? `<tr><td style="padding:8px 12px;color:#64748b;width:170px">مدة الطباعة التقديرية:</td><td style="padding:8px 12px;font-weight:700">${esc(HOURS_AR(hours))}</td></tr>` : ''}
+                  ${ready ? `<tr><td style="padding:8px 12px;color:#64748b">موعد الجاهزية المتوقع:</td><td style="padding:8px 12px;font-weight:700">${esc(DAY_AR(ready))} — بعد موافقتك على العرض</td></tr>` : ''}
+                </table>` : ''}
                 <div style="text-align:center;margin:22px 0">
                   <a href="${acceptUrl}" style="display:inline-block;background:#16a34a;color:#fff;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:800;margin-inline-end:8px">✓ موافقة على السعر</a>
                   <a href="${acceptUrl}" style="display:inline-block;background:#ef4444;color:#fff;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:800">✕ رفض السعر</a>
@@ -891,14 +925,37 @@ exports.quote = async (req, res) => {
               </div>
             </div>
           </div>`;
-          await _sendMail(r.customerEmail, `عرض سعر الطباعة ${reqNo} — ${Number(q.estimatedCost) === 0 ? 'مجاني' : SAR(q.estimatedCost)}`, html, `Quote for ${reqNo}: ${SAR(q.estimatedCost)}. Decide at ${acceptUrl}`);
-          await r.update({ customerEmailSentAt: new Date() });
+          const subject = `عرض سعر الطباعة ${reqNo} — ${Number(q.estimatedCost) === 0 ? 'مجاني' : SAR(q.estimatedCost)}`;
+          const sent = await _sendMail(r.customerEmail, subject, html, `Quote for ${reqNo}: ${SAR(q.estimatedCost)}. Decide at ${acceptUrl}`);
+          SL.logEmail('print3d', r.requestId, { to: r.customerEmail, subject, ok: sent.ok, reason: sent.reason, actor });
+          if (sent.ok) await r.update({ customerEmailSentAt: new Date() });
         } catch (e) { console.error('print3d quote email:', e); }
       });
     }
+    SL.log('print3d', r.requestId, {
+      action: 'quoted', actor,
+      title: `${sendEmail !== false ? 'أُرسل عرض السعر للمستفيد' : 'حُدّد عرض السعر (دون إرسال)'}: ${Number(q.estimatedCost) === 0 ? 'مجاني' : SAR(q.estimatedCost)}`,
+      data: {
+        weight: w, material: r.material, materialRate: q.materialRate, setupFee: q.setupFee, multiColorFee: q.multiColorFee,
+        subtotal: q.subtotal, coupon: r.couponCode || null, discountPercent: r.discountPercent || null, discountAmount: q.discountAmount,
+        total: q.estimatedCost, printHours: hours, readyBy: ready, emailed: sendEmail !== false
+      }
+    });
+    return r;
+  }
+};
+exports.applyQuote = applyQuote;
+exports.loadRates = () => _loadRates();
+exports.QuoteError = QuoteError;
 
+exports.quote = async (req, res) => {
+  try {
+    const r = await Print3DRequest.findByPk(req.params.id);
+    if (!r) return res.status(404).json({ message: 'Not found' });
+    await applyQuote(r, req.body, SL.actorOf(req));
     res.json(r);
   } catch (err) {
+    if (err instanceof QuoteError) return res.status(400).json({ message: err.message, messageAr: err.messageAr });
     console.error('print3d quote:', err);
     res.status(500).json({ message: 'Server error', detail: err.message });
   }
@@ -942,18 +999,26 @@ const _statusEmailHtml = (r, note) => {
   </div>`;
 };
 
-exports.updateStatus = async (req, res) => {
-  try {
-    const { status, adminNotes, notifyCustomer, includeNote } = req.body || {};
-    const allowed = ['submitted','quoted','accepted','rejected','printing','ready','completed','cancelled'];
-    if (!allowed.includes(status)) return res.status(400).json({ message: 'Invalid status' });
-    const r = await Print3DRequest.findByPk(req.params.id);
-    if (!r) return res.status(404).json({ message: 'Not found' });
+// A status change (staff page or the assigned employee), optionally
+// e-mailing the customer — logged in «سجل العملية» with the e-mail.
+const setStatus = async (r, { status, adminNotes, notifyCustomer, includeNote }, actor) => {
+  {
+    const from = r.status;
+    const prevNote = String(r.adminNotes || '').trim();
     const patch = { status };
     if (adminNotes !== undefined) patch.adminNotes = adminNotes;
     if (status === 'completed') patch.completedAt = new Date();
     if (status === 'cancelled') patch.cancelledAt = new Date();
     await r.update(patch);
+    const noteNow = String(r.adminNotes || '').trim();
+    const noteChanged = adminNotes !== undefined && noteNow !== prevNote;
+    if (from !== status || noteChanged) {
+      SL.log('print3d', r.requestId, {
+        action: 'status', actor, title: from !== status ? `الحالة: ${SL.statusAr('print3d', status)}` : 'ملاحظة على الطلب',
+        note: noteChanged || (notifyCustomer && includeNote) ? (noteNow || null) : null,
+        data: { from, to: status, noteToCustomer: !!(notifyCustomer && includeNote) }
+      });
+    }
 
     // Optional email to the customer, with the note only when asked.
     let emailSent = false;
@@ -962,16 +1027,31 @@ exports.updateStatus = async (req, res) => {
       const note = includeNote ? String(r.adminNotes || '').trim() : '';
       const [label] = STATUS_EMAIL[r.status] || [r.status];
       const reqNo = fmtRequestNumber(r.requestNumber);
+      const subject = `تحديث طلب الطباعة ${reqNo} — ${label}`;
       const sent = await _sendMail(
         r.customerEmail,
-        `تحديث طلب الطباعة ${reqNo} — ${label}`,
+        subject,
         _statusEmailHtml(r, note),
         `Print request ${reqNo}: ${r.status}${note ? `\n\n${note}` : ''}`
       );
+      SL.logEmail('print3d', r.requestId, { to: r.customerEmail, subject, ok: sent.ok, reason: sent.reason, actor });
       emailSent = sent.ok;
       emailError = sent.ok ? null : sent.reason;
       if (sent.ok) await r.update({ customerEmailSentAt: new Date() });
     }
+    return { emailSent, emailError };
+  }
+};
+exports.setStatus = setStatus;
+exports.P3D_STATUSES = ['submitted', 'quoted', 'accepted', 'rejected', 'printing', 'ready', 'completed', 'cancelled'];
+
+exports.updateStatus = async (req, res) => {
+  try {
+    const { status } = req.body || {};
+    if (!exports.P3D_STATUSES.includes(status)) return res.status(400).json({ message: 'Invalid status' });
+    const r = await Print3DRequest.findByPk(req.params.id);
+    if (!r) return res.status(404).json({ message: 'Not found' });
+    const { emailSent, emailError } = await setStatus(r, req.body || {}, SL.actorOf(req));
     // Same shape as GET /:id (no file bytes) + the email outcome.
     const out = _stripFileData(r);
     delete out.fileData;
@@ -986,7 +1066,7 @@ exports.markPaid = async (req, res) => {
   try {
     const r = await Print3DRequest.findByPk(req.params.id);
     if (!r) return res.status(404).json({ message: 'Not found' });
-    await r.update({ paidAt: new Date() });
+    await exports.markPaidFor(r, SL.actorOf(req));
     res.json(r);
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
@@ -1045,17 +1125,28 @@ exports.updateStaff = async (req, res) => {
 
 // The assigned employee finished the print (service assignment «الانتهاء»):
 // accepted / printing → ready, optionally emailing the customer.
-exports.markReady = async (r, notify) => {
+exports.markReady = async (r, notify, actor) => {
   if (!r || !['accepted', 'printing'].includes(r.status)) return false;
+  const from = r.status;
   await r.update({ status: 'ready' });
+  SL.log('print3d', r.requestId, { action: 'status', actor, title: `الحالة: ${SL.statusAr('print3d', 'ready')}`, data: { from, to: 'ready' } });
   if (notify && r.customerEmail) {
     try {
       const [label] = STATUS_EMAIL.ready || ['جاهز'];
       const reqNo = fmtRequestNumber(r.requestNumber);
-      const sent = await _sendMail(r.customerEmail, `تحديث طلب الطباعة ${reqNo} — ${label}`, _statusEmailHtml(r, ''), `Print request ${reqNo}: ready`);
+      const subject = `تحديث طلب الطباعة ${reqNo} — ${label}`;
+      const sent = await _sendMail(r.customerEmail, subject, _statusEmailHtml(r, ''), `Print request ${reqNo}: ready`);
+      SL.logEmail('print3d', r.requestId, { to: r.customerEmail, subject, ok: !!sent?.ok, reason: sent?.reason, actor });
       if (sent?.ok) await r.update({ customerEmailSentAt: new Date() });
     } catch (e) { console.error('print3d markReady email:', e.message); }
   }
   return true;
+};
+// Payment received (staff page or the assigned employee).
+exports.markPaidFor = async (r, actor) => {
+  const first = !r.paidAt;
+  await r.update({ paidAt: r.paidAt || new Date() });
+  if (first) SL.log('print3d', r.requestId, { action: 'paid', actor, title: `سُجّل الدفع${r.estimatedCost != null ? `: ${Number(r.estimatedCost) === 0 ? 'مجاني' : SAR(r.estimatedCost)}` : ''}` });
+  return first;
 };
 exports.fmtRequestNumber = fmtRequestNumber;
