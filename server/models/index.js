@@ -137,6 +137,7 @@ const ProjectSupportRequest = require('./ProjectSupportRequest');
 const { ProjectFollowUpEntry, ProjectFollowUpFile } = require('./ProjectFollowUp');
 const { ProjectFinanceRequest, ProjectInvoice } = require('./ProjectFinance');
 const PlatformYear = require('./PlatformYear');
+const { ApiClient, ApiAccessLog } = require('./ApiClient');
 const ProjectSupportQuota = require('./ProjectSupportQuota');
 const { ServiceAssignment, ServiceAssignmentFile } = require('./ServiceAssignment');
 const ServiceEvent = require('./ServiceEvent');
@@ -1795,6 +1796,8 @@ module.exports = {
   ProjectFinanceRequest,
   ProjectInvoice,
   PlatformYear,
+  ApiClient,
+  ApiAccessLog,
   ProjectSupportQuota,
   ServiceAssignment,
   ServiceAssignmentFile,

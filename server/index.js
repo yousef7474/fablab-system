@@ -130,6 +130,9 @@ app.use('/api/custody', require('./routes/custodyRoutes'));
 app.use('/api/staff-messages', require('./routes/staffMessageRoutes'));
 app.use('/api/executive-messages', require('./routes/executiveMessageRoutes'));
 app.use('/api/platform-years', require('./routes/platformYearRoutes'));
+// «ربط المنصات»: the external read-only data API (API key) and its management.
+app.use('/api/v1/external', require('./routes/externalApiRoutes'));
+app.use('/api/api-access', require('./routes/apiAccessRoutes'));
 app.use('/api/manager-review', require('./routes/managerReviewRoutes'));
 app.use('/api/chat', require('./routes/chatRoutes'));
 app.use('/api/workshop-requests', require('./routes/workshopRequestRoutes'));

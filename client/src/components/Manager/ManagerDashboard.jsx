@@ -34,6 +34,7 @@ import ManagerReview from './ManagerReview';
 import StaffMessages from './StaffMessages';
 import ExecutiveInbox from './ExecutiveInbox';
 import YearArchive from './YearArchive';
+import ApiAccess from './ApiAccess';
 import EmployeeChat from '../Chat/EmployeeChat';
 import NotificationsPanel, { useUnreadNotifications } from '../Tasks/NotificationsPanel';
 import '../Admin/Admin.css';
@@ -111,7 +112,7 @@ const ManagerDashboard = () => {
 
   // Valid tabs for URL persistence
   const [unreadNotifications, , setUnreadNotifications] = useUnreadNotifications(api, 'manager');
-  const validTabs = ['review', 'schedule', 'tasks', 'notifications', 'chat', 'staff-messages', 'executive', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'success-stories', 'year-calendar', 'years', 'settings'];
+  const validTabs = ['review', 'schedule', 'tasks', 'notifications', 'chat', 'staff-messages', 'executive', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'success-stories', 'year-calendar', 'years', 'api', 'settings'];
 
   // Get initial tab from URL, localStorage, or default to 'schedule'
   const getInitialTab = () => {
@@ -3004,6 +3005,17 @@ const ManagerDashboard = () => {
             {yearStatus?.canStartNext && <span className="tq-badge nav-badge" title={isRTL ? `يمكن بدء عام ${yearStatus.next}` : `Start ${yearStatus.next}`}>{yearStatus.overdue ? '!' : yearStatus.next}</span>}
           </button>
           <button
+            className={`nav-item ${activeTab === 'api' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('api'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
+            title={isRTL ? 'واجهة البيانات للمنصة الشريكة — للقراءة فقط' : 'Read-only data API for the partner platform'}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+            </svg>
+            {sidebarOpen && <span>{isRTL ? 'ربط المنصات (API)' : 'Platform API'}</span>}
+          </button>
+          <button
             className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
             onClick={() => { setActiveTab('settings'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
           >
@@ -3098,6 +3110,8 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'التقويم السنوي' : 'Year Calendar')
               : activeTab === 'years'
               ? (isRTL ? 'العام والأرشيف' : 'Year & archive')
+              : activeTab === 'api'
+              ? (isRTL ? 'ربط المنصات (API)' : 'Platform API')
               : (isRTL ? 'الإعدادات' : 'Settings')
             }</h1>
             <p>{activeTab === 'review'
@@ -3142,6 +3156,8 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'عرض التقويم السنوي والفعاليات' : 'View the yearly calendar and events')
               : activeTab === 'years'
               ? (isRTL ? 'أرقام العام وأهدافه، وبدء العام الجديد مع أرشفة السابق دون حذف أي بيانات' : 'The year live, its goals, and starting the next year')
+              : activeTab === 'api'
+              ? (isRTL ? 'مفاتيح المنصة الشريكة لقراءة بيانات المنصة، وسجل طلباتها ودليل الربط' : 'Keys for the partner platform, their access log and the integration guide')
               : (isRTL ? 'إدارة إعدادات الحساب واللغة' : 'Manage account and language settings')
             }</p>
             </div>
@@ -6417,6 +6433,8 @@ const ManagerDashboard = () => {
         {activeTab === 'year-calendar' && (
           <YearCalendar />
         )}
+
+        {activeTab === 'api' && <ApiAccess />}
 
         {activeTab === 'years' && <YearArchive onStatus={(st) => setYearStatus(y => ({ ...(y || {}), ...st }))} />}
 
