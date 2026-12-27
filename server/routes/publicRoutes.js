@@ -28,6 +28,11 @@ router.get('/overview/:token',                    overviewController.requireToke
 router.get('/overview/:token/calendar/events',    overviewController.requireToken, overviewController.calendarEvents);
 router.get('/overview/:token/calendar/holidays',  overviewController.requireToken, overviewController.calendarHolidays);
 router.get('/overview/:token/calendar/schedule',  overviewController.requireToken, overviewController.calendarSchedule);
+// «مراسلة المسؤول التنفيذي» from the overview page.
+const executiveMessages = require('../controllers/executiveMessageController');
+router.get('/overview/:token/messages',                 overviewController.requireToken, executiveMessages.publicList);
+router.post('/overview/:token/messages',                overviewController.requireToken, executiveMessages.publicSend);
+router.get('/overview/:token/messages/files/:fileId',   overviewController.requireToken, executiveMessages.publicFile);
 
 // Overtime approval — email-link flow. Manager clicks the link in
 // the notification, previews the request, and hits approve/reject

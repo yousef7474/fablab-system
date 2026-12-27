@@ -128,6 +128,7 @@ app.use('/api/consultations', require('./routes/consultationRoutes'));
 app.use('/api/decision-log', require('./routes/decisionLogRoutes'));
 app.use('/api/custody', require('./routes/custodyRoutes'));
 app.use('/api/staff-messages', require('./routes/staffMessageRoutes'));
+app.use('/api/executive-messages', require('./routes/executiveMessageRoutes'));
 app.use('/api/manager-review', require('./routes/managerReviewRoutes'));
 app.use('/api/chat', require('./routes/chatRoutes'));
 app.use('/api/workshop-requests', require('./routes/workshopRequestRoutes'));

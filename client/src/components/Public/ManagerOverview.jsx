@@ -4,6 +4,7 @@ import axios from 'axios';
 import { useTranslation } from 'react-i18next';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import YearCalendar from '../YearCalendar/YearCalendar';
+import ExecutiveMessenger from './ExecutiveMessenger';
 import '../../styles/fx.css';
 import './ManagerOverview.css';
 
@@ -268,6 +269,7 @@ const ManagerOverview = () => {
           {nav.map(([id, label]) => <a key={id} href={`#${id}`}>{label}</a>)}
         </nav>
         <div className="mo-top-actions">
+          <ExecutiveMessenger token={token} apiUrl={API_URL} isRTL={isRTL} t={t} />
           <span className="mo-readonly"><Icon d={I.eye} size={14} />{t('عرض فقط', 'View only')}</span>
           <button type="button" className="mo-icon-btn" onClick={() => load(true)} title={t('تحديث', 'Refresh')} aria-label={t('تحديث', 'Refresh')}>
             <span className={refreshing ? 'mo-spin' : ''}><Icon d={I.refresh} size={16} /></span>

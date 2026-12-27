@@ -1,0 +1,39 @@
+/* «رسائل المدير الأعلى» (ExecutiveInbox.jsx) — on the tk-* tokens. */
+.ei .mshare-bar { margin-bottom: 14px; }
+.ei-filters { margin-bottom: 14px; }
+.ei-filters b { margin-inline-start: 4px; font-size: 12px; opacity: .8; }
+.ei-list { display: grid; gap: 10px; }
+.ei-msg { border-radius: 18px; border: 1px solid var(--tk-line); background: var(--tk-panel); box-shadow: var(--tk-shadow-sm); overflow: hidden; border-inline-start: 4px solid var(--tk-cyan); }
+.ei-msg.pr-important { border-inline-start-color: var(--tk-amber); }
+.ei-msg.pr-urgent { border-inline-start-color: var(--tk-red); }
+.ei-msg.st-done { opacity: .9; border-inline-start-color: var(--tk-mint); }
+.ei-msg-head { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 14px 16px; border: 0; background: none; color: var(--tk-ink); font: inherit; text-align: start; cursor: pointer; }
+.ei-msg-head:hover { background: var(--tk-panel-2); }
+.ei-msg-head:focus-visible { outline: 2px solid var(--tk-red); outline-offset: -2px; }
+.ei-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--tk-red); box-shadow: 0 0 0 4px var(--tk-red-soft); }
+.ei-subject { font-size: 15px; font-weight: 800; flex: 1 1 220px; min-width: 0; }
+.ei-msg.st-new .ei-subject { color: var(--tk-ink); }
+.ei-meta { font-size: 12.5px; color: var(--tk-muted); }
+.ei-clip { font-size: 12.5px; color: var(--tk-muted); }
+.ei-msg-body { padding: 0 16px 16px; display: grid; gap: 12px; }
+.ei-text { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--tk-panel-2); font-size: 14.5px; line-height: 1.9; white-space: pre-wrap; color: var(--tk-ink); }
+.ei-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.ei-file { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--tk-line); background: var(--tk-panel-3); color: var(--tk-ink); font: inherit; font-size: 12.5px; cursor: pointer; }
+.ei-file small { color: var(--tk-muted); }
+.ei-file:hover { border-color: var(--tk-red); }
+.ei-facts { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--tk-muted); }
+.ei-facts b { color: var(--tk-ink-2); }
+.ei-warn { color: var(--tk-amber); }
+.ei-reply { padding: 12px 14px; border-radius: 12px; background: var(--tk-mint-soft); display: grid; gap: 4px; }
+.ei-reply b { font-size: 12.5px; color: var(--tk-mint); }
+.ei-reply p { margin: 0; font-size: 14px; line-height: 1.85; white-space: pre-wrap; color: var(--tk-ink); }
+.ei-reply small { font-size: 12px; color: var(--tk-muted); }
+.ei-compose { display: grid; gap: 6px; }
+.ei-compose > label { font-size: 12.5px; font-weight: 700; color: var(--tk-ink-2); }
+.ei-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ei-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--tk-ink-2); margin-inline-end: auto; }
+@media (max-width: 640px) {
+  .ei-msg-head { padding: 12px; }
+  .ei-msg-body { padding: 0 12px 12px; }
+  .ei-check { margin-inline-end: 0; flex-basis: 100%; }
+}

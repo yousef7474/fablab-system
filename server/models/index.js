@@ -138,6 +138,8 @@ const { ProjectFollowUpEntry, ProjectFollowUpFile } = require('./ProjectFollowUp
 const ProjectSupportQuota = require('./ProjectSupportQuota');
 const { ServiceAssignment, ServiceAssignmentFile } = require('./ServiceAssignment');
 const ServiceEvent = require('./ServiceEvent');
+const ExecutiveMessage = require('./ExecutiveMessage');
+const ExecutiveMessageFile = require('./ExecutiveMessageFile');
 const PushSubscription = require('./PushSubscription');
 
 MawhbaAttendance.belongsTo(MawhbaStudent, { foreignKey: 'studentId', as: 'student', constraints: false });
@@ -1788,6 +1790,8 @@ module.exports = {
   ServiceAssignment,
   ServiceAssignmentFile,
   ServiceEvent,
+  ExecutiveMessage,
+  ExecutiveMessageFile,
   PushSubscription,
   syncDatabase
 };
