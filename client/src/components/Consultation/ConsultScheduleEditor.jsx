@@ -171,7 +171,7 @@ const ConsultScheduleEditor = ({ api, base, data, onSaved, view }) => {
           <div className="tk-field">
             <label className="tk-lbl" htmlFor="cd-lead">أقرب موعد يمكن حجزه بعد</label>
             <span className="tk-affix" style={{ '--sfx': '44px' }}>
-              <input id="cd-lead" className="tk-in num" type="number" min={0} max={30} value={s.leadDays} onChange={(e) => set('leadDays', e.target.value === '' ? '' : Number(e.target.value))} />
+              <input id="cd-lead" className="tk-in num" type="number" min={1} max={30} value={s.leadDays} onChange={(e) => set('leadDays', e.target.value === '' ? '' : Number(e.target.value))} />
               <span className="sfx">أيام</span>
             </span>
             <p className="tk-hint">الرد على الطلب خلال 3 أيام عمل — يُفضّل ألا تقل عن 3.</p>

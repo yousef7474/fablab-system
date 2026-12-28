@@ -95,7 +95,7 @@ const readScheduleValue = (v = {}, { strict = false } = {}) => {
   const slotMin = clamp(int(v.slotMin, 60), 15, 240);
   const out = {
     slotMin,
-    leadDays: clamp(int(v.leadDays, 3), 0, 30),
+    leadDays: clamp(int(v.leadDays, 3), 1, 30), // never the same day
     horizonDays: clamp(int(v.horizonDays, 45), 7, 120),
     days: emptyDays(),
     blocked: [],

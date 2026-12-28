@@ -155,7 +155,16 @@ exports.validateUserInfo = async (req, res) => {
   }
 };
 
-// Get available time slots
+// Riyadh's date (YYYY-MM-DD) and minutes since midnight now.
+const riyadhNow = () => {
+  const d = new Date(Date.now() + 3 * 3600e3);
+  return { date: d.toISOString().slice(0, 10), minutes: d.getUTCHours() * 60 + d.getUTCMinutes() };
+};
+const toMinutes = (t) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+const CONSULTATIONS = ['In-person consultation', 'Online consultation'];
+
+// Get available time slots — never a day or a time that has passed, and
+// (consultation=1) not today: a consultation is booked a day ahead at least.
 exports.getAvailableSlots = async (req, res) => {
   try {
     const { section, date } = req.query;
@@ -164,7 +173,11 @@ exports.getAvailableSlots = async (req, res) => {
       return res.status(400).json({ message: 'Section and date are required' });
     }
 
-    const availableSlots = await getAvailableTimeSlots(section, date);
+    const now = riyadhNow();
+    const day = String(date).slice(0, 10);
+    if (day < now.date || (req.query.consultation && day === now.date)) return res.json({ slots: [] });
+    let availableSlots = await getAvailableTimeSlots(section, day);
+    if (day === now.date) availableSlots = availableSlots.filter(s => toMinutes(s.time) > now.minutes);
     res.json({ slots: availableSlots });
   } catch (error) {
     console.error('Error getting available slots:', error);
@@ -241,6 +254,25 @@ exports.createRegistration = async (req, res) => {
         message: 'Choose either an in-person or an online consultation, not both',
         messageAr: 'اختر الاستشارة الحضورية أو الاستشارة عن بعد — لا يمكن الجمع بينهما'
       });
+    }
+
+    // No day or time that has passed; a consultation from tomorrow on.
+    {
+      const now = riyadhNow();
+      for (const [d, t] of [[appointmentDate, appointmentTime], [startDate, startTime], [visitDate, visitStartTime]]) {
+        if (!d) continue;
+        const day = String(d).slice(0, 10);
+        if (day < now.date) {
+          return res.status(400).json({ code: 'PAST_TIME', message: 'The chosen date has passed', messageAr: 'التاريخ المختار مضى — اختر تاريخًا قادمًا' });
+        }
+        if (day === now.date && toMinutes(t) != null && toMinutes(t) <= now.minutes) {
+          return res.status(400).json({ code: 'PAST_TIME', message: 'The chosen time has passed', messageAr: 'هذا الوقت مضى — اختر وقتًا قادمًا' });
+        }
+      }
+      const consult = Array.isArray(requiredServices) && requiredServices.some(s => CONSULTATIONS.includes(s));
+      if (consult && appointmentDate && String(appointmentDate).slice(0, 10) <= now.date) {
+        return res.status(400).json({ code: 'CONSULT_LEAD', message: 'A consultation is booked a day ahead at least', messageAr: 'تُحجز الاستشارة قبل يوم على الأقل — اختر موعدًا من الغد فصاعدًا' });
+      }
     }
 
     // Create or get user

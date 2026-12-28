@@ -8,6 +8,14 @@ import './DateTimeSelection.studio.css';
 // Entity (كيان) books a meeting the same way as a beneficiary.
 const APPOINTMENT_TYPES = ['Beneficiary', 'Talented', 'Visitor', 'Entity'];
 
+const CONSULTATIONS = ['In-person consultation', 'Online consultation'];
+// Riyadh's date and minutes now — the platform's clock.
+const riyadhNow = () => {
+  const d = new Date(Date.now() + 3 * 3600e3);
+  return { date: d.toISOString().slice(0, 10), minutes: d.getUTCHours() * 60 + d.getUTCMinutes() };
+};
+const minutesOf = (t) => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + (m || 0); };
+
 // Helper function to format time as AM/PM
 const formatTimeAMPM = (time24) => {
   if (!time24) return '';
@@ -29,6 +37,8 @@ const DateTimeSelection = ({ formData, onChange, onNext, onBack }) => {
   const [workingHours, setWorkingHours] = useState({ startTime: '11:00', endTime: '19:00', workingDays: [0, 1, 2, 3, 4] });
   const [activeOverrides, setActiveOverrides] = useState([]);
   const [effectiveHours, setEffectiveHours] = useState(null);
+  // A consultation is booked a day ahead at least.
+  const isConsultation = (formData.requiredServices || []).some(s => CONSULTATIONS.includes(s));
 
   const handleChange = (field, value) => {
     onChange({ [field]: value });
@@ -41,7 +51,7 @@ const DateTimeSelection = ({ formData, onChange, onNext, onBack }) => {
     setLoadingSlots(true);
     try {
       const response = await api.get('/registration/available-slots', {
-        params: { section: formData.fablabSection, date }
+        params: { section: formData.fablabSection, date, ...(isConsultation ? { consultation: 1 } : {}) }
       });
       setAvailableSlots(response.data.slots || []);
     } catch (error) {
@@ -50,7 +60,7 @@ const DateTimeSelection = ({ formData, onChange, onNext, onBack }) => {
     } finally {
       setLoadingSlots(false);
     }
-  }, [formData.fablabSection]);
+  }, [formData.fablabSection, isConsultation]);
 
   useEffect(() => {
     const date = formData.appointmentDate || formData.visitDate;
@@ -186,11 +196,8 @@ const DateTimeSelection = ({ formData, onChange, onNext, onBack }) => {
     return false;
   };
 
-  const getMinDate = () => {
-    const today = new Date();
-    // Allow same-day registration
-    return today.toISOString().split('T')[0];
-  };
+  // Today (Riyadh) — a past day is never offered.
+  const getMinDate = () => riyadhNow().date;
 
   // Check if a date is a working day (dynamic from settings, with override support)
   const isWorkingDay = (date) => {
@@ -252,6 +259,10 @@ const DateTimeSelection = ({ formData, onChange, onNext, onBack }) => {
 
     // Check basic conditions: today or future date and working day
     if (dateToCheck < today || !isWorkingDay(date)) return false;
+    // Riyadh's calendar: no past day; a consultation from tomorrow on.
+    const day = formatDateForInput(date);
+    const now = riyadhNow().date;
+    if (day < now || (isConsultation && day === now)) return false;
 
     // Check if date falls within a section deactivation period
     if (isDateInDeactivationPeriod(date)) return false;
@@ -358,6 +369,11 @@ const DateTimeSelection = ({ formData, onChange, onNext, onBack }) => {
     { value: 120, labelEn: '2 hours', labelAr: 'ساعتان' }
   ];
 
+  // Today's times that have passed are never offered.
+  const slotDay = formData.appointmentDate || formData.visitDate;
+  const nowR = riyadhNow();
+  const shownSlots = availableSlots.filter(s => slotDay !== nowR.date || minutesOf(s.time) > nowR.minutes);
+
   return (
     <div className="datetime-selection">
       <h2 className="step-title">
@@ -369,6 +385,11 @@ const DateTimeSelection = ({ formData, onChange, onNext, onBack }) => {
           : `Working hours: ${(() => { const dayNamesEn = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']; const sorted = [...workingHours.workingDays].sort(); return sorted.length > 0 ? `${dayNamesEn[sorted[0]]} - ${dayNamesEn[sorted[sorted.length-1]]}` : ''; })()}, `}
         <bdi dir="ltr">{formatTimeAMPM(workingHours.startTime)} - {formatTimeAMPM(workingHours.endTime)}</bdi>
       </p>
+      {isConsultation && (
+        <p className="step-description" role="note">
+          {isRTL ? '📅 تُحجز الاستشارة قبل يوم على الأقل — أقرب موعد متاح من الغد.' : '📅 Consultations are booked at least a day ahead — the earliest is tomorrow.'}
+        </p>
+      )}
 
       {/* Calendar View for appointment types */}
       {[...APPOINTMENT_TYPES, 'FABLAB Visit'].includes(formData.applicationType) && (
@@ -578,9 +599,9 @@ const DateTimeSelection = ({ formData, onChange, onNext, onBack }) => {
                   <div className="loading-spinner"></div>
                   <span>{isRTL ? 'جاري تحميل المواعيد...' : 'Loading available times...'}</span>
                 </div>
-              ) : availableSlots.length > 0 ? (
+              ) : shownSlots.length > 0 ? (
                 <div className="time-slots-grid">
-                  {availableSlots.map((slot) => {
+                  {shownSlots.map((slot) => {
                     const isSelected = formData.appointmentTime === slot.time ||
                       formData.visitStartTime === slot.time ||
                       formData.visitEndTime === slot.time;
