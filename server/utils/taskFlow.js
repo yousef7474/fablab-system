@@ -67,6 +67,20 @@ const isPastDue = (t, now = riyadhNow()) => {
 const assignerOf = (t) => t.assignerType
   || (t.createdById ? 'admin' : t.createdByEmployeeId && t.createdByEmployeeId !== t.employeeId ? 'employee' : 'self');
 
+/** Assigned by the manager or by project management (the PM). */
+const byLead = (t) => ['admin', 'pm'].includes(assignerOf(t));
+
+/** The employee says it is done but the assigner has not confirmed yet. */
+const isAwaitingConfirmation = (t) => t.employeeProgress === 'completed' && !FINAL.includes(t.status)
+  && (t.employeeCanChangeStatus === false || byLead(t));
+
+/**
+ * Finishing a task the manager / PM assigned after its deadline does not
+ * close it: it stays «متأخرة», the completion waits for the assigner's
+ * confirmation, and they (not the employee) hear about it.
+ */
+const finishesLate = (t, now = riyadhNow()) => byLead(t) && (t.status === 'overdue' || isPastDue(t, now));
+
 /** Feeds that show an update about this task. */
 const feedsOf = (t) => {
   const a = assignerOf(t);
@@ -201,7 +215,20 @@ const emailProgressReturn = (t, employee, by) => mail(employee?.email, `↩ لم
   ${quote('الملاحظات', t.completionReturnNote, '#b45309', '#fffbeb')}
   <p>أكملها ثم حدّث حالتك إلى «مكتملة» من «المهام» في لوحة الموظف.</p>`, '#b45309');
 
-/** «متأخرة» → the employee. */
+/** «متأخرة» on a task the manager / PM assigned → them, not the employee. */
+const emailOverdueLead = (t, to, employee) => mail(to?.email, `⏰ مهمة متأخرة: ${t.title} — ${employee?.name || 'الموظف'}`, `
+  <p>مرحباً <b>${esc(to?.name)}</b>،</p>
+  <p>انتهى موعد المهمة التي أسندتها إلى <b>${esc(employee?.name || 'الموظف')}</b> ولم تُسجَّل مكتملة، فأصبحت حالتها <b style="color:#b45309">«متأخرة»</b>. تبقى كذلك حتى تؤكد إكمالها من «المهام».</p>
+  ${taskBox(t, '#b45309')}`, '#b45309');
+
+/** A late task finished by the employee, still unconfirmed → the assigner, once a day. */
+const emailConfirmReminder = (t, to, employee) => mail(to?.email, `⏳ تذكير: ${employee?.name || 'الموظف'} أنهى مهمة متأخرة بانتظار تأكيدك — ${t.title}`, `
+  <p>مرحباً <b>${esc(to?.name)}</b>،</p>
+  <p>أبلغ <b>${esc(employee?.name || 'الموظف')}</b> بإنجاز هذه المهمة بعد موعدها، وما زالت <b style="color:#b45309">«متأخرة»</b> بانتظار تأكيدك. أكّد الإكمال النهائي أو أعدها له («لم تكتمل بعد») من «المهام».</p>
+  ${taskBox(t, '#b45309')}
+  ${quote('ملاحظة الموظف', t.employeeProgressNote)}`, '#b45309');
+
+/** «متأخرة» → the employee (their own / a colleague's task). */
 const emailOverdue = (t, employee) => mail(employee?.email, `⏰ مهمة متأخرة: ${t.title}`, `
   <p>مرحباً <b>${esc(employee?.name)}</b>،</p>
   <p>انتهى الموعد المحدد لهذه المهمة ولم تُسجَّل مكتملة بعد، فأصبحت حالتها <b style="color:#b45309">«متأخرة»</b>. أكملها وحدّث حالتها من «المهام» في لوحة الموظف.</p>
@@ -232,9 +259,39 @@ const markOverdue = async () => {
     await t.update({ status: 'overdue', overdueNotifiedAt: t.overdueNotifiedAt || new Date() });
     n++;
     if (first) {
-      emailOverdue(t, t.assignee).catch(() => {});
+      // Assigned by the manager / PM: the reminder is theirs, not the employee's.
+      if (byLead(t)) assignerContact(t).then(to => emailOverdueLead(t, to, t.assignee)).catch(() => {});
+      else emailOverdue(t, t.assignee).catch(() => {});
       notify(t, { type: 'task_overdue', tone: 'bad', actorName: t.assignee?.name, title: `⏰ مهمة متأخرة: ${t.title}`, body: `${t.assignee?.name || 'الموظف'} — انتهى موعدها ${whenText(t)} ولم تكتمل.` });
     }
+  }
+  return n;
+};
+
+/** Late tasks the employee finished, unconfirmed for a day: remind the assigner (once a day). */
+const remindLeads = async () => {
+  const { Task, Employee } = lazy();
+  const dayAgo = new Date(Date.now() - 24 * 3600e3);
+  const rows = await Task.findAll({
+    where: {
+      status: 'overdue', employeeProgress: 'completed', acceptance: { [Op.ne]: 'rejected' },
+      employeeProgressAt: { [Op.lte]: dayAgo },
+      [Op.or]: [{ leadRemindedAt: null }, { leadRemindedAt: { [Op.lte]: dayAgo } }]
+    },
+    include: [{ model: Employee, as: 'assignee', attributes: ['employeeId', 'name', 'email'] }],
+    limit: 200
+  });
+  let n = 0;
+  for (const t of rows) {
+    if (!byLead(t)) continue;
+    await t.update({ leadRemindedAt: new Date() });
+    n++;
+    assignerContact(t).then(to => emailConfirmReminder(t, to, t.assignee)).catch(() => {});
+    notify(t, {
+      type: 'task_confirm_reminder', tone: 'warn', actorName: t.assignee?.name,
+      title: `⏳ تذكير: ${t.assignee?.name || 'الموظف'} أنهى «${t.title}» بعد موعدها — بانتظار تأكيدك`,
+      body: 'تبقى «متأخرة» حتى تؤكد الإكمال أو تعيدها له من «المهام».'
+    });
   }
   return n;
 };
@@ -271,7 +328,10 @@ const shape = (t, { co = [], viewerId = null } = {}) => {
     employeeProgressAt: t.employeeProgressAt || null,
     employeeProgressNote: t.employeeProgressNote || null,
     // Reported done, the assigner has not confirmed yet.
-    awaitingConfirmation: t.employeeCanChangeStatus === false && t.employeeProgress === 'completed' && !FINAL.includes(t.status),
+    awaitingConfirmation: isAwaitingConfirmation(t),
+    // Finished after its deadline (the manager / PM confirmed it late, or it
+    // is still «متأخرة» waiting for them).
+    completedLate: t.status === 'completed' && !!t.overdueNotifiedAt,
     completionReturnNote: t.completionReturnNote || null,
     completionReturnedAt: t.completionReturnedAt || null,
     statusNote: t.statusNote,
@@ -311,7 +371,7 @@ const blocksByDefault = (body) => (body.blocksCalendar !== undefined ? !!body.bl
 
 module.exports = {
   STATUS_AR, ACCEPTANCE_AR, PROGRESS_AR, FINAL, OPEN, ALL_STATUSES,
-  riyadhNow, taskDays, isPastDue, assignerOf, feedsOf, assignerContact,
-  notify, mail, whenText, emailAssigned, emailResponse, emailStatus, emailOverdue, emailProgress, emailProgressReturn,
-  markOverdue, shape, groupsOf, blocksByDefault, ds, hm
+  riyadhNow, taskDays, isPastDue, assignerOf, feedsOf, assignerContact, byLead, isAwaitingConfirmation, finishesLate,
+  notify, mail, whenText, emailAssigned, emailResponse, emailStatus, emailOverdue, emailOverdueLead, emailProgress, emailProgressReturn,
+  markOverdue, remindLeads, shape, groupsOf, blocksByDefault, ds, hm
 };

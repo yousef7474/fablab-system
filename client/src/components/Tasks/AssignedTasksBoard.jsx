@@ -55,14 +55,14 @@ const PersonRow = ({ r, canSet, onStatus, onRemove, onReturn, busy }) => {
   const st = STATUS[r.status] || STATUS.pending;
   // Only the assigner closes it: the employee's own progress.
   const pr = !r.employeeCanChangeStatus && r.acceptance === 'accepted' && r.employeeProgress ? PROGRESS[r.employeeProgress] : null;
-  const confirmed = !r.employeeCanChangeStatus && r.status === 'completed' && r.employeeProgress === 'completed';
+  const confirmed = r.status === 'completed' && r.employeeProgress === 'completed';
   return (
     <div className={`tq-person ${r.awaitingConfirmation ? 'confirm' : ''}`}>
       <span className="name">{r.assignee?.name || '—'}</span>
       <span className="tq-badges">
         {r.acceptance !== 'accepted'
           ? <Pill tone={acc.tone}>{acc.icon} {acc.label}</Pill>
-          : <Pill tone={st.tone}>{st.icon} {st.label}{confirmed ? ' — مؤكَّدة' : ''}</Pill>}
+          : <Pill tone={st.tone}>{st.icon} {st.label}{confirmed ? ' — مؤكَّدة' : ''}{r.completedLate ? ' (بعد الموعد)' : ''}</Pill>}
         {pr && !confirmed && <Pill tone={pr.tone} title={r.employeeProgressAt ? `حدّثها الموظف ${timeAgo(r.employeeProgressAt)}` : ''}>الموظف: {pr.icon} {pr.label}</Pill>}
         {r.dayCount > 1 && r.acceptance === 'accepted' && <Pill tone="outline" title="الأيام المنجزة">{r.daysDone}/{r.dayCount} أيام</Pill>}
       </span>
@@ -71,7 +71,7 @@ const PersonRow = ({ r, canSet, onStatus, onRemove, onReturn, busy }) => {
         {r.responseNote && <>ملاحظة الموظف: {r.responseNote}</>}
         {r.statusNote && <>{(r.responseNote || r.responseReason) ? ' · ' : ''}آخر تحديث: {r.statusNote}</>}
         {pr && !confirmed && r.employeeProgressNote && <>{(r.responseNote || r.responseReason || r.statusNote) ? ' · ' : ''}مع التحديث: {r.employeeProgressNote}</>}
-        {r.awaitingConfirmation && <span className="ask">أبلغ الموظف بإكمالها{r.employeeProgressAt ? ` ${timeAgo(r.employeeProgressAt)}` : ''} — تحقق ثم أكّد الإكمال النهائي.</span>}
+        {r.awaitingConfirmation && <span className="ask">أبلغ الموظف بإكمالها{r.status === 'overdue' ? ' بعد موعدها' : ''}{r.employeeProgressAt ? ` ${timeAgo(r.employeeProgressAt)}` : ''} — {r.status === 'overdue' ? 'تبقى «متأخرة» حتى تتحقق وتؤكد الإكمال النهائي.' : 'تحقق ثم أكّد الإكمال النهائي.'}</span>}
         {!r.awaitingConfirmation && r.completionReturnNote && !confirmed && <span className="back">أعدتها: {r.completionReturnNote}</span>}
       </span>
       <span className="ctl">

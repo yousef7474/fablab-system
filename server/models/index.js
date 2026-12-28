@@ -1081,6 +1081,7 @@ const syncDatabase = async () => {
       await sequelize.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS "employeeProgressNote" TEXT`);
       await sequelize.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS "completionReturnNote" TEXT`);
       await sequelize.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS "completionReturnedAt" TIMESTAMP WITH TIME ZONE`);
+      await sequelize.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS "leadRemindedAt" TIMESTAMP WITH TIME ZONE`);
     } catch (migrationError) {
       if (!/does not exist/i.test(migrationError.message)) {
         console.log('tasks.employeeProgress migration note:', migrationError.message);

@@ -94,6 +94,9 @@ const Task = sequelize.define('Task', {
   dayChecks: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
   statusNote: { type: DataTypes.TEXT, allowNull: true },
   overdueNotifiedAt: { type: DataTypes.DATE, allowNull: true },
+  // A late task the employee finished, still waiting for the manager / PM
+  // to confirm: when they were last reminded (once a day).
+  leadRemindedAt: { type: DataTypes.DATE, allowNull: true },
   reminderSent: {
     type: DataTypes.BOOLEAN,
     defaultValue: false,

@@ -92,7 +92,8 @@ const TaskCard = ({ t, api, onChanged, onRespond }) => {
     setBusy(true);
     try {
       const { data } = await api.patch(`/employee/my-tasks/${t.taskId}/status`, { status });
-      if (data.awardedRating) toast.success('أحسنت! اكتملت المهمة ومُنحت نقطة');
+      if (data.lateReported) toast.info(`أُبلغ ${confirmerText(t)} بإنجازها — تبقى «متأخرة» لأنها بعد موعدها، حتى يؤكد الإكمال`, { autoClose: 7000 });
+      else if (data.awardedRating) toast.success('أحسنت! اكتملت المهمة ومُنحت نقطة');
       else if (data.becameOverdue) toast.warn('انتهى موعد المهمة، فحالتها «متأخرة» حتى تكتمل');
       else toast.success(`الحالة: ${STATUS[data.task?.status]?.label || ''}`);
       onChanged(data.task);
@@ -106,7 +107,8 @@ const TaskCard = ({ t, api, onChanged, onRespond }) => {
     setBusy(true);
     try {
       const { data } = await api.patch(`/employee/my-tasks/${t.taskId}/days`, { date, done });
-      if (data.awardedRating) toast.success('أنجزت كل أيام المهمة — اكتملت ومُنحت نقطة');
+      if (data.lateReported) toast.info(`أنجزت كل الأيام — أُبلغ ${confirmerText(t)}، وتبقى «متأخرة» حتى يؤكد الإكمال`, { autoClose: 7000 });
+      else if (data.awardedRating) toast.success('أنجزت كل أيام المهمة — اكتملت ومُنحت نقطة');
       onChanged(data.task);
     } catch (err) {
       toast.error(errText(err, 'تعذّر حفظ اليوم'));
@@ -127,7 +129,7 @@ const TaskCard = ({ t, api, onChanged, onRespond }) => {
   };
 
   const st = t.acceptance === 'rejected' ? ACCEPTANCE.rejected : t.acceptance === 'awaiting' ? ACCEPTANCE.awaiting
-    : t.awaitingConfirmation ? { label: 'بانتظار تأكيد الإكمال', tone: 'amber', icon: '⏳' }
+    : t.awaitingConfirmation ? (t.status === 'overdue' ? { label: 'متأخرة — بانتظار تأكيد الإكمال', tone: 'red', icon: '⏳' } : { label: 'بانتظار تأكيد الإكمال', tone: 'amber', icon: '⏳' })
       : STATUS[t.status] || STATUS.pending;
   return (
     <article className={`tq-card b-${b}`}>
@@ -142,10 +144,19 @@ const TaskCard = ({ t, api, onChanged, onRespond }) => {
         </div>
         <div className="tq-badges">
           <Pill tone={st.tone}>{st.icon} {st.label}</Pill>
+          {t.completedLate && <Pill tone="amber" title="اكتملت بعد موعدها">بعد الموعد</Pill>}
           {reports && t.employeeProgress && !t.awaitingConfirmation && <Pill tone={PROGRESS[t.employeeProgress]?.tone || 'slate'} title="حالتك التي يراها من أسند المهمة">حالتي: {PROGRESS[t.employeeProgress]?.label}</Pill>}
           {t.priority && <Pill tone={`outline`}>{PRIORITY[t.priority]?.label || t.priority}</Pill>}
         </div>
       </div>
+
+      {/* A late task the manager / PM assigned: finishing it does not close it. */}
+      {t.employeeCanChangeStatus && accepted && t.awaitingConfirmation && (
+        <div className="tq-note amber">✓ أبلغتَ بإنجازها {t.employeeProgressAt ? timeAgo(t.employeeProgressAt) : ''} بعد موعدها — تبقى «متأخرة» لأن {confirmerText(t)} أسندها، حتى يؤكد الإكمال النهائي.</div>
+      )}
+      {t.employeeCanChangeStatus && accepted && !t.awaitingConfirmation && t.completionReturnNote && !['completed', 'cancelled', 'uncompleted'].includes(t.status) && (
+        <div className="tq-note amber"><b>↩ لم تكتمل بعد — أعادها {confirmerText(t)}{t.completionReturnedAt ? ` ${timeAgo(t.completionReturnedAt)}` : ''}: </b>{t.completionReturnNote}</div>
+      )}
 
       {reports && (
         <div className="tq-progress">
@@ -219,7 +230,7 @@ const TaskCard = ({ t, api, onChanged, onRespond }) => {
         {canChange && t.status !== 'in_progress' && t.status !== 'completed' && t.status !== 'overdue' && (
           <button type="button" className="tq-btn blue sm" disabled={busy} onClick={() => setStatus('in_progress')}>▶ قيد التنفيذ</button>
         )}
-        {canChange && t.status !== 'completed' && (
+        {canChange && t.status !== 'completed' && !t.awaitingConfirmation && (
           <button type="button" className="tq-btn ok sm" disabled={busy} onClick={() => setStatus('completed')}>✓ مكتملة</button>
         )}
         {canChange && t.status === 'completed' && (

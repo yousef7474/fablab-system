@@ -78,6 +78,25 @@ const applyStatus = async (task, status, { actor, note = null, byAssigner = fals
 
 // ─────────────── My tasks ───────────────
 
+/**
+ * The employee finished a task the manager / PM assigned, after its
+ * deadline: it stays «متأخرة» and the completion waits for the assigner
+ * (who gets the notice and the email; «تأكيد الإكمال» / «لم تكتمل بعد»).
+ */
+const reportLateDone = async (task, name, note = null) => {
+  await task.update({
+    status: 'overdue', overdueNotifiedAt: task.overdueNotifiedAt || new Date(),
+    employeeProgress: 'completed', employeeProgressAt: new Date(), employeeProgressNote: note,
+    completionReturnNote: null, completionReturnedAt: null, leadRemindedAt: null
+  });
+  F.notify(task, {
+    type: 'task_progress', tone: 'warn', actorName: name,
+    title: `${name} أنهى مهمة متأخرة — بانتظار تأكيدك: ${task.title}`,
+    body: [`انتهى موعدها ${F.whenText(task)}`, note && `ملاحظة: ${note}`, 'تبقى «متأخرة» حتى تؤكد الإكمال أو تعيدها له من «المهام».'].filter(Boolean).join(' · ')
+  });
+  F.emailProgress(task, name).catch(() => {});
+};
+
 exports.getMyTasks = async (req, res) => {
   try {
     const where = { employeeId: req.employee.employeeId };
@@ -136,9 +155,19 @@ exports.updateMyTaskStatus = async (req, res) => {
     // The employee moves a task forward; «متأخرة» is set by the system.
     const allowed = self ? ['pending', 'in_progress', 'completed', 'pending_review', 'cancelled'] : ['pending', 'in_progress', 'completed'];
     if (!allowed.includes(status)) return bad(res, 400, 'Invalid status', 'حالة غير صالحة');
-    if (['pending', 'in_progress'].includes(status) && F.isPastDue(task)) status = 'overdue';
+    const note = clean(req.body?.note, 2000) || null;
 
-    const r = await applyStatus(task, status, { actor: req.employee.name, note: clean(req.body?.note, 2000) || null });
+    // Late, assigned by the manager / PM: stays «متأخرة» until they confirm.
+    if (status === 'completed' && !self && F.finishesLate(task)) {
+      if (F.isAwaitingConfirmation(task) && !note) return res.json({ task: await one(task.taskId, req.employee.employeeId), lateReported: true });
+      await reportLateDone(task, req.employee.name, note);
+      return res.json({ task: await one(task.taskId, req.employee.employeeId), lateReported: true });
+    }
+    if (['pending', 'in_progress'].includes(status) && F.isPastDue(task)) status = 'overdue';
+    // Taking back a completion they reported (still waiting for the assigner).
+    if (status !== 'completed' && F.isAwaitingConfirmation(task)) await task.update({ employeeProgress: 'in_progress', employeeProgressAt: new Date() });
+
+    const r = await applyStatus(task, status, { actor: req.employee.name, note });
     res.json({
       task: await one(task.taskId, req.employee.employeeId),
       ratingMessage: r.rating, awardedRating: r.rating === 'awarded', deductedRating: r.rating === 'deducted',
@@ -203,7 +232,7 @@ const returnProgress = async (task, { note, by }) => {
 };
 const readReturn = (req, res, task) => {
   if (!task) { bad(res, 404, 'Task not found', 'المهمة غير موجودة'); return null; }
-  if (!(task.employeeCanChangeStatus === false && task.employeeProgress === 'completed' && !F.FINAL.includes(task.status))) {
+  if (!F.isAwaitingConfirmation(task)) {
     bad(res, 409, 'Nothing to send back', 'لم يُبلغ الموظف بإكمال هذه المهمة');
     return null;
   }
@@ -246,7 +275,13 @@ exports.checkDay = async (req, res) => {
     const doneCount = days.filter(d => checks[d]?.done).length;
     const name = req.employee.name;
     let rating = null;
-    if (task.employeeCanChangeStatus !== false) {
+    let lateReported = false;
+    const selfTask = task.createdByEmployeeId === req.employee.employeeId && F.assignerOf(task) === 'self';
+    if (task.employeeCanChangeStatus !== false && doneCount === days.length && task.status !== 'completed' && !selfTask && F.finishesLate(task)) {
+      // Every day done, but late on a manager / PM task: waits for them.
+      if (!F.isAwaitingConfirmation(task)) await reportLateDone(task, name);
+      lateReported = true;
+    } else if (task.employeeCanChangeStatus !== false) {
       // Every day done → «مكتملة»; the first day done → «قيد التنفيذ».
       let next = null;
       if (doneCount === days.length && task.status !== 'completed') next = 'completed';
@@ -257,7 +292,7 @@ exports.checkDay = async (req, res) => {
     if (done && doneCount < days.length) {
       F.notify(task, { type: 'task_day', actorName: name, tone: 'info', title: `${name} أنجز يوم ${date} من «${task.title}»`, body: `${doneCount} من ${days.length} أيام` });
     }
-    res.json({ task: await one(task.taskId, req.employee.employeeId), awardedRating: rating === 'awarded' });
+    res.json({ task: await one(task.taskId, req.employee.employeeId), awardedRating: rating === 'awarded', lateReported });
   } catch (error) {
     console.error('Check task day error:', error);
     res.status(500).json({ message: 'Server error' });
