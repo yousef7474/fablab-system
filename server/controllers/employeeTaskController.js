@@ -286,6 +286,17 @@ exports.createMyTask = async (req, res) => {
       ? await Employee.findAll({ where: { employeeId: { [Op.in]: colleagueIds }, isActive: true } })
       : [];
     if (colleagues.length !== colleagueIds.length) return bad(res, 404, 'Employee not found', 'أحد الموظفين المختارين غير موجود');
+    // Overlaps with other tasks or approved execution-plan time (sessions,
+    // the planned workshops): shown first, created only once confirmed.
+    if (!b.confirmConflicts) {
+      const conflicts = await require('./taskController').findConflicts({
+        employeeIds: [...(includeSelf ? [me.employeeId] : []), ...colleagueIds],
+        dueDate: b.dueDate, dueDateEnd: b.dueDateEnd || null, dueTime: b.dueTime || null, dueTimeEnd: b.dueTimeEnd || null
+      });
+      if (conflicts.length) {
+        return res.status(409).json({ conflicts, message: 'Conflicts found', messageAr: 'يتعارض وقت المهمة مع مهام أو وقت معتمد في الخطة التنفيذية' });
+      }
+    }
 
     const base = {
       title,

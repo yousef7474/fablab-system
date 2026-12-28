@@ -14,11 +14,14 @@ const TaskFormModal = ({ api, theme, mode = 'employee', onClose, onCreated }) =>
   const [isPM, setIsPM] = useState(mode === 'pm');
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
+  // Overlaps the server found (other tasks, approved plan time): shown
+  // once; the next submit creates the task anyway.
+  const [conflicts, setConflicts] = useState(null);
   const [f, setF] = useState({
     title: '', description: '', dueDate: todayIso(), dueDateEnd: '', dueTime: '', dueTimeEnd: '',
     priority: 'medium', notes: '', colleagueIds: [], includeSelf: mode !== 'pm', employeeCanChangeStatus: true
   });
-  const set = (k, v) => setF(x => ({ ...x, [k]: v }));
+  const set = (k, v) => { setConflicts(null); setF(x => ({ ...x, [k]: v })); };
 
   useEffect(() => {
     api.get('/employee/colleagues').then(({ data }) => { setPeople(data.employees || []); setIsPM(!!data.isPM); }).catch(() => {});
@@ -40,7 +43,8 @@ const TaskFormModal = ({ api, theme, mode = 'employee', onClose, onCreated }) =>
         ...f,
         dueDateEnd: f.dueDateEnd && f.dueDateEnd !== f.dueDate ? f.dueDateEnd : null,
         dueTime: f.dueTime || null,
-        dueTimeEnd: f.dueTimeEnd || null
+        dueTimeEnd: f.dueTimeEnd || null,
+        confirmConflicts: !!conflicts
       });
       toast.success(f.colleagueIds.length
         ? `أُنشئت المهمة وأُرسلت إلى ${f.colleagueIds.length === 1 ? chosen[0]?.name : `${f.colleagueIds.length} موظفين`} لقبولها`
@@ -48,6 +52,10 @@ const TaskFormModal = ({ api, theme, mode = 'employee', onClose, onCreated }) =>
       onCreated?.(data);
       onClose();
     } catch (err) {
+      if (err?.response?.status === 409 && Array.isArray(err.response.data?.conflicts)) {
+        setConflicts(err.response.data.conflicts);
+        return;
+      }
       toast.error(errText(err, 'تعذّر إنشاء المهمة'));
     } finally {
       setBusy(false);
@@ -141,9 +149,23 @@ const TaskFormModal = ({ api, theme, mode = 'employee', onClose, onCreated }) =>
             <textarea id="tq-notes" rows={2} value={f.notes} onChange={(e) => set('notes', e.target.value)} />
           </div>
         </div>
+        {conflicts && (
+          <div className="tq-note amber" role="alert">
+            <b>⚠ يتعارض وقت المهمة مع:</b>
+            {conflicts.map(c => (
+              <div key={c.employeeId}>
+                {conflicts.length > 1 || c.employeeName ? <b>{c.employeeName}: </b> : null}
+                {c.tasks.map((t, i) => (
+                  <span key={i}>{i ? '، ' : ''}{t.kind === 'plan' ? '📅 ' : ''}«{t.title}» ({t.dueDate}{t.dueDateEnd ? ` → ${t.dueDateEnd}` : ''}{t.dueTime ? ` ${String(t.dueTime).slice(0, 5)}` : ''}{t.dueTimeEnd ? `–${String(t.dueTimeEnd).slice(0, 5)}` : ''})</span>
+                ))}
+              </div>
+            ))}
+            <div>غيّر التاريخ أو الوقت، أو اضغط «إنشاء رغم التعارض».</div>
+          </div>
+        )}
         <div className="tq-modal-actions">
           <button type="button" className="tq-btn ghost" onClick={onClose} disabled={busy}>إلغاء</button>
-          <button type="submit" className="tq-btn primary" disabled={busy}>{busy ? 'جارٍ الحفظ…' : f.colleagueIds.length ? 'إنشاء وإرسال للقبول' : 'إنشاء المهمة'}</button>
+          <button type="submit" className="tq-btn primary" disabled={busy}>{busy ? 'جارٍ الحفظ…' : conflicts ? 'إنشاء رغم التعارض' : f.colleagueIds.length ? 'إنشاء وإرسال للقبول' : 'إنشاء المهمة'}</button>
         </div>
       </form>
     </div>

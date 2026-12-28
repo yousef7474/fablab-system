@@ -829,11 +829,11 @@ const ManagerDashboard = () => {
 
       if (conflicts.length > 0) {
         // Build conflict message
-        let msg = isRTL ? 'يوجد تعارض في المهام:\n\n' : 'Task conflicts found:\n\n';
+        let msg = isRTL ? 'يوجد تعارض مع مهام أو وقت معتمد في الخطة التنفيذية (📅):\n\n' : 'Conflicts with tasks or approved plan time (📅):\n\n';
         for (const c of conflicts) {
           msg += `${c.employeeName}:\n`;
           for (const t of c.tasks) {
-            msg += `  • "${t.title}" (${t.dueDate}${t.dueDateEnd ? ' → ' + t.dueDateEnd : ''}${t.dueTime ? ' ' + t.dueTime : ''}${t.dueTimeEnd ? '-' + t.dueTimeEnd : ''})\n`;
+            msg += `  • ${t.kind === 'plan' ? '📅 ' : ''}"${t.title}" (${t.dueDate}${t.dueDateEnd ? ' → ' + t.dueDateEnd : ''}${t.dueTime ? ' ' + t.dueTime : ''}${t.dueTimeEnd ? '-' + t.dueTimeEnd : ''})\n`;
           }
           msg += '\n';
         }

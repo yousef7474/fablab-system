@@ -8,6 +8,12 @@
 // then block bookings in the employee's section (utils/conflictChecker.js)
 // and show on the daily schedules, the year calendar and the overview page.
 //
+// The activity itself (a workshop, a program…) is dated in the target's
+// «المتطلبات الإعلامية» form (dateFrom–dateTo, timeFrom–timeTo): it goes on
+// the schedule too — a phase row «تنفيذ: <activity>» and a session on each
+// of its days — so nothing is booked or assigned over it. Days a phase
+// session of the same target already covers are not doubled.
+//
 // A disruption (PlanDisruption — تعثر / ترحيل) lies on top of the approved
 // plan: the sessions of the phases it affects, within its dates, are
 // marked `displacedBy` (still shown, crossed out, no longer blocking), and
@@ -39,10 +45,46 @@ const cleanSessions = (list) => (Array.isArray(list) ? list : [])
   .map(s => ({ id: String(s.id || ''), date: s.date, from: s.from, to: s.to }))
   .sort((x, y) => (x.date + x.from).localeCompare(y.date + y.from));
 
+const NA = 'لا يتطلب';
+// The dated activity of a target (its media form), or null.
+const activityOf = (t) => {
+  const m = t?.media;
+  const f = m?.form;
+  if (!f || m.status === NA) return null;
+  const from = DATE_RE.test(f.dateFrom || '') ? f.dateFrom : null;
+  if (!from) return null;
+  const to = DATE_RE.test(f.dateTo || '') && f.dateTo >= from ? f.dateTo : from;
+  const timed = TIME_RE.test(f.timeFrom || '') && TIME_RE.test(f.timeTo || '') && toMin(f.timeFrom) < toMin(f.timeTo);
+  return {
+    name: String(f.activity || t.name || '').trim().slice(0, 500) || 'النشاط',
+    from, to: days(from, to).slice(0, 31).pop(),
+    timeFrom: timed ? f.timeFrom : null, timeTo: timed ? f.timeTo : null
+  };
+};
+
 // The plan data → phase rows and session rows (without ids / employee).
 const rowsOf = (data) => {
   const rows = [];
   (Array.isArray(data?.targets) ? data.targets : []).forEach(t => {
+    const act = activityOf(t);
+    if (act) {
+      const base = {
+        targetId: String(t.id || ''), phaseId: `act-${String(t.id || '').slice(0, 50)}`,
+        targetName: String(t.name || '').slice(0, 400) || null,
+        phaseTask: `تنفيذ: ${act.name}`.slice(0, 600),
+        criterion: 'تنفيذ النشاط في موعده المعتمد في الخطة',
+        place: String(t.place || '').slice(0, 300) || null
+      };
+      // Days already covered by a phase session of this target at that time.
+      const own = (Array.isArray(t?.phases) ? t.phases : []).flatMap(p => cleanSessions(p.sessions));
+      const covered = (date) => act.timeFrom && own.some(s => s.date === date
+        && overlap(toMin(s.from), toMin(s.to), toMin(act.timeFrom), toMin(act.timeTo)));
+      const dates = act.timeFrom ? days(act.from, act.to).filter(d => !covered(d)) : [];
+      if (!act.timeFrom || dates.length) {
+        rows.push({ ...base, kind: 'phase', date: act.from, dateEnd: act.to, hasSessions: dates.length > 0 });
+        dates.forEach(date => rows.push({ ...base, kind: 'session', date, dateEnd: null, timeFrom: act.timeFrom, timeTo: act.timeTo }));
+      }
+    }
     (Array.isArray(t?.phases) ? t.phases : []).forEach(p => {
       const sessions = cleanSessions(p.sessions);
       const start = DATE_RE.test(p.start || '') ? p.start : sessions[0]?.date;
@@ -177,6 +219,59 @@ const busyOn = async ({ employee, date, excludePlanId }) => {
     from: toMin(s.timeFrom), to: toMin(s.timeTo),
     label: s.kind === 'extra' ? `عمل مُضاف: ${s.phaseTask}` : `خطة: ${s.targetName || ''} › ${s.phaseTask || ''}`
   }));
+  return out;
+};
+
+// Approved plan time of the given employees between two dates (and, when
+// given, overlapping from–to): { employeeId: [{ date, from, to, title }] }.
+const planOverlaps = async ({ employeeIds, from, to, timeFrom, timeTo }) => {
+  const { PlanSession } = lazy();
+  const ids = [...new Set((employeeIds || []).filter(Boolean))];
+  if (!PlanSession || !ids.length || !DATE_RE.test(from || '')) return {};
+  const end = DATE_RE.test(to || '') && to >= from ? to : from;
+  const rows = await PlanSession.findAll({
+    where: {
+      employeeId: { [Op.in]: ids }, kind: { [Op.in]: ['session', 'extra'] }, displacedBy: null,
+      date: { [Op.between]: [from, end] }, timeFrom: { [Op.ne]: null }, timeTo: { [Op.ne]: null }
+    },
+    attributes: ['employeeId', 'date', 'timeFrom', 'timeTo', 'kind', 'targetName', 'phaseTask', 'planNumber'],
+    order: [['date', 'ASC'], ['timeFrom', 'ASC']]
+  });
+  const a = TIME_RE.test(hhmm(timeFrom) || '') ? toMin(hhmm(timeFrom)) : null;
+  const b = TIME_RE.test(hhmm(timeTo) || '') ? toMin(hhmm(timeTo)) : null;
+  const out = {};
+  rows.forEach(r => {
+    if (a != null && b != null && !overlap(a, b, toMin(r.timeFrom), toMin(r.timeTo))) return;
+    const title = r.kind === 'extra'
+      ? `عمل مُضاف: ${r.phaseTask || ''}`
+      : `الخطة التنفيذية${r.planNumber != null ? ` EP-${String(r.planNumber).padStart(3, '0')}` : ''}: ${[r.targetName, r.phaseTask].filter(Boolean).join(' › ')}`;
+    (out[r.employeeId] = out[r.employeeId] || []).push({ date: r.date, from: r.timeFrom, to: r.timeTo, title });
+  });
+  return out;
+};
+
+// One employee's own busy time between two dates — approved plan time and
+// their timed tasks: [{ date, startTime, endTime, label }] (HH:MM).
+const employeeBusy = async ({ employeeId, from, to }) => {
+  const { PlanSession, Task } = lazy();
+  if (!employeeId || !DATE_RE.test(from || '') || !DATE_RE.test(to || '')) return [];
+  const [plan, tasks] = await Promise.all([
+    PlanSession ? PlanSession.findAll({
+      where: { employeeId, kind: { [Op.in]: ['session', 'extra'] }, displacedBy: null, date: { [Op.between]: [from, to] }, timeFrom: { [Op.ne]: null }, timeTo: { [Op.ne]: null } },
+      attributes: ['date', 'timeFrom', 'timeTo', 'phaseTask'], raw: true
+    }) : [],
+    Task.findAll({
+      where: {
+        employeeId, status: { [Op.notIn]: ['completed', 'cancelled'] }, acceptance: { [Op.ne]: 'rejected' },
+        dueTime: { [Op.ne]: null }, dueTimeEnd: { [Op.ne]: null }, dueDate: { [Op.lte]: to },
+        [Op.or]: [{ dueDateEnd: { [Op.gte]: from } }, { dueDateEnd: null, dueDate: { [Op.gte]: from } }]
+      },
+      attributes: ['title', 'dueDate', 'dueDateEnd', 'dueTime', 'dueTimeEnd'], raw: true
+    })
+  ]);
+  const out = plan.map(r => ({ date: r.date, startTime: r.timeFrom, endTime: r.timeTo, label: r.phaseTask || 'الخطة التنفيذية' }));
+  tasks.forEach(t => days(t.dueDate < from ? from : t.dueDate, (t.dueDateEnd || t.dueDate) > to ? to : (t.dueDateEnd || t.dueDate))
+    .forEach(date => out.push({ date, startTime: hhmm(t.dueTime), endTime: hhmm(t.dueTimeEnd), label: `مهمة: ${t.title}` })));
   return out;
 };
 
@@ -334,6 +429,6 @@ const planScheduleItems = async ({ mode = 'daily', employeeId, section, from, to
 };
 
 module.exports = {
-  DATE_RE, TIME_RE, has, toMin, fromMin, days, cleanSessions, rowsOf,
+  DATE_RE, TIME_RE, has, toMin, fromMin, days, cleanSessions, rowsOf, activityOf, planOverlaps, employeeBusy,
   syncPlan, removePlan, applyDisruption, removeDisruption, busyOn, checkSessions, suggestSessions, planScheduleItems
 };

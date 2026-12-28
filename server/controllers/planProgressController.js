@@ -429,6 +429,20 @@ exports.backfillPlanSessions = async () => {
       n++;
     }
     if (n) console.log(`🗓 Execution plans: put ${n} approved plan(s) on the schedule`);
+    // Once: plans approved before the activity's own date and time (its
+    // «المتطلبات الإعلامية» form) went on the schedule are copied in again.
+    const FLAG = 'plan_activity_schedule_v1';
+    if (!(await models.Settings.findByPk(FLAG))) {
+      let k = 0;
+      for (const p of plans) {
+        const v = await ExecutionPlanVersion.findOne({ where: { planId: p.planId, versionNumber: p.approvedVersion } });
+        if (!v || !(v.data?.targets || []).some(t => sched.activityOf(t))) continue;
+        await sequelize.transaction(t => sched.syncPlan({ plan: p, data: v.data, transaction: t }));
+        k++;
+      }
+      await models.Settings.upsert({ key: FLAG, value: { at: new Date().toISOString(), plans: k } });
+      if (k) console.log(`🗓 Execution plans: put the activities of ${k} approved plan(s) on the schedule`);
+    }
   } catch (e) {
     console.log('Plan schedule backfill skipped:', e.message);
   }

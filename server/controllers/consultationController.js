@@ -147,10 +147,14 @@ const availability = async (employee, sched) => {
   const now = riyadhNow();
   const from = addDays(now.date, sched.leadDays);
   const to = addDays(now.date, sched.horizonDays);
-  const taken = await Consultation.findAll({
-    where: { consultantEmployeeId: employee.employeeId, status: OPEN, date: { [Op.between]: [from, to] } },
-    attributes: ['date', 'startTime', 'endTime']
-  });
+  const taken = [
+    ...(await Consultation.findAll({
+      where: { consultantEmployeeId: employee.employeeId, status: OPEN, date: { [Op.between]: [from, to] } },
+      attributes: ['date', 'startTime', 'endTime']
+    })),
+    // The consultant's approved execution-plan time and timed tasks.
+    ...(await require('../utils/planSchedule').employeeBusy({ employeeId: employee.employeeId, from, to }))
+  ];
   const days = [];
   for (let date = from; date <= to; date = addDays(date, 1)) {
     const slots = slotsFor(sched, date)
@@ -269,6 +273,8 @@ exports.publicCreate = async (req, res) => {
         transaction
       });
       if (clash) return null;
+      const busy = await require('../utils/planSchedule').employeeBusy({ employeeId: c.employeeId, from: v.date, to: v.date });
+      if (busy.some(t => overlaps(slot, t))) return null;
       const max = await Consultation.max('consultationNumber', { transaction });
       const user = await User.findOne({ where: { [Op.or]: [{ nationalId: v.nationalId }, { phoneNumber: v.phone }] }, attributes: ['userId'], transaction });
       return Consultation.create({

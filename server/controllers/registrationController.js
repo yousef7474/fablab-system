@@ -329,7 +329,12 @@ exports.createRegistration = async (req, res) => {
         : appointmentTime;
       isAvailable = await checkTimeSlotAvailability(fablabSection, appointmentDate, appointmentTime, endTimeCalc);
     } else if (startDate && endDate && startTime && endTime) {
-      isAvailable = await checkTimeSlotAvailability(fablabSection, startDate, startTime, endTime);
+      // A program runs every day of its range: each day must be free.
+      const moment = require('moment');
+      const last = moment(endDate, 'YYYY-MM-DD');
+      for (let d = moment(startDate, 'YYYY-MM-DD'), n = 0; isAvailable && !d.isAfter(last) && n < 62; d.add(1, 'day'), n++) {
+        isAvailable = await checkTimeSlotAvailability(fablabSection, d.format('YYYY-MM-DD'), startTime, endTime);
+      }
     } else if (visitDate && visitStartTime && visitEndTime) {
       isAvailable = await checkTimeSlotAvailability(fablabSection, visitDate, visitStartTime, visitEndTime);
     }

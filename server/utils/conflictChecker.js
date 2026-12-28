@@ -76,14 +76,20 @@ const doTimesOverlap = (start1, end1, start2, end2) => {
   return s1 < e2 && s2 < e1;
 };
 
-// Timed plan sessions / extra work blocking a section on a date.
+// Timed plan sessions / extra work blocking a section on a date: those of
+// the section and of every employee who also covers it (sections[]).
 const planBlocksFor = async (section, date) => {
   if (!PlanSession || !section) return [];
   try {
+    const { Employee } = require('../models');
+    const staff = (await Employee.findAll({ where: { isActive: true }, attributes: ['employeeId', 'section', 'sections'], raw: true }))
+      .filter(e => e.section === section || (Array.isArray(e.sections) && e.sections.includes(section)))
+      .map(e => e.employeeId);
     return await PlanSession.findAll({
       where: {
-        section, date, kind: { [Op.in]: ['session', 'extra'] }, displacedBy: null,
-        timeFrom: { [Op.ne]: null }, timeTo: { [Op.ne]: null }
+        date, kind: { [Op.in]: ['session', 'extra'] }, displacedBy: null,
+        timeFrom: { [Op.ne]: null }, timeTo: { [Op.ne]: null },
+        [Op.or]: [{ section }, ...(staff.length ? [{ employeeId: { [Op.in]: staff } }] : [])]
       },
       attributes: ['sessionId', 'timeFrom', 'timeTo'],
       raw: true
