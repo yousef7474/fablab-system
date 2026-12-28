@@ -32,8 +32,18 @@ export const REQUEST_TYPES = [
 ];
 // The media request names its manager routes `manager`.
 const adminRoutes = (kind) => kind.routes.admin || kind.routes.manager;
-// Every type's pending queue (the Approvals hub's badge).
-export const REQUEST_PENDING = REQUEST_TYPES.map(t => `${adminRoutes(t.kind).list}?scope=pending`);
+// Not finally closed: waiting for the manager, at the PM or back with the
+// employee for edits (an approved request is closed).
+const isOpen = (d) => !['approved', 'draft'].includes(d.status);
+const openCount = (key) => {
+  const t = REQUEST_TYPES.find(x => x.key === key);
+  return { url: adminRoutes(t.kind).list, pick: (d) => (Array.isArray(d) ? d.filter(isOpen).length : 0) };
+};
+// The Approvals hub's badges: «الطلبات» (every type but the products) and
+// «طلبات إنشاء المنتجات» — the requests not closed yet.
+export const OTHER_REQUEST_TYPES = REQUEST_TYPES.filter(t => t.key !== 'product').map(t => t.key);
+export const REQUEST_OPEN = OTHER_REQUEST_TYPES.map(openCount);
+export const PRODUCT_OPEN = openCount('product');
 
 // A workshop request shows the finance form it issued, and once approved
 // that its workshop was created.
@@ -77,22 +87,28 @@ const MATCH = {
   all: () => true
 };
 
-// Every request type with a type switch — pending first. onCount(n): the
-// requests waiting for the manager across the types (the hub's badge).
-export const ManagerRequestsTab = ({ onCount }) => {
+// Request types (`types`: their keys; every type by default) with a type
+// switch — pending first. onCount(n): the requests not closed yet across
+// the types (the hub's badge).
+export const ManagerRequestsTab = ({ onCount, types }) => {
   const countRef = useRef(onCount);
   countRef.current = onCount;
   const theme = useHostTheme();
-  const [type, setType] = useState(() => { try { const t = localStorage.getItem('mgrRequestsType'); return REQUEST_TYPES.some(x => x.key === t) ? t : 'workshop'; } catch { return 'workshop'; } });
+  const TYPES = useMemo(() => (types ? REQUEST_TYPES.filter(t => types.includes(t.key)) : REQUEST_TYPES), [types]);
+  const storeKey = TYPES.length === 1 ? null : 'mgrRequestsType';
+  const [type, setType] = useState(() => {
+    if (!storeKey) return TYPES[0].key;
+    try { const t = localStorage.getItem(storeKey); return TYPES.some(x => x.key === t) ? t : TYPES[0].key; } catch { return TYPES[0].key; }
+  });
   const [lists, setLists] = useState({});
   const [filter, setFilter] = useState('pending');
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(null);
-  const T = REQUEST_TYPES.find(t => t.key === type);
+  const T = TYPES.find(t => t.key === type) || TYPES[0];
 
   const load = useCallback(async () => {
     const next = {};
-    await Promise.all(REQUEST_TYPES.map(async (t) => {
+    await Promise.all(TYPES.map(async (t) => {
       try {
         const { data } = await api.get(adminRoutes(t.kind).list);
         next[t.key] = Array.isArray(data) ? data : [];
@@ -102,11 +118,11 @@ export const ManagerRequestsTab = ({ onCount }) => {
       }
     }));
     setLists(next);
-    if (countRef.current) countRef.current(REQUEST_TYPES.reduce((a, t) => a + (next[t.key] || []).filter(d => waitsForManager(d, t.kind)).length, 0));
-  }, []);
+    if (countRef.current) countRef.current(TYPES.reduce((a, t) => a + (next[t.key] || []).filter(isOpen).length, 0));
+  }, [TYPES]);
   useEffect(() => { load(); }, [load]);
 
-  const switchType = (key) => { setType(key); setOpen(null); setSearch(''); try { localStorage.setItem('mgrRequestsType', key); } catch { /* ignore */ } };
+  const switchType = (key) => { setType(key); setOpen(null); setSearch(''); try { if (storeKey) localStorage.setItem(storeKey, key); } catch { /* ignore */ } };
   const docs = useMemo(() => lists[type] || [], [lists, type]);
   const counts = useMemo(() => Object.fromEntries(Object.keys(MATCH).map(f => [f, docs.filter(d => MATCH[f](d, T.kind)).length])), [docs, T.kind]);
   const q = search.trim().toLowerCase();
@@ -115,17 +131,19 @@ export const ManagerRequestsTab = ({ onCount }) => {
   return (
     <div className="tk" data-theme={theme} dir="rtl">
       <div className="tk-tab-head">
-        <div className="ep-kindswitch" role="tablist" aria-label="نوع الطلبات">
-          {REQUEST_TYPES.map(t => {
-            const waiting = (lists[t.key] || []).filter(d => waitsForManager(d, t.kind)).length;
-            return (
-              <button key={t.key} type="button" role="tab" aria-selected={type === t.key} onClick={() => switchType(t.key)}>
-                <span aria-hidden="true">{t.kind.icon}</span> {t.label}
-                {waiting > 0 && <span className="c" title="بانتظار اعتمادك">{waiting}</span>}
-              </button>
-            );
-          })}
-        </div>
+        {TYPES.length > 1 ? (
+          <div className="ep-kindswitch" role="tablist" aria-label="نوع الطلبات">
+            {TYPES.map(t => {
+              const open = (lists[t.key] || []).filter(isOpen).length;
+              return (
+                <button key={t.key} type="button" role="tab" aria-selected={type === t.key} onClick={() => switchType(t.key)}>
+                  <span aria-hidden="true">{t.kind.icon}</span> {t.label}
+                  {open > 0 && <span className="c" title="مفتوحة — بانتظار اعتمادك أو قيد المراجعة والتعديل">{open}</span>}
+                </button>
+              );
+            })}
+          </div>
+        ) : <h3 style={{ margin: 0 }}><span aria-hidden="true">{T.kind.icon}</span> {T.label}</h3>}
         <input className="tk-in" style={{ maxWidth: 280 }} placeholder="بحث بالعنوان أو الموظف أو الرقم…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="بحث" />
       </div>
       <p className="tk-muted-s" style={{ margin: '0 0 12px' }}>
@@ -141,9 +159,9 @@ export const ManagerRequestsTab = ({ onCount }) => {
       </p>
       <KitFilters value={filter} onChange={setFilter} options={[
         { key: 'pending', label: 'بانتظار اعتمادي', count: counts.pending },
-        { key: 'approved', label: 'المعتمدة', count: counts.approved },
         { key: 'progress', label: 'قيد المراجعة والتعديل', count: counts.progress },
-        { key: 'all', label: 'الكل', count: counts.all }
+        { key: 'approved', label: 'المعتمدة', count: null },
+        { key: 'all', label: 'الكل', count: null }
       ]} />
       <KitList kits={shown} kind={T.kind} showAuthor onOpen={(d) => setOpen(d.id)} empty={{ title: T.none }} />
       {open && <Review kind={T.kind} id={open} theme={theme} onClose={() => { setOpen(null); load(); }} onChanged={load} />}

@@ -100,10 +100,10 @@ const PlansArchive = ({ theme, tabs }) => {
         <input className="tk-in" style={{ maxWidth: 280 }} placeholder="بحث بالفترة أو الموظف أو الرقم…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="بحث" />
       </div>
       <KitFilters value={filter} onChange={setFilter} options={[
-        { key: 'approved', label: 'المعتمدة', count: counts.approved },
         { key: 'pending', label: 'بانتظار اعتمادي', count: counts.pending },
         { key: 'progress', label: 'قيد المراجعة والتعديل', count: counts.progress },
-        { key: 'all', label: 'الكل', count: counts.all }
+        { key: 'approved', label: 'المعتمدة', count: null },
+        { key: 'all', label: 'الكل', count: null }
       ]} />
       <KitList kits={shown} kind={PLAN_KIND} showAuthor onOpen={(p) => setOpen(p.id)} empty={{ title: filter === 'approved' ? 'لا توجد خطط معتمدة بعد' : 'لا توجد خطط هنا' }} />
       {open && <KitReview api={api} scope="admin" kind={PLAN_KIND} kitId={open} theme={theme} onClose={() => { setOpen(null); load(); }} onChanged={load} />}

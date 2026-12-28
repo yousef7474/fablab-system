@@ -15,7 +15,7 @@ import ServiceAssignBoard from '../Services/ServiceAssignBoard';
 import { useHostTheme } from '../TrainingKits/KitParts';
 import { TrainingKitApprovals } from '../TrainingKits/ManagerKits';
 import { PlanApprovals } from '../ExecutionPlans/ManagerPlans';
-import { ManagerRequestsTab, REQUEST_PENDING } from '../Requests/ManagerRequests';
+import { ManagerRequestsTab, REQUEST_OPEN, PRODUCT_OPEN, OTHER_REQUEST_TYPES } from '../Requests/ManagerRequests';
 import './Approvals.css';
 
 // Segmented switcher for the manager's Approvals tab. Instead of
@@ -28,7 +28,9 @@ import './Approvals.css';
 // white label stays readable (the bright tints fail contrast).
 
 // An endpoint is a path whose JSON is the pending list, or { url, pick }
-// where pick(data) returns the count.
+// where pick(data) returns the count. A badge counts what is not finally
+// closed yet: waiting for a decision or an assignment, or in progress.
+const notApproved = (d) => (Array.isArray(d) ? d.filter(x => !['approved', 'draft'].includes(x.status)).length : 0);
 const FOLLOW_WAITING = { url: '/project-followups/admin/counts', pick: (d) => d?.waiting || 0 };
 const TABS = [
   { id: 'overtime',  ar: 'الساعات الإضافية',  en: 'Overtime',           icon: '🕓', color: '#d97706', solid: '#b45309', endpoint: '/overtime/pending' },
@@ -39,16 +41,17 @@ const TABS = [
   { id: 'support',   ar: 'دعم تنفيذ المشاريع', en: 'Project Support',   icon: '💜', color: '#8b5cf6', solid: '#7c3aed', endpoint: ['/project-support/pending', FOLLOW_WAITING] },
   { id: 'workspaces', ar: 'مساحات العمل',     en: 'Workspaces',         icon: '🪑', color: '#0891b2', solid: '#0e7490', endpoint: { url: '/workspace-requests', pick: (d) => d?.counts?.pending || 0 } },
   // Store orders + 3D printing requests: the manager assigns each to an employee.
-  { id: 'services',  ar: 'المتجر والطباعة',  en: 'Store & 3D Printing', icon: '🛒', color: '#0284c7', solid: '#0369a1', endpoint: { url: '/service-assignments/admin/counts', pick: (d) => d?.waiting || 0 } },
-  { id: 'custody',   ar: 'العهد',             en: 'Custody',            icon: '🔐', color: '#a16207', solid: '#854d0e', endpoint: { url: '/custody', pick: (d) => (Array.isArray(d?.records) ? d.records.filter(r => r.status === 'entry_pending' || r.status === 'exit_pending').length : 0) } },
+  { id: 'services',  ar: 'المتجر والطباعة',  en: 'Store & 3D Printing', icon: '🛒', color: '#0284c7', solid: '#0369a1', endpoint: { url: '/service-assignments/admin/counts', pick: (d) => d?.open ?? d?.waiting ?? 0 } },
+  { id: 'custody',   ar: 'العهد',             en: 'Custody',            icon: '🔐', color: '#a16207', solid: '#854d0e', endpoint: { url: '/custody', pick: (d) => (Array.isArray(d?.records) ? d.records.filter(r => ['entry_pending', 'active', 'exit_pending'].includes(r.status)).length : 0) } },
   // الاستعارة: after the section's preliminary approval, the manager's final one.
   { id: 'borrowing', ar: 'الاستعارات',        en: 'Borrowing',          icon: '📦', color: '#0d9488', solid: '#115e59', endpoint: { url: '/borrowing/counts', pick: (d) => d?.open || 0 } },
-  { id: 'kits',      ar: 'الحقائب التدريبية', en: 'Training Kits',      icon: '🎒', color: '#EE2329', solid: '#c81e24', endpoint: '/training-kits/admin/kits?scope=pending' },
-  { id: 'plans',     ar: 'الخطط التنفيذية',  en: 'Execution Plans',    icon: '🗓', color: '#0d9488', solid: '#0f766e', endpoint: '/execution-plans/admin/plans?scope=pending' },
+  { id: 'kits',      ar: 'الحقائب التدريبية', en: 'Training Kits',      icon: '🎒', color: '#EE2329', solid: '#c81e24', endpoint: { url: '/training-kits/admin/kits', pick: notApproved } },
+  { id: 'plans',     ar: 'الخطط التنفيذية',  en: 'Execution Plans',    icon: '🗓', color: '#0d9488', solid: '#0f766e', endpoint: { url: '/execution-plans/admin/plans', pick: notApproved } },
   // Every request type (workshops, finance — issued from a kit when its
-  // workshop is sent — design, products, meetings) on one board, pending
-  // first; the badge sums their pending queues.
-  { id: 'requests',  ar: 'الطلبات (الورش والمالية والتصميم)', en: 'Requests', icon: '📨', color: '#6366f1', solid: '#4338ca', endpoint: REQUEST_PENDING },
+  // workshop is sent — design, meetings) on one board, pending first; the
+  // badge sums the ones not closed yet. Product requests have their own tab.
+  { id: 'requests',  ar: 'الطلبات (الورش والمالية والتصميم)', en: 'Requests', icon: '📨', color: '#6366f1', solid: '#4338ca', endpoint: REQUEST_OPEN },
+  { id: 'products',  ar: 'طلبات إنشاء المنتجات', en: 'Product Requests', icon: '🧩', color: '#c026d3', solid: '#a21caf', endpoint: PRODUCT_OPEN },
   // Archive isn't a "queue" — it's the audit trail of every request
   // ever sent to the manager, so no pending-count endpoint. Rendered
   // as an ordinary tab that shows the historical list w/ reprint.
@@ -109,6 +112,7 @@ const SupportQueues = ({ theme, onCount }) => {
 
 // `sub` ({ id, n }): open a queue from outside (the dashboard's old
 // «الطلبات» tab and links to it) — n changes on every request.
+const PRODUCT_TYPES = ['product'];
 const HUB_KEY = 'approvalsHubTab';
 const ApprovalsHub = ({ sub, onTotal }) => {
   const { i18n } = useTranslation();
@@ -144,6 +148,7 @@ const ApprovalsHub = ({ sub, onTotal }) => {
   const onCustody = useMemo(() => setOne('custody'), [setOne]);
   const onServices = useMemo(() => setOne('services'), [setOne]);
   const onBorrowing = useMemo(() => setOne('borrowing'), [setOne]);
+  const onProducts = useMemo(() => setOne('products'), [setOne]);
 
   return (
     <div>
@@ -154,12 +159,12 @@ const ApprovalsHub = ({ sub, onTotal }) => {
             <>
               <span className="ap-hub-total-dot" />
               <b>{totalPending}</b>
-              <span>{isRTL ? 'طلبات بانتظار الاعتماد' : 'pending approvals'}</span>
+              <span>{isRTL ? 'طلبات مفتوحة — بانتظار الاعتماد أو الإسناد أو قيد التنفيذ' : 'open — awaiting a decision or in progress'}</span>
             </>
           ) : (
             <>
               <span style={{ color: 'var(--fx-green-ink, #16a34a)' }}>✓</span>
-              <span>{isRTL ? 'لا توجد طلبات بانتظار الاعتماد' : 'No pending approvals'}</span>
+              <span>{isRTL ? 'لا توجد طلبات مفتوحة' : 'Nothing open'}</span>
             </>
           )}
         </div>
@@ -197,11 +202,12 @@ const ApprovalsHub = ({ sub, onTotal }) => {
         {active === 'support'   && <SupportQueues theme={theme} onCount={onSupport} />}
         {active === 'workspaces' && <WorkspaceRequests isRTL={isRTL} />}
         {active === 'services'  && <ServiceAssignBoard api={api} mode="manager" theme={theme} onCount={onServices} />}
-        {active === 'custody'   && <CustodyBoard api={api} base="/custody" theme={theme} onWaiting={onCustody} />}
+        {active === 'custody'   && <CustodyBoard api={api} base="/custody" theme={theme} onOpen={onCustody} />}
         {active === 'borrowing' && <BorrowBoard api={api} mode="manager" theme={theme} onCount={onBorrowing} />}
         {active === 'kits'      && <TrainingKitApprovals />}
         {active === 'plans'     && <PlanApprovals />}
-        {active === 'requests'  && <ManagerRequestsTab onCount={onRequests} />}
+        {active === 'requests'  && <ManagerRequestsTab types={OTHER_REQUEST_TYPES} onCount={onRequests} />}
+        {active === 'products'  && <ManagerRequestsTab types={PRODUCT_TYPES} onCount={onProducts} />}
         {active === 'decisions' && <RequestDecisionLog api={api} base="/decision-log/admin" theme={theme} />}
         {active === 'archive'   && <ApprovalArchiveTab />}
       </div>

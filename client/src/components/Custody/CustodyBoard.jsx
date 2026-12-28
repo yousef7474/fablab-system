@@ -95,7 +95,10 @@ const PdfDialog = ({ api, R, theme, target, records, defaultTitle, onClose }) =>
  * the entry / exit approvals. `base` is '/custody' on the admin page and
  * '/custody/pm' on the project manager's board.
  */
-const CustodyBoard = ({ api, base = '/custody', theme, target, onWaiting }) => {
+// onWaiting(n): awaiting approval; onOpen(n): not closed yet (pending,
+// active or leaving) — the Approvals hub's badge.
+const OPEN_ST = ['entry_pending', 'active', 'exit_pending'];
+const CustodyBoard = ({ api, base = '/custody', theme, target, onWaiting, onOpen }) => {
   const R = useMemo(() => routes(base), [base]);
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -114,12 +117,13 @@ const CustodyBoard = ({ api, base = '/custody', theme, target, onWaiting }) => {
       const list = Array.isArray(data.records) ? data.records : [];
       setRecords(list);
       onWaiting?.(list.filter(MATCH.pending).length);
+      onOpen?.(list.filter(r => OPEN_ST.includes(r.status)).length);
     } catch (err) {
       toast.error(errorText(err, 'تعذّر تحميل العهد'));
     } finally {
       setLoading(false);
     }
-  }, [api, R, onWaiting]);
+  }, [api, R, onWaiting, onOpen]);
   useEffect(() => { load(); }, [load]);
 
   const q = search.trim().toLowerCase();
@@ -201,9 +205,9 @@ const CustodyBoard = ({ api, base = '/custody', theme, target, onWaiting }) => {
           { key: 'pending', label: 'بانتظار الاعتماد', count: counts.pending },
           { key: 'active', label: 'قائمة', count: counts.active },
           { key: 'overdue', label: 'تجاوزت الموعد', count: counts.overdue },
-          { key: 'closed', label: 'منتهية', count: counts.closed },
-          { key: 'rejected', label: 'مرفوضة', count: counts.rejected },
-          { key: 'all', label: 'الكل', count: counts.all }
+          { key: 'closed', label: 'منتهية', count: null },
+          { key: 'rejected', label: 'مرفوضة', count: null },
+          { key: 'all', label: 'الكل', count: null }
         ]} />
       )}
 

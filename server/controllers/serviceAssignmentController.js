@@ -184,7 +184,9 @@ exports.adminCounts = async (req, res) => {
   try {
     const rows = await allRows();
     res.set('Cache-Control', 'no-store');
-    res.json({ waiting: rows.filter(isWaiting).length, active: rows.filter(r => ['awaiting', 'accepted'].includes(stateOf(r))).length });
+    // open: everything not finally closed (delivered / cancelled / declined by the beneficiary).
+    const open = rows.filter(r => !['delivered', 'cancelled', 'customer_rejected'].includes(stageOf(r))).length;
+    res.json({ waiting: rows.filter(isWaiting).length, active: rows.filter(r => ['awaiting', 'accepted'].includes(stateOf(r))).length, open });
   } catch (err) { fail(res, 'adminCounts')(err); }
 };
 

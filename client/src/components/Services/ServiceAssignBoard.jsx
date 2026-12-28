@@ -63,6 +63,9 @@ const STEP_AT = {
   print3d: { unassigned: 0, awaiting: 1, emp_rejected: 1, quote: 2, customer: 3, customer_rejected: 3, to_print: 4, printing: 4, ready: 6, delivered: 7 },
   store: { unassigned: 0, awaiting: 1, emp_rejected: 1, confirm: 2, preparing: 3, ready: 4, delivered: 5 }
 };
+// Finally closed (or every) group: no number beside it.
+const NO_COUNT = ['delivered', 'closed', 'all'];
+const CLOSED_STAGES = ['delivered', 'cancelled', 'customer_rejected'];
 const GROUPS = {
   manager: [
     ['waiting', 'تحتاج إسنادك', 'amber', ['unassigned', 'emp_rejected']],
@@ -580,7 +583,10 @@ const ServiceAssignBoard = ({ api, mode = 'manager', theme, onCount }) => {
   useEffect(() => {
     if (!rows) return;
     const g = groups[0];
-    onCount?.(rows.filter(r => inGroup(r, g)).length + (mode === 'manager' ? 0 : rows.filter(r => r.stage === 'ready').length));
+    // The manager's badge: every request not closed yet.
+    onCount?.(mode === 'manager'
+      ? rows.filter(r => !CLOSED_STAGES.includes(r.stage)).length
+      : rows.filter(r => inGroup(r, g)).length + rows.filter(r => r.stage === 'ready').length);
   }, [rows, mode, onCount, groups]);
 
   const first = groups.find(g => g[0] !== 'all' && counts[g[0]])?.[0] || 'all';
@@ -605,7 +611,7 @@ const ServiceAssignBoard = ({ api, mode = 'manager', theme, onCount }) => {
       <div className="tq-sum" role="tablist" aria-label="مراحل الطلبات">
         {groups.map(([k, label, dot]) => (
           <button type="button" key={k} role="tab" aria-selected={active === k} className={active === k ? 'on' : ''} onClick={() => setFilter(k)}>
-            {dot && <i className={`tq-dot-${dot}`} />}{label} <b>{counts[k] || 0}</b>
+            {dot && <i className={`tq-dot-${dot}`} />}{label}{!NO_COUNT.includes(k) && <> <b>{counts[k] || 0}</b></>}
           </button>
         ))}
       </div>

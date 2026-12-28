@@ -162,10 +162,10 @@ export const ManagerKitsTab = () => {
       <PmSetting />
       <EditWindowSetting />
       <KitFilters value={filter} onChange={setFilter} options={[
-        { key: 'approved', label: 'المعتمدة', count: counts.approved },
         { key: 'pending', label: 'بانتظار اعتمادي', count: counts.pending },
         { key: 'progress', label: 'لدى إدارة المشاريع أو للتعديل', count: counts.progress },
-        { key: 'all', label: 'الكل', count: counts.all },
+        { key: 'approved', label: 'المعتمدة', count: null },
+        { key: 'all', label: 'الكل', count: null },
         { key: 'objectives', label: '📏 قياس أهداف الورش', count: objWaiting }
       ]} />
       {measuring
