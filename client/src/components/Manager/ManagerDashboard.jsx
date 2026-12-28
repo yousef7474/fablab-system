@@ -24,6 +24,7 @@ import { EVALUATION_CATEGORIES, MAX_PER_CRITERION, calculateWeightedTotal, calcu
 import VolunteerManagement from '../Volunteer/VolunteerManagement';
 import ApprovalsHub, { loadHubCounts } from './ApprovalsHub';
 import SuccessStories from './SuccessStories';
+import AdminFeedback from '../Feedback/AdminFeedback';
 import { ManagerKitsTab } from '../TrainingKits/ManagerKits';
 import { ManagerPlansTab } from '../ExecutionPlans/ManagerPlans';
 import '../shared/ScheduleV2.css';
@@ -117,7 +118,7 @@ const ManagerDashboard = () => {
 
   // Valid tabs for URL persistence
   const [unreadNotifications, , setUnreadNotifications] = useUnreadNotifications(api, 'manager');
-  const validTabs = ['review', 'schedule', 'tasks', 'notifications', 'chat', 'staff-messages', 'executive', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'success-stories', 'year-calendar', 'years', 'api', 'settings'];
+  const validTabs = ['review', 'schedule', 'tasks', 'notifications', 'chat', 'staff-messages', 'executive', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'success-stories', 'feedback', 'year-calendar', 'years', 'api', 'settings'];
 
   // Get initial tab from URL, localStorage, or default to 'schedule'
   const getInitialTab = () => {
@@ -176,6 +177,16 @@ const ManagerDashboard = () => {
   useEffect(() => {
     let live = true;
     const tick = () => api.get('/project-followups/admin/counts').then(({ data }) => { if (live) setStoriesBadge(data.unread || 0); }).catch(() => {});
+    tick();
+    const t = setInterval(tick, 60000);
+    return () => { live = false; clearInterval(t); };
+  }, []);
+  // «الشكاوى والاقتراحات»: messages from beneficiaries still open (new or
+  // being followed up) — the same list as the admin dashboard.
+  const [feedbackOpen, setFeedbackOpen] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const tick = () => { if (document.visibilityState !== 'hidden') api.get('/feedback/admin/counts').then(({ data }) => { if (live) setFeedbackOpen(data?.open || 0); }).catch(() => {}); };
     tick();
     const t = setInterval(tick, 60000);
     return () => { live = false; clearInterval(t); };
@@ -2931,6 +2942,24 @@ const ManagerDashboard = () => {
             )}
           </button>
           <button
+            className={`nav-item ${activeTab === 'feedback' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('feedback'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
+            title={isRTL ? 'الشكاوى والاستفسارات والاقتراحات من المستفيدين' : 'Complaints, inquiries & suggestions'}
+            aria-label={feedbackOpen ? `الشكاوى والاقتراحات — ${feedbackOpen} مفتوحة` : 'الشكاوى والاقتراحات'}
+            style={{ position: 'relative' }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+              <path d="M12 7v4M12 14h.01"/>
+            </svg>
+            {sidebarOpen && <span>{isRTL ? 'الشكاوى والاقتراحات' : 'Complaints & Suggestions'}</span>}
+            {feedbackOpen > 0 && (
+              <span className="tq-badge nav-badge">
+                {feedbackOpen > 99 ? '99+' : feedbackOpen}
+              </span>
+            )}
+          </button>
+          <button
             className={`nav-item ${activeTab === 'workspaces' ? 'active' : ''}`}
             onClick={() => { setActiveTab('workspaces'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
           >
@@ -3102,6 +3131,8 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'الخطط التنفيذية' : 'Execution Plans')
               : activeTab === 'success-stories'
               ? (isRTL ? 'قصص النجاح' : 'Success Stories')
+              : activeTab === 'feedback'
+              ? (isRTL ? 'الشكاوى والاقتراحات' : 'Complaints & Suggestions')
               : activeTab === 'requests'
               ? (isRTL ? 'الطلبات' : 'Requests')
               : activeTab === 'workspaces'
@@ -3148,6 +3179,8 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'الخطط التنفيذية الشهرية والربعية لكل قسم ومراجعتها' : 'Monthly and quarterly execution plans and their reviews')
               : activeTab === 'success-stories'
               ? (isRTL ? 'متابعة المشاريع المدعومة خطوة بخطوة واعتماد قصص النجاح' : 'Supported projects follow-up and success stories')
+              : activeTab === 'feedback'
+              ? (isRTL ? 'رسائل المستفيدين: متابعتها والرد عليها' : 'Follow up and reply to beneficiaries')
               : activeTab === 'requests'
               ? (isRTL ? 'طلبات الورش من الحقائب المعتمدة، وطلبات الصرف المالي، وطلبات تصميم الإعلانات' : 'Workshop, financial and design requests')
               : activeTab === 'workspaces'
@@ -3972,6 +4005,7 @@ const ManagerDashboard = () => {
         {activeTab === 'training-kits' && <ManagerKitsTab />}
         {activeTab === 'execution-plans' && <ManagerPlansTab />}
         {activeTab === 'success-stories' && <SuccessStories onCount={setStoriesBadge} />}
+        {activeTab === 'feedback' && <ManagerFeedback onCount={setFeedbackOpen} />}
 
         {/* Interns (University Training) Content */}
         {activeTab === 'interns' && (
@@ -6743,6 +6777,13 @@ const ManagerDashboard = () => {
       )}
     </div>
   );
+};
+
+// «الشكاوى والاقتراحات» — the same list as the admin dashboard, in the
+// host page's theme (deleting a message is the manager's only).
+const ManagerFeedback = ({ onCount }) => {
+  const theme = useHostTheme();
+  return <AdminFeedback api={api} theme={theme} onCount={onCount} />;
 };
 
 // «العهد» in the host page's theme.
