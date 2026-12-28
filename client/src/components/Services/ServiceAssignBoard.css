@@ -58,6 +58,9 @@
 .sv-quote-grid label i { color: var(--tq-red); font-style: normal; }
 .sv-quote-preview { padding: 8px 12px; border-radius: 10px; background: var(--tq-green-bg); color: var(--tq-green); font-size: 13.5px; }
 .sv-quote-preview b { font-size: 15px; }
+.sv-coupon { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.sv-coupon > span { font-weight: 700; }
+.sv-coupon .tq-in { width: 150px; text-transform: uppercase; }
 .sv-step-action { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; }
 .sv-kind { min-width: 180px; }
 .sv-defaults { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: var(--tq-card-2); border: 1px solid var(--tq-line); font-size: 13px; }

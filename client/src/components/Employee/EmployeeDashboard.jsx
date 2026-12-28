@@ -314,8 +314,10 @@ const EmployeeDashboard = () => {
   useEffect(() => {
     employeeApi.get('/print3d/access').then(({ data }) => {
       setIsPrint3dStaff(!!data?.allowed);
-      // A saved tab from when they had access.
+      // A saved tab from when they had access; the 3D printing staff have
+      // one tab — the assigned requests live inside «الطباعة ثلاثية الأبعاد».
       if (!data?.allowed) setActiveTab(t => (t === 'print3d' ? 'overview' : t));
+      else setActiveTab(t => (t === 'service-tasks' ? 'print3d' : t));
     }).catch(() => {});
   }, []);
   const [profile, setProfile] = useState(null);
@@ -1108,11 +1110,15 @@ const EmployeeDashboard = () => {
     { key: 'execution-plan', label: isRTL ? 'الخطة التنفيذية' : 'Execution Plan', icon: '🗓', badge: tabCounts.plans, badgeLabel: 'خطط لم تُعتمد بعد' },
     { key: 'products',      label: isRTL ? 'إنشاء منتج' : 'Products',       icon: '🧩', badge: tabCounts.products, badgeLabel: 'طلبات لم تُعتمد بعد' },
     { key: 'online-meetings', label: isRTL ? 'الاجتماعات الأونلاين' : 'Online Meetings', icon: '🎥', badge: tabCounts.meetings, badgeLabel: 'اجتماعات قادمة' },
-    ...(svc.total > 0 ? [{ key: 'service-tasks', label: isRTL ? 'طلبات المتجر والطباعة' : 'Store & 3D Requests', icon: '🛒', badge: svc.todo, badgeLabel: 'بانتظارك' }] : []),
+    // The 3D printing staff: one tab — the service tools and the requests
+    // the manager assigned to them. Others with assignments (the store):
+    // «طلبات المتجر والطباعة».
+    ...(isPrint3dStaff
+      ? [{ key: 'print3d', label: isRTL ? 'الطباعة ثلاثية الأبعاد' : '3D Printing', icon: '🖨', badge: svc.todo, badgeLabel: 'بانتظارك' }]
+      : svc.total > 0 ? [{ key: 'service-tasks', label: isRTL ? 'طلبات المتجر والطباعة' : 'Store & 3D Requests', icon: '🛒', badge: svc.todo, badgeLabel: 'بانتظارك' }] : []),
     ...(followUps.total > 0 ? [{ key: 'project-followups', label: isRTL ? 'متابعة المشاريع' : 'Project Follow-up', icon: '🧭', badge: followUps.active, badgeLabel: 'قيد المتابعة' }] : []),
     ...(consultDesk.isConsultant ? [{ key: 'consultations', label: isRTL ? 'استشارات براءات الاختراع' : 'Patent Consultations', icon: '💡', badge: consultDesk.pending + consultDesk.supportPending, badgeLabel: 'بانتظار القرار' }] : []),
     { key: 'requests',      label: isRTL ? 'الطلبات' : 'Requests',          icon: '📨', badge: tabCounts.requests, badgeLabel: 'طلبات لم تُعتمد بعد' },
-    ...(isPrint3dStaff ? [{ key: 'print3d', label: isRTL ? 'الطباعة ثلاثية الأبعاد' : '3D Printing', icon: '🖨' }] : []),
     { key: 'profile',       label: isRTL ? 'الملف الشخصي' : 'Profile',      icon: '◉' },
   ];
   // مهندس الاستشارات sees only the tabs his work needs.
@@ -3051,7 +3057,7 @@ const EmployeeDashboard = () => {
             </motion.div>
           )}
 
-          {activeTab === 'service-tasks' && svc.total > 0 && (
+          {activeTab === 'service-tasks' && svc.total > 0 && !isPrint3dStaff && (
             <motion.div
               key="service-tasks"
               initial={{ opacity: 0, y: 20 }}
@@ -3095,7 +3101,12 @@ const EmployeeDashboard = () => {
               exit={{ opacity: 0, y: -12 }}
               transition={{ type: 'spring', stiffness: 260, damping: 24 }}
             >
-              <Print3DTab apiClient={employeeApi} tokenKey="employeeToken" staffView />
+              <Print3DTab apiClient={employeeApi} tokenKey="employeeToken" staffView toolsOnly />
+              <ServiceAssignBoard
+                api={employeeApi} mode="employee" theme={theme} onCount={onSvcCount}
+                title="الطلبات المسندة إليك"
+                intro="يسند المدير كل طلب طباعة إليك من صفحته، فيظهر هنا: اقبله، أرسل عرض السعر (وكود الخصم إن وُجد)، ابدأ الطباعة بعد موافقة المستفيد، ثم «جاهز للاستلام» و«تم التسليم» مع الإثبات. لا يُسعَّر طلب ولا يُنفَّذ قبل إسناده إليك، وكل خطوة تظهر للمدير في سجل العملية."
+              />
             </motion.div>
           )}
 

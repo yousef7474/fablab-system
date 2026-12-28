@@ -37,4 +37,44 @@ const adminManagerOnly = (req, res, next) => (req.print3dStaff
   ? res.status(403).json({ message: 'Admins only', messageAr: 'للإدارة فقط' })
   : requireManager(req, res, next));
 
-module.exports = { print3dAuth, managerOrPrint3dStaff, adminManagerOnly };
+// The staff act on a print request only once the manager assigned it to
+// them («الاعتمادات والطلبات ← المتجر والطباعة») — they see it once it is
+// assigned, and price it / move it on once they accepted it. Admins and
+// managers are not limited. (The assigned employee normally works from the
+// assignment card: routes/serviceAssignmentRoutes.js.)
+const NOT_YOURS = 'لم يُسنده المدير إليك — تُسعَّر الطباعة وتُنفَّذ بعد إسنادها لك من صفحة المدير';
+const assignedPrint = (level = 'act') => async (req, res, next) => {
+  if (!req.print3dStaff) return next();
+  try {
+    const { ServiceAssignment } = require('../models');
+    const id = String(req.params.id || '');
+    const a = /^[0-9a-f-]{36}$/i.test(id)
+      ? await ServiceAssignment.findOne({ where: { kind: 'print3d', refId: id, employeeId: req.employee.employeeId }, attributes: ['status'] })
+      : null;
+    const allowed = level === 'view' ? ['awaiting', 'accepted', 'done'] : ['accepted', 'done'];
+    if (a && allowed.includes(a.status)) return next();
+    return res.status(403).json({
+      message: 'This print request is not assigned to you', code: 'NOT_ASSIGNED',
+      messageAr: !a ? NOT_YOURS : a.status === 'awaiting' ? 'اقبل الطلب أولًا من خانة «الطباعة ثلاثية الأبعاد»' : 'رفضتَ هذا الطلب — بانتظار المدير'
+    });
+  } catch (err) {
+    console.error('print3d assignedPrint:', err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// The list, for the staff: only what was assigned to them.
+const assignedListScope = async (req, res, next) => {
+  if (!req.print3dStaff) return next();
+  try {
+    const { ServiceAssignment } = require('../models');
+    const rows = await ServiceAssignment.findAll({ where: { kind: 'print3d', employeeId: req.employee.employeeId, status: ['awaiting', 'accepted', 'done'] }, attributes: ['refId'] });
+    req.print3dOnlyIds = rows.map(r => r.refId);
+    return next();
+  } catch (err) {
+    console.error('print3d assignedListScope:', err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};
+
+module.exports = { print3dAuth, managerOrPrint3dStaff, adminManagerOnly, assignedPrint, assignedListScope };

@@ -865,3 +865,6 @@
 .p3t[dir="rtl"] :is(.p3t-cp-grid, .p3t-coupon-form) input[dir="ltr"]:placeholder-shown,
 .p3t-modal[dir="rtl"] .p3t-cp-grid input[dir="ltr"]:placeholder-shown { direction: rtl; }
 :is(html[data-theme="dark"], .employee-dashboard[data-theme="dark"]) .p3t-switch.is-on .p3t-switch-knob { background: #22c55e; }
+
+/* Employee board: only the service tools, above the assigned-request cards */
+.p3t.p3t--tools { margin-bottom: 18px; }

@@ -149,6 +149,9 @@ const stripFiles = (r) => {
 
 // POST /api/print3d/:id/coupon { code } — the staff apply a code for the
 // customer (empty code = remove it).
+exports.applyTo = (requestWhere, code, opts) => applyTo(requestWhere, code, opts);
+exports.CouponError = CouponError;
+
 exports.applyToRequest = async (req, res) => {
   try {
     const r = await applyTo({ requestId: req.params.id }, req.body?.code);

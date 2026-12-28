@@ -488,6 +488,30 @@ exports.myQuote = async (req, res) => {
   } catch (err) { fail(res, 'myQuote')(err); }
 };
 
+// POST /mine/:id/coupon { code } — a discount code on the assigned print
+// request (before the beneficiary's decision); an empty code removes it.
+exports.myCoupon = async (req, res) => {
+  try {
+    const a = await working(req, res);
+    if (!a) return;
+    if (a.kind !== 'print3d') return bad(res, 400, 'Print requests only', 'كود الخصم لطلبات الطباعة');
+    const C = require('./print3DCouponController');
+    let r;
+    try {
+      r = await C.applyTo({ requestId: a.refId }, req.body?.code, { allowed: ['submitted', 'quoted'] });
+    } catch (e) {
+      if (e instanceof C.CouponError) return bad(res, e.status || 400, e.message, e.messageAr);
+      throw e;
+    }
+    SL.log('print3d', r.requestId, {
+      action: 'coupon', actor: SL.actorOf(req),
+      title: r.couponCode ? `طُبّق كود الخصم ${r.couponCode} (${r.discountPercent}%)` : 'أُزيل كود الخصم',
+      data: { coupon: r.couponCode || null, percent: r.discountPercent || null, total: r.estimatedCost != null ? Number(r.estimatedCost) : null }
+    });
+    await reply(res, a, r.couponCode ? `طُبّق كود الخصم (${r.discountPercent}%)` : 'أُزيل كود الخصم');
+  } catch (err) { fail(res, 'myCoupon')(err); }
+};
+
 // POST /mine/:id/status { status, note, notifyCustomer } — the steps between
 // the quote and «جاهز»: 3D printing → «قيد الطباعة»; store → «مؤكد».
 const EMP_STEPS = { print3d: { printing: ['accepted'] }, store: { confirmed: ['pending'] } };

@@ -45,7 +45,10 @@ const canManageOptions = () => {
 // The admin tab, and — with `staffView` — the same tab on the employee
 // board for the 3D printing staff (apiClient = employeeApi, tokenKey =
 // 'employeeToken'), who also open / close the service from here.
-const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = false }) => {
+// `toolsOnly` (the employee board): just the service tools — open / close,
+// materials & colors, discount codes. The requests themselves are worked
+// from the assignment cards once the manager assigns them.
+const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = false, toolsOnly = false }) => {
   const { i18n } = useTranslation();
   const isRTL = i18n.language === 'ar';
   const [showStaff, setShowStaff] = useState(false);
@@ -90,7 +93,7 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
     setLoading(true);
     try {
       const [r, rt, op] = await Promise.all([
-        apiClient.get('/print3d'),
+        toolsOnly ? Promise.resolve({ data: [] }) : apiClient.get('/print3d'),
         apiClient.get('/print3d/rates').catch(() => ({ data: null })),
         apiClient.get('/print3d/options').catch(() => ({ data: null }))
       ]);
@@ -102,7 +105,7 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
     } finally {
       setLoading(false);
     }
-  }, [isRTL, apiClient]);
+  }, [isRTL, apiClient, toolsOnly]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
@@ -320,11 +323,13 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
   );
 
   return (
-    <div className="p3t" dir={isRTL ? 'rtl' : 'ltr'}>
+    <div className={`p3t${toolsOnly ? ' p3t--tools' : ''}`} dir={isRTL ? 'rtl' : 'ltr'}>
       <div className="p3t-head">
         <div>
           <h2>{isRTL ? '🖨️ خدمة الطباعة ثلاثية الأبعاد' : '🖨️ 3D Printing Service'}</h2>
-          <p>{isRTL ? 'مراجعة الطلبات، إصدار عروض الأسعار، ومتابعة الإنتاج' : 'Review requests, issue quotes, and track production'}</p>
+          <p>{toolsOnly
+            ? (isRTL ? 'تصل الطلبات بعد أن يسندها المدير إليك — تجدها في البطاقات أدناه: اقبلها، سعّرها، ثم تابعها حتى التسليم.' : 'Requests reach you once the manager assigns them — work them from the cards below.')
+            : (isRTL ? 'مراجعة الطلبات، إصدار عروض الأسعار، ومتابعة الإنتاج' : 'Review requests, issue quotes, and track production')}</p>
         </div>
         <div className="p3t-head-side">
           {rates && (
@@ -360,6 +365,7 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
       {/* Open / close the service (the admins do this from Settings) */}
       {staffView && <Print3DServiceStatus apiClient={apiClient} isRTL={isRTL} />}
 
+      {!toolsOnly && (<>
       {/* Stats */}
       <div className="p3t-stats">
         {[
@@ -858,6 +864,8 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
           </motion.div>
         )}
       </AnimatePresence>
+
+      </>)}
 
       {/* Materials + colors editor */}
       <AnimatePresence>

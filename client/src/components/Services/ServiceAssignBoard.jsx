@@ -393,7 +393,7 @@ const ProofForm = ({ api, a, endpoint, title, hint, notifyLabel, confirmLabel, o
 
 // The 3D print's quote: the cost (weight × rate + setup [+ colors]), the
 // estimated print time and the expected ready date → e-mailed to the beneficiary.
-const QuoteForm = ({ api, r, a, onDone, onCancel }) => {
+const QuoteForm = ({ api, r, a, onDone, onCancel, onCoupon }) => {
   const q = r.quote || {};
   const [rates, setRates] = useState(null);
   const [v, setV] = useState({
@@ -443,12 +443,38 @@ const QuoteForm = ({ api, r, a, onDone, onCancel }) => {
           {r.colorMode === 'multi' && <label><span>رسوم الألوان</span><input className="tq-in" type="number" min="0" step="0.01" value={v.multiColorFee} onChange={set('multiColorFee')} placeholder={rates ? String(rates.multiColorFee ?? '') : 'الافتراضي'} /></label>}
         </div>
       )}
+      <CouponRow api={api} r={r} a={a} onApplied={onCoupon} />
       {preview && <div className="sv-quote-preview">الإجمالي: {preview.pct ? <><s>{money(preview.sub)}</s> − {preview.pct}% → </> : null}<b>{money(preview.total)}</b>{v.printHours ? ` · ${hoursText(v.printHours)}` : ''}{v.readyBy ? ` · جاهز ${fmtDay(v.readyBy)}` : ''}</div>}
       <label className="sv-check"><input type="checkbox" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} /> إرسال عرض السعر للمستفيد بالبريد الآن</label>
       <div className="tq-actions">
         <button type="button" className="tq-btn sm primary" disabled={busy || !(Number(v.weight) > 0)} onClick={go}>{busy ? 'جارٍ الحفظ…' : sendEmail ? 'إرسال عرض السعر' : 'حفظ عرض السعر'}</button>
         {onCancel && <button type="button" className="tq-btn sm ghost" disabled={busy} onClick={onCancel}>إلغاء</button>}
       </div>
+    </div>
+  );
+};
+
+// A discount code on the request, before the beneficiary decides (an empty
+// code takes it off); the total in the quote follows it.
+const CouponRow = ({ api, r, a, onApplied }) => {
+  const [code, setCode] = useState(r.coupon || '');
+  const [busy, setBusy] = useState(false);
+  const go = async (value) => {
+    setBusy(true);
+    try {
+      const { data } = await api.post(`${BASE}/mine/${a.assignmentId}/coupon`, { code: value });
+      toast.success(data.messageAr || 'تم');
+      if (!value) setCode('');
+      onApplied?.(data);
+    } catch (err) { toast.error(errText(err, 'تعذّر تطبيق الكود')); }
+    setBusy(false);
+  };
+  return (
+    <div className="sv-coupon">
+      <span>🏷 كود الخصم</span>
+      <input className="tq-in" dir="ltr" value={code} maxLength={40} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="FAB20" aria-label="كود الخصم" />
+      <button type="button" className="tq-btn sm ghost" disabled={busy || !code.trim() || code.trim() === r.coupon} onClick={() => go(code.trim())}>تطبيق</button>
+      {r.coupon && <button type="button" className="tq-link" disabled={busy} onClick={() => go('')}>إزالة ({r.coupon}{r.discountPercent ? ` · ${r.discountPercent}%` : ''})</button>}
     </div>
   );
 };
@@ -477,6 +503,7 @@ const EmployeeCard = ({ r: row, api, onChanged }) => {
   const load = useCallback(() => api.get(`${BASE}/mine/${a.assignmentId}`).then(({ data }) => setFull(data)).catch(() => {}), [api, a.assignmentId]);
   useEffect(() => { if ((open || showLog) && !full) load(); }, [open, showLog, full, load]);
   const after = (data) => { if (data?.assignment) setFull(data); setForm(null); onChanged(); };
+  const onCoupon = (data) => { if (data?.assignment) setFull(data); onChanged(); };
   const post = async (path, body, fb) => {
     setBusy(true);
     try {
@@ -524,9 +551,9 @@ const EmployeeCard = ({ r: row, api, onChanged }) => {
           </div>
         </div>
       )}
-      {r.kind === 'print3d' && r.stage === 'quote' && <QuoteForm api={api} r={r} a={a} onDone={after} />}
+      {r.kind === 'print3d' && r.stage === 'quote' && <QuoteForm api={api} r={r} a={a} onDone={after} onCoupon={onCoupon} />}
       {r.kind === 'print3d' && r.stage === 'customer' && (form === 'quote'
-        ? <QuoteForm api={api} r={r} a={a} onDone={after} onCancel={() => setForm(null)} />
+        ? <QuoteForm api={api} r={r} a={a} onDone={after} onCancel={() => setForm(null)} onCoupon={onCoupon} />
         : <div className="tq-actions"><button type="button" className="tq-btn sm ghost" onClick={() => setForm('quote')}>✎ تعديل عرض السعر وإعادة إرساله</button></div>)}
       {r.kind === 'print3d' && r.stage === 'to_print' && <StepAction busy={busy} label="🖨 بدء الطباعة" notifyLabel="إشعار المستفيد بالبريد أن طلبه قيد الطباعة" onGo={(n) => post('status', { status: 'printing', notifyCustomer: n }, 'تعذّر الحفظ')} />}
       {r.kind === 'store' && r.stage === 'confirm' && <StepAction busy={busy} label="✓ تأكيد الطلب والبدء في تجهيزه" notifyLabel="إشعار المستفيد بالبريد بتأكيد طلبه" onGo={(n) => post('status', { status: 'confirmed', notifyCustomer: n }, 'تعذّر الحفظ')} />}
@@ -549,7 +576,7 @@ const EmployeeCard = ({ r: row, api, onChanged }) => {
 
 // ───────────────────────── Board ─────────────────────────
 
-const ServiceAssignBoard = ({ api, mode = 'manager', theme, onCount }) => {
+const ServiceAssignBoard = ({ api, mode = 'manager', theme, onCount, title, intro }) => {
   const [rows, setRows] = useState(null);
   const [defaults, setDefaults] = useState(null);
   const [employees, setEmployees] = useState([]);
@@ -601,10 +628,10 @@ const ServiceAssignBoard = ({ api, mode = 'manager', theme, onCount }) => {
     <div className="tq sv" data-theme={theme} dir="rtl">
       <div className="tq-head">
         <div>
-          <h2>{mode === 'manager' ? 'طلبات المتجر والطباعة ثلاثية الأبعاد' : 'طلبات المتجر والطباعة'}</h2>
-          <p>{mode === 'manager'
+          <h2>{title || (mode === 'manager' ? 'طلبات المتجر والطباعة ثلاثية الأبعاد' : 'طلبات المتجر والطباعة')}</h2>
+          <p>{intro || (mode === 'manager'
             ? 'كل طلب من الإسناد إلى التسليم في بطاقة واحدة: أسنده لموظف، ثم تابع مراحله — عرض السعر بتفاصيله ومدة الطباعة وموعد الجاهزية، قرار المستفيد، الطباعة، الجاهزية، والتسليم مع الإثبات. «سجل العملية» يعرض كل خطوة وكل بريد وصل للمستفيد.'
-            : 'نفّذ كل خطوة من البطاقة نفسها: اقبل الطلب، أرسل عرض السعر (للطباعة) أو أكّد الطلب (للمتجر)، ابدأ التنفيذ، ثم «جاهز للاستلام» و«تم التسليم» مع الإثبات. كل خطوة تُسجَّل للمدير ويمكن إشعار المستفيد بها.'}</p>
+            : 'نفّذ كل خطوة من البطاقة نفسها: اقبل الطلب، أرسل عرض السعر (للطباعة) أو أكّد الطلب (للمتجر)، ابدأ التنفيذ، ثم «جاهز للاستلام» و«تم التسليم» مع الإثبات. كل خطوة تُسجَّل للمدير ويمكن إشعار المستفيد بها.')}</p>
         </div>
       </div>
       {mode === 'manager' && <Defaults api={api} employees={employees} defaults={defaults} onSaved={load} />}

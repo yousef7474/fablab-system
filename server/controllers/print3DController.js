@@ -683,6 +683,8 @@ exports.list = async (req, res) => {
     const { status } = req.query;
     const where = {};
     if (status && status !== 'all') where.status = status;
+    // an employee: only the requests the manager assigned to them
+    if (Array.isArray(req.print3dOnlyIds)) where.requestId = req.print3dOnlyIds;
     const rows = await Print3DRequest.findAll({
       where,
       order: [['createdAt', 'DESC']],

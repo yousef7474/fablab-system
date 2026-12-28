@@ -19,6 +19,7 @@ router.post('/mine/:id/files',        employeeAuth, rawFile, ctrl.myUpload);
 router.post('/mine/:id/done',         employeeAuth, ctrl.myDone);
 router.get('/mine/:id/rates',         employeeAuth, ctrl.myRates);
 router.post('/mine/:id/quote',        employeeAuth, ctrl.myQuote);
+router.post('/mine/:id/coupon',       employeeAuth, ctrl.myCoupon);
 router.post('/mine/:id/status',       employeeAuth, ctrl.myStatus);
 router.post('/mine/:id/paid',         employeeAuth, ctrl.myPaid);
 router.post('/mine/:id/delivered',    employeeAuth, ctrl.myDelivered);
