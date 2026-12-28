@@ -385,14 +385,6 @@ const AdminDashboard = () => {
 
   // Section Availability states
   const [sectionAvailability, setSectionAvailability] = useState([]);
-  const [showSectionModal, setShowSectionModal] = useState(false);
-  const [sectionForm, setSectionForm] = useState({
-    section: '',
-    startDate: '',
-    endDate: '',
-    reasonEn: '',
-    reasonAr: ''
-  });
 
   // Employee Task Form states (for schedule tab)
   const [employeeTaskForm, setEmployeeTaskForm] = useState({
@@ -942,48 +934,6 @@ const AdminDashboard = () => {
     } catch (error) {
       console.error('Error fetching section availability:', error);
     }
-  };
-
-  const handleDeactivateSection = async () => {
-    try {
-      if (!sectionForm.section || !sectionForm.startDate || !sectionForm.endDate || !sectionForm.reasonEn) {
-        toast.error(isRTL ? 'يرجى ملء جميع الحقول المطلوبة' : 'Please fill all required fields');
-        return;
-      }
-
-      await api.post('/sections/availability', sectionForm);
-      toast.success(isRTL ? 'تم تعطيل القسم بنجاح' : 'Section deactivated successfully');
-      setShowSectionModal(false);
-      setSectionForm({ section: '', startDate: '', endDate: '', reasonEn: '', reasonAr: '' });
-      fetchSectionAvailability();
-    } catch (error) {
-      console.error('Error deactivating section:', error);
-      toast.error(error.response?.data?.message || (isRTL ? 'خطأ في تعطيل القسم' : 'Error deactivating section'));
-    }
-  };
-
-  const handleReactivateSection = async (availabilityId) => {
-    if (!window.confirm(isRTL ? 'هل تريد إعادة تفعيل هذا القسم؟' : 'Do you want to reactivate this section?')) return;
-
-    try {
-      await api.patch(`/sections/availability/${availabilityId}/reactivate`);
-      toast.success(isRTL ? 'تم إعادة تفعيل القسم بنجاح' : 'Section reactivated successfully');
-      fetchSectionAvailability();
-    } catch (error) {
-      console.error('Error reactivating section:', error);
-      toast.error(isRTL ? 'خطأ في إعادة تفعيل القسم' : 'Error reactivating section');
-    }
-  };
-
-  const openDeactivateModal = (sectionName) => {
-    setSectionForm({
-      section: sectionName,
-      startDate: new Date().toISOString().split('T')[0],
-      endDate: '',
-      reasonEn: '',
-      reasonAr: ''
-    });
-    setShowSectionModal(true);
   };
 
   const getSectionStatus = (sectionName) => {
@@ -9304,8 +9254,8 @@ const AdminDashboard = () => {
                   </h3>
                   <p className="section-availability-desc">
                     {isRTL
-                      ? 'يمكنك تعطيل الأقسام مؤقتاً (مثل للصيانة). المستخدمون يمكنهم اختيار القسم، لكن التواريخ المعطلة ستكون محظورة في التقويم.'
-                      : 'You can temporarily deactivate sections (e.g., for maintenance). Users can still select the section, but the deactivated dates will be blocked on the calendar.'}
+                      ? 'فترات تعطيل الأقسام يديرها موظفو كل قسم من صفحتهم (طلبات التسجيل ← فترات تعطيل القسم). تُعرض هنا للاطلاع: التواريخ المعطلة محظورة في تقويم التسجيل.'
+                      : "Each section's employees manage its closures from their dashboard (Registrations → Section closures). Shown here for reference: closed dates are blocked in the registration calendar."}
                   </p>
 
                   <div className="sections-availability-grid">
@@ -9360,33 +9310,14 @@ const AdminDashboard = () => {
                                   <p className="period-reason">
                                     {isRTL ? period.reasonAr || period.reasonEn : period.reasonEn}
                                   </p>
-                                  <button
-                                    className="btn-reactivate-small"
-                                    onClick={() => handleReactivateSection(period.availabilityId)}
-                                  >
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                      <polyline points="23 4 23 10 17 10"/>
-                                      <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
-                                    </svg>
-                                    {isRTL ? 'إلغاء' : 'Remove'}
-                                  </button>
+                                  {period.createdBy && (
+                                    <small style={{ color: 'var(--text-secondary, #64748b)', fontSize: 11.5 }}>{isRTL ? `بواسطة ${period.createdBy}` : `By ${period.createdBy}`}</small>
+                                  )}
                                 </div>
                               ))}
                             </div>
                           )}
 
-                          {/* Always show add deactivation button */}
-                          <button
-                            className="btn-add-deactivation"
-                            onClick={() => openDeactivateModal(section.value)}
-                          >
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <circle cx="12" cy="12" r="10"/>
-                              <line x1="12" y1="8" x2="12" y2="16"/>
-                              <line x1="8" y1="12" x2="16" y2="12"/>
-                            </svg>
-                            {isRTL ? 'إضافة فترة تعطيل' : 'Add Deactivation Period'}
-                          </button>
                         </div>
                       );
                     })}
@@ -10483,155 +10414,6 @@ const AdminDashboard = () => {
                     {isRTL ? 'إرسال' : 'Send'}
                   </>
                 )}
-              </button>
-            </div>
-          </motion.div>
-        </div>
-      )}
-
-      {/* Section Deactivation Modal */}
-      {showSectionModal && (
-        <div className="modal-overlay" onClick={() => setShowSectionModal(false)}>
-          <motion.div
-            className="modal-content section-modal"
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header section-deactivate-header">
-              <div className="modal-header-icon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <circle cx="12" cy="12" r="10"/>
-                  <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>
-                </svg>
-              </div>
-              <div className="modal-header-text">
-                <h2>{isRTL ? 'تعطيل القسم' : 'Deactivate Section'}</h2>
-                <p>{isRTL ? 'تحديد فترة التعطيل والسبب' : 'Set deactivation period and reason'}</p>
-              </div>
-              <button className="modal-close" onClick={() => setShowSectionModal(false)}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <line x1="18" y1="6" x2="6" y2="18"/>
-                  <line x1="6" y1="6" x2="18" y2="18"/>
-                </svg>
-              </button>
-            </div>
-
-            <div className="modal-body">
-              <div className="form-group">
-                <label>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <rect x="3" y="3" width="7" height="7"/>
-                    <rect x="14" y="3" width="7" height="7"/>
-                    <rect x="14" y="14" width="7" height="7"/>
-                    <rect x="3" y="14" width="7" height="7"/>
-                  </svg>
-                  {isRTL ? 'القسم' : 'Section'}
-                </label>
-                <input
-                  type="text"
-                  value={sectionForm.section}
-                  disabled
-                  className="disabled-input"
-                />
-              </div>
-
-              <div className="form-row">
-                <div className="form-group">
-                  <label>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-                      <line x1="16" y1="2" x2="16" y2="6"/>
-                      <line x1="8" y1="2" x2="8" y2="6"/>
-                      <line x1="3" y1="10" x2="21" y2="10"/>
-                    </svg>
-                    {isRTL ? 'تاريخ البدء' : 'Start Date'} <span className="required">*</span>
-                  </label>
-                  <input
-                    type="date"
-                    value={sectionForm.startDate}
-                    onChange={(e) => setSectionForm({ ...sectionForm, startDate: e.target.value })}
-                    min={new Date().toISOString().split('T')[0]}
-                  />
-                </div>
-                <div className="form-group">
-                  <label>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-                      <line x1="16" y1="2" x2="16" y2="6"/>
-                      <line x1="8" y1="2" x2="8" y2="6"/>
-                      <line x1="3" y1="10" x2="21" y2="10"/>
-                    </svg>
-                    {isRTL ? 'تاريخ الانتهاء' : 'End Date'} <span className="required">*</span>
-                  </label>
-                  <input
-                    type="date"
-                    value={sectionForm.endDate}
-                    onChange={(e) => setSectionForm({ ...sectionForm, endDate: e.target.value })}
-                    min={sectionForm.startDate || new Date().toISOString().split('T')[0]}
-                  />
-                </div>
-              </div>
-
-              <div className="form-group">
-                <label>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-                  </svg>
-                  {isRTL ? 'السبب (بالإنجليزية)' : 'Reason (English)'} <span className="required">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={sectionForm.reasonEn}
-                  onChange={(e) => setSectionForm({ ...sectionForm, reasonEn: e.target.value })}
-                  placeholder={isRTL ? 'مثال: Under maintenance' : 'e.g., Under maintenance'}
-                />
-              </div>
-
-              <div className="form-group">
-                <label>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-                  </svg>
-                  {isRTL ? 'السبب (بالعربية)' : 'Reason (Arabic)'}
-                </label>
-                <input
-                  type="text"
-                  value={sectionForm.reasonAr}
-                  onChange={(e) => setSectionForm({ ...sectionForm, reasonAr: e.target.value })}
-                  placeholder={isRTL ? 'مثال: تحت الصيانة' : 'e.g., تحت الصيانة'}
-                  dir="rtl"
-                />
-              </div>
-
-              <div className="info-note">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <circle cx="12" cy="12" r="10"/>
-                  <line x1="12" y1="16" x2="12" y2="12"/>
-                  <line x1="12" y1="8" x2="12.01" y2="8"/>
-                </svg>
-                <span>
-                  {isRTL
-                    ? 'سيتم إعادة تفعيل القسم تلقائياً بعد انتهاء فترة التعطيل، أو يمكنك إعادة تفعيله يدوياً في أي وقت.'
-                    : 'The section will be automatically reactivated after the deactivation period ends, or you can manually reactivate it at any time.'}
-                </span>
-              </div>
-            </div>
-
-            <div className="modal-footer">
-              <button className="modal-btn cancel" onClick={() => setShowSectionModal(false)}>
-                {isRTL ? 'إلغاء' : 'Cancel'}
-              </button>
-              <button
-                className="modal-btn deactivate"
-                onClick={handleDeactivateSection}
-                disabled={!sectionForm.startDate || !sectionForm.endDate || !sectionForm.reasonEn}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <circle cx="12" cy="12" r="10"/>
-                  <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>
-                </svg>
-                {isRTL ? 'تعطيل القسم' : 'Deactivate Section'}
               </button>
             </div>
           </motion.div>

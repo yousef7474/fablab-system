@@ -176,6 +176,8 @@ exports.getAvailableSlots = async (req, res) => {
     const now = riyadhNow();
     const day = String(date).slice(0, 10);
     if (day < now.date || (req.query.consultation && day === now.date)) return res.json({ slots: [] });
+    const closed = await require('../utils/sectionClosure').closureOn(section, day);
+    if (closed) return res.json({ slots: [], closed: require('../utils/sectionClosure').closedMessage(closed).closure });
     let availableSlots = await getAvailableTimeSlots(section, day);
     if (day === now.date) availableSlots = availableSlots.filter(s => toMinutes(s.time) > now.minutes);
     res.json({ slots: availableSlots });
@@ -273,6 +275,12 @@ exports.createRegistration = async (req, res) => {
       if (consult && appointmentDate && String(appointmentDate).slice(0, 10) <= now.date) {
         return res.status(400).json({ code: 'CONSULT_LEAD', message: 'A consultation is booked a day ahead at least', messageAr: 'تُحجز الاستشارة قبل يوم على الأقل — اختر موعدًا من الغد فصاعدًا' });
       }
+      // Not on a day the section is closed (set by its employees).
+      const { closureOn, closedMessage } = require('../utils/sectionClosure');
+      const from = appointmentDate || startDate || visitDate;
+      const to = startDate && req.body.endDate ? req.body.endDate : from;
+      const closed = from ? await closureOn(req.body.fablabSection, from, to) : null;
+      if (closed) return res.status(409).json(closedMessage(closed));
     }
 
     // Create or get user

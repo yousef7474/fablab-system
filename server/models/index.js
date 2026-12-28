@@ -1134,6 +1134,18 @@ const syncDatabase = async () => {
       }
     }
 
+    // Section closures set by the section's employees (no admin row).
+    try {
+      await sequelize.query('ALTER TABLE "section_availabilities" ALTER COLUMN "createdById" DROP NOT NULL');
+      await sequelize.query('ALTER TABLE "section_availabilities" ADD COLUMN IF NOT EXISTS "createdByEmployeeId" UUID');
+      await sequelize.query('ALTER TABLE "section_availabilities" ADD COLUMN IF NOT EXISTS "createdByName" VARCHAR(150)');
+      await sequelize.query('ALTER TABLE "section_availabilities" ADD COLUMN IF NOT EXISTS "reactivatedByName" VARCHAR(150)');
+    } catch (migrationError) {
+      if (!/does not exist/i.test(migrationError.message)) {
+        console.log('section closures migration note:', migrationError.message);
+      }
+    }
+
     // The 3-day review window of registrations and consultations.
     try {
       await sequelize.query('ALTER TABLE "registrations" ADD COLUMN IF NOT EXISTS "autoReminderAt" TIMESTAMP WITH TIME ZONE');

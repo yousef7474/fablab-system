@@ -7,6 +7,7 @@ import { toast } from 'react-toastify';
 import { format, parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isToday, isSameDay, addMonths, subMonths, getDay } from 'date-fns';
 import { ar, enUS } from 'date-fns/locale';
 import employeeApi from '../../config/employeeApi';
+import SectionClosures from './SectionClosures';
 import PushButton from '../shared/PushButton';
 import { dropLocalPush } from '../../utils/push';
 import { EVALUATION_CATEGORIES } from '../../config/evaluationStructure';
@@ -1508,6 +1509,10 @@ const EmployeeDashboard = () => {
                     );
                   })}
                 </div>
+              </motion.div>
+
+              <motion.div variants={itemVariants}>
+                <SectionClosures />
               </motion.div>
 
               <motion.div variants={itemVariants} className="emp-tasks-grid">

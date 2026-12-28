@@ -44,13 +44,23 @@ const SectionAvailability = sequelize.define('SectionAvailability', {
     allowNull: true,
     comment: 'Reason for deactivation in Arabic'
   },
+  // The admin who set it (older rows), or — since the section's own
+  // employees manage their closures — null with createdByEmployeeId.
   createdById: {
     type: DataTypes.UUID,
-    allowNull: false,
+    allowNull: true,
     references: {
       model: 'admins',
       key: 'adminId'
     }
+  },
+  createdByEmployeeId: {
+    type: DataTypes.UUID,
+    allowNull: true
+  },
+  createdByName: {
+    type: DataTypes.STRING(150),
+    allowNull: true
   },
   reactivatedAt: {
     type: DataTypes.DATE,
@@ -64,6 +74,10 @@ const SectionAvailability = sequelize.define('SectionAvailability', {
       model: 'admins',
       key: 'adminId'
     }
+  },
+  reactivatedByName: {
+    type: DataTypes.STRING(150),
+    allowNull: true
   }
 }, {
   tableName: 'section_availabilities',

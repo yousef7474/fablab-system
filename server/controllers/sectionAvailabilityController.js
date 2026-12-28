@@ -80,7 +80,7 @@ exports.getAllSectionsStatus = async (req, res) => {
         endDate: d.endDate,
         reasonEn: d.reasonEn,
         reasonAr: d.reasonAr,
-        createdBy: d.creator?.fullName
+        createdBy: d.creator?.fullName || d.createdByName
       });
     });
 
@@ -357,5 +357,172 @@ exports.deleteDeactivation = async (req, res) => {
   } catch (error) {
     console.error('Error deleting deactivation:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// ─────────────── The section's employees ───────────────
+//
+// «فترات تعطيل القسم» are managed from the employee dashboard, by the
+// employees of each section (the admin settings show them read-only).
+//   GET   /api/sections/mine                  my sections' closures
+//   POST  /api/sections/mine                  { section, startDate, endDate, reason }
+//   PUT   /api/sections/mine/:id              { startDate?, endDate?, reason? }
+//   PATCH /api/sections/mine/:id/end          end it now (reopen the section)
+
+const riyadhToday = () => require('../utils/platformYear').riyadhToday();
+const mySections = (emp) => (Array.isArray(emp?.sections) && emp.sections.length ? emp.sections : emp?.section ? [emp.section] : [])
+  .filter(x => ALL_SECTIONS.includes(x));
+const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '').slice(0, 10)) ? String(v).slice(0, 10) : null);
+const bad = (res, status, message, messageAr) => res.status(status).json({ message, messageAr });
+const sectionAr = (x) => { try { return require('../utils/borrowingFlowMail').sectionAr(x); } catch { return x; } };
+
+const closureView = (d, me) => {
+  const today = riyadhToday();
+  const from = String(d.startDate).slice(0, 10);
+  const to = String(d.endDate).slice(0, 10);
+  const state = !d.isActive ? (d.reactivatedAt ? 'cancelled' : 'ended') : from > today ? 'upcoming' : to < today ? 'ended' : 'current';
+  return {
+    id: d.availabilityId, section: d.section, sectionAr: sectionAr(d.section), startDate: from, endDate: to,
+    reason: d.reasonAr || d.reasonEn || '', isActive: d.isActive, state,
+    createdBy: d.creator?.fullName || d.createdByName || null, createdAt: d.createdAt,
+    mine: !!me && d.createdByEmployeeId === me,
+    reactivatedAt: d.reactivatedAt, reactivatedBy: d.reactivatedBy?.fullName || d.reactivatedByName || null
+  };
+};
+
+// The bookings already made in those days — so the employee can tell them.
+const bookingsIn = async (section, from, to) => {
+  const { Registration, User } = require('../models');
+  const rows = await Registration.findAll({
+    where: {
+      fablabSection: section,
+      status: { [Op.in]: ['pending', 'approved', 'on-hold'] },
+      [Op.or]: [
+        { appointmentDate: { [Op.between]: [from, to] } },
+        { visitDate: { [Op.between]: [from, to] } },
+        { startDate: { [Op.lte]: to }, endDate: { [Op.gte]: from } }
+      ]
+    },
+    include: [{ model: User, as: 'user', attributes: ['name', 'firstName', 'lastName', 'phoneNumber'] }],
+    attributes: ['registrationId', 'status', 'appointmentDate', 'visitDate', 'startDate', 'appointmentTime'],
+    order: [['appointmentDate', 'ASC']],
+    limit: 50
+  });
+  return rows.map(r => ({
+    id: r.registrationId, status: r.status, date: String(r.appointmentDate || r.visitDate || r.startDate || '').slice(0, 10), time: r.appointmentTime || null,
+    name: r.user?.name || [r.user?.firstName, r.user?.lastName].filter(Boolean).join(' ') || '—', phone: r.user?.phoneNumber || null
+  }));
+};
+
+const readRange = (body, current = {}) => {
+  const from = body.startDate !== undefined ? day(body.startDate) : current.from;
+  const to = body.endDate !== undefined ? day(body.endDate) : current.to;
+  if (!from || !to) return { error: ['Start and end dates are required', 'حدد تاريخ البداية وتاريخ النهاية'] };
+  if (from > to) return { error: ['The end date must be on or after the start date', 'تاريخ النهاية يجب أن يكون في يوم البداية أو بعده'] };
+  if ((new Date(to) - new Date(from)) / 864e5 > 366) return { error: ['A closure is at most a year long', 'أقصى مدة للتعطيل سنة واحدة'] };
+  return { from, to };
+};
+
+const loadMine = async (req, res) => {
+  const d = await SectionAvailability.findByPk(req.params.id, {
+    include: [{ model: Admin, as: 'creator', attributes: ['adminId', 'fullName'] }, { model: Admin, as: 'reactivatedBy', attributes: ['adminId', 'fullName'] }]
+  }).catch(() => null);
+  if (!d) { bad(res, 404, 'Closure not found', 'فترة التعطيل غير موجودة'); return null; }
+  if (!mySections(req.employee).includes(d.section)) { bad(res, 403, 'Not one of your sections', 'هذا القسم ليس من أقسامك'); return null; }
+  return d;
+};
+
+const tellManager = (title, body) => {
+  require('../models').Notification.create({ audience: 'manager', type: 'section_closed', tone: 'warn', title: String(title).slice(0, 300), body: body || null })
+    .catch(() => {});
+};
+
+exports.myClosures = async (req, res) => {
+  try {
+    await processExpiredDeactivations();
+    const sections = mySections(req.employee);
+    if (!sections.length) return res.json({ sections: [], items: [] });
+    const since = new Date(Date.now() - 90 * 864e5);
+    const rows = await SectionAvailability.findAll({
+      where: { section: { [Op.in]: sections }, [Op.or]: [{ isActive: true }, { updatedAt: { [Op.gte]: since } }] },
+      include: [{ model: Admin, as: 'creator', attributes: ['adminId', 'fullName'] }, { model: Admin, as: 'reactivatedBy', attributes: ['adminId', 'fullName'] }],
+      order: [['startDate', 'DESC']]
+    });
+    const items = rows.map(d => closureView(d, req.employee.employeeId));
+    // what's coming / in effect: the bookings inside it
+    for (const it of items) if (['current', 'upcoming'].includes(it.state)) it.bookings = await bookingsIn(it.section, it.startDate > riyadhToday() ? it.startDate : riyadhToday(), it.endDate);
+    res.json({ sections: sections.map(x => ({ value: x, ar: sectionAr(x) })), items });
+  } catch (error) {
+    console.error('myClosures:', error);
+    bad(res, 500, 'Server error', 'تعذّر تحميل فترات التعطيل');
+  }
+};
+
+exports.myCreate = async (req, res) => {
+  try {
+    const b = req.body || {};
+    const section = String(b.section || '');
+    if (!mySections(req.employee).includes(section)) return bad(res, 403, 'Not one of your sections', 'اختر قسمًا من أقسامك');
+    const r = readRange(b);
+    if (r.error) return bad(res, 400, ...r.error);
+    if (r.from < riyadhToday()) return bad(res, 400, 'The start date has passed', 'تاريخ البداية مضى — ابدأ من اليوم أو بعده');
+    const reason = String(b.reason || '').trim().slice(0, 500);
+    if (reason.length < 3) return bad(res, 400, 'Write the reason', 'اكتب سبب التعطيل (يظهر للمستفيد)');
+    const overlap = await SectionAvailability.findOne({ where: { section, isActive: true, startDate: { [Op.lte]: r.to }, endDate: { [Op.gte]: r.from } } });
+    if (overlap) return bad(res, 409, 'It overlaps another closure of this section', `يتداخل مع فترة تعطيل أخرى للقسم (${String(overlap.startDate).slice(0, 10)} → ${String(overlap.endDate).slice(0, 10)}) — عدّلها بدلًا من ذلك`);
+    const d = await SectionAvailability.create({
+      section, startDate: r.from, endDate: r.to, reasonEn: reason, reasonAr: reason, isActive: true,
+      createdById: null, createdByEmployeeId: req.employee.employeeId, createdByName: req.employee.name
+    });
+    tellManager(`${req.employee.name} عطّل قسم ${sectionAr(section)} من ${r.from} إلى ${r.to}`, reason);
+    const view = closureView(d, req.employee.employeeId);
+    view.bookings = await bookingsIn(section, r.from, r.to);
+    res.status(201).json(view);
+  } catch (error) {
+    console.error('myCreate closure:', error);
+    bad(res, 500, 'Server error', 'تعذّر حفظ فترة التعطيل');
+  }
+};
+
+exports.myUpdate = async (req, res) => {
+  try {
+    const d = await loadMine(req, res);
+    if (!d) return;
+    if (!d.isActive) return bad(res, 409, 'This closure has ended', 'انتهت فترة التعطيل هذه — أضف فترة جديدة');
+    const b = req.body || {};
+    const r = readRange(b, { from: String(d.startDate).slice(0, 10), to: String(d.endDate).slice(0, 10) });
+    if (r.error) return bad(res, 400, ...r.error);
+    const today = riyadhToday();
+    if (r.to < today) return bad(res, 400, 'The end date has passed', 'تاريخ النهاية مضى');
+    if (b.startDate !== undefined && r.from !== String(d.startDate).slice(0, 10) && r.from < today) return bad(res, 400, 'The start date has passed', 'تاريخ البداية مضى');
+    const overlap = await SectionAvailability.findOne({ where: { section: d.section, isActive: true, availabilityId: { [Op.ne]: d.availabilityId }, startDate: { [Op.lte]: r.to }, endDate: { [Op.gte]: r.from } } });
+    if (overlap) return bad(res, 409, 'It overlaps another closure of this section', 'يتداخل مع فترة تعطيل أخرى للقسم');
+    const patch = { startDate: r.from, endDate: r.to };
+    if (b.reason !== undefined) {
+      const reason = String(b.reason || '').trim().slice(0, 500);
+      if (reason.length < 3) return bad(res, 400, 'Write the reason', 'اكتب سبب التعطيل');
+      patch.reasonEn = reason; patch.reasonAr = reason;
+    }
+    await d.update(patch);
+    const view = closureView(d, req.employee.employeeId);
+    view.bookings = await bookingsIn(d.section, r.from > today ? r.from : today, r.to);
+    res.json(view);
+  } catch (error) {
+    console.error('myUpdate closure:', error);
+    bad(res, 500, 'Server error', 'تعذّر حفظ التعديل');
+  }
+};
+
+exports.myEnd = async (req, res) => {
+  try {
+    const d = await loadMine(req, res);
+    if (!d) return;
+    if (!d.isActive) return bad(res, 409, 'Already ended', 'انتهت فترة التعطيل مسبقًا');
+    await d.update({ isActive: false, reactivatedAt: new Date(), reactivatedById: null, reactivatedByName: req.employee.name });
+    tellManager(`${req.employee.name} أعاد فتح قسم ${sectionAr(d.section)} (ألغى التعطيل ${String(d.startDate).slice(0, 10)} → ${String(d.endDate).slice(0, 10)})`);
+    res.json(closureView(d, req.employee.employeeId));
+  } catch (error) {
+    console.error('myEnd closure:', error);
+    bad(res, 500, 'Server error', 'تعذّر إلغاء التعطيل');
   }
 };

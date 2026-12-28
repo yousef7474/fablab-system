@@ -13,4 +13,11 @@ router.patch('/availability/:id/reactivate', authMiddleware, sectionAvailability
 router.put('/availability/:id', authMiddleware, sectionAvailabilityController.updateDeactivation);
 router.delete('/availability/:id', authMiddleware, sectionAvailabilityController.deleteDeactivation);
 
+// The section's employees manage its closures (employee dashboard).
+const employeeAuth = require('../middleware/employeeAuth');
+router.get('/mine', employeeAuth, sectionAvailabilityController.myClosures);
+router.post('/mine', employeeAuth, sectionAvailabilityController.myCreate);
+router.put('/mine/:id', employeeAuth, sectionAvailabilityController.myUpdate);
+router.patch('/mine/:id/end', employeeAuth, sectionAvailabilityController.myEnd);
+
 module.exports = router;
