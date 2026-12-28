@@ -42,7 +42,11 @@ const ProductRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose,
 
   const A = useMemo(() => analyze(data), [data]);
   const C = A.C;
-  const locked = !['draft', 'returned'].includes(doc.status);
+  // A sent / approved request stays editable (doc.editOpen): the edits
+  // stay a draft until sent again as a new version.
+  const sent = !['draft', 'returned'].includes(doc.status);
+  const locked = sent && !doc.editOpen;
+  const liveEdit = sent && !!doc.editOpen;
   const h = data.header;
 
   const update = useCallback((fn) => {
@@ -483,7 +487,7 @@ const ProductRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose,
           </div>
         </section>
 
-        {(returnedFrom || locked) && (
+        {(returnedFrom || locked || liveEdit) && (
           <div className="tk-wrap" style={{ display: 'grid', gap: 10 }}>
             {returnedFrom && (
               <div className="tk-note red">
@@ -496,6 +500,17 @@ const ProductRequestEditor = ({ api, doc, portalTarget, theme = 'dark', onClose,
               </div>
             )}
             {locked && <div className="tk-note cyan"><span className="tk-note-ico">🔒</span><div><b>الطلب قيد المراجعة</b>لا يمكن تعديله حتى يصدر قرار المراجعة.</div></div>}
+            {liveEdit && (
+              <div className="tk-note cyan">
+                <span className="tk-note-ico">✎</span>
+                <div>
+                  <b>{doc.status === 'approved' ? `تعديل طلب معتمد (الإصدار ${doc.currentVersion})` : `الطلب قيد المراجعة (الإصدار ${doc.currentVersion})`}</b>
+                  عدّل ما تريد ثم اضغط «إعادة الإرسال» مع وصف ما عدّلته — يُرسل كإصدار جديد لمسؤول إدارة المشاريع ثم للمدير.
+                  {doc.status === 'approved' ? ' يبقى الإصدار المعتمد في السجل حتى يُعتمد الجديد.' : ' يرى المراجِع الإصدار المرسل حتى تعيد الإرسال، فتبدأ مراجعته من جديد.'}
+                  {' '}تُحفظ تعديلاتك تلقائيًا كمسودة ولا تصل للمراجعة إلا بعد إعادة الإرسال.
+                </div>
+              </div>
+            )}
           </div>
         )}
 

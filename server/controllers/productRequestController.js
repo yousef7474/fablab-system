@@ -2,7 +2,8 @@
 // in the FabLab — description, goal, purpose and basis, design images and
 // links, materials and cost, and the plan to finish it — and sends it
 // through the shared review flow: project manager, then manager. A
-// reviewer can return it with notes for the employee to edit and re-send.
+// reviewer can return it with notes for the employee to edit and re-send,
+// and the employee may edit a sent / approved request and send it again.
 // See reviewFlow.js.
 const models = require('../models');
 const { ProductRequest, ProductRequestVersion, ProductRequestFile } = models;
@@ -59,6 +60,11 @@ const flow = createReviewFlow({
     (data.attachments || []).forEach(f => { const row = byId.get(f.fileId); if (row) add(`المرفقات/${safeName(row.name)}`, row.content); });
   },
   onEvent,
+  // The author may edit a sent or approved request at any time and send it
+  // again as a new version (with a note on what changed): it goes back to
+  // the project manager, then the manager; the reviewers keep seeing the
+  // sent version until then, and an approved one stays on record.
+  editWindow: () => true,
   w: {
     m: true,
     the: 'طلب المنتج',

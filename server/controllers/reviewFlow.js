@@ -327,7 +327,11 @@ const createReviewFlow = (cfg) => {
       const data = req.body?.data;
       if (!data || typeof data !== 'object' || !cfg.validData(data)) return bad(res, 400, 'Invalid data', `بيانات ${w.the} غير صحيحة`);
       if (JSON.stringify(data).length > MAX_DATA_CHARS) return bad(res, 413, 'Data too large', `بيانات ${w.the} كبيرة جدًا`);
-      await d.update({ data, title: titleOf(data, req.employee), ...extra(data), completion: Math.max(0, Math.min(100, Number(req.body?.completion) || 0)) });
+      // A sent / approved document edited in the edit window keeps the
+      // title (and summary columns) of its sent version for the reviewers'
+      // lists until it is sent again.
+      const sentDoc = !EDITABLE.includes(d.status);
+      await d.update({ data, ...(sentDoc ? {} : { title: titleOf(data, req.employee), ...extra(data) }), completion: Math.max(0, Math.min(100, Number(req.body?.completion) || 0)) });
       res.json({ ok: true, updatedAt: d.updatedAt });
     } catch (err) { fail(res, 'mySave')(err); }
   };
@@ -462,7 +466,7 @@ const createReviewFlow = (cfg) => {
         }, { transaction });
         // Sent again after a withdrawn approval: the notes were addressed.
         const resent = cfg.withdraw && d.withdrawal && !d.withdrawal.resentAt ? { withdrawal: { ...d.withdrawal, resentAt: new Date().toISOString(), resentVersion: versionNumber } } : {};
-        await d.update({ status: mgrOnly ? 'manager_review' : 'pm_review', returnedBy: null, currentVersion: versionNumber, submittedAt: new Date(), ...unlock, ...resent }, { transaction });
+        await d.update({ status: mgrOnly ? 'manager_review' : 'pm_review', returnedBy: null, currentVersion: versionNumber, submittedAt: new Date(), title: titleOf(d.data, req.employee), ...extra(d.data), ...unlock, ...resent }, { transaction });
         if (cfg.onSubmitted) await cfg.onSubmitted({ doc: d, versionNumber, employee: req.employee, transaction });
       });
       if (cfg.onEvent) cfg.onEvent('submitted', { doc: d, version: versionNumber, actor: req.employee.name });
