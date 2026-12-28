@@ -250,7 +250,7 @@ const Detail = ({ api, mode, id, onBack, onChanged, employees }) => {
         {st === 'success' && <button type="button" className="tq-btn sm ok" onClick={() => openSuccessPoster(api, d, d.entries, fileUrl)}>🖼 ملصق قصة النجاح</button>}
         {st === 'success' && <button type="button" className="tq-btn sm" onClick={() => printStory(d, d.entries)}>🖨️ التقرير الكامل</button>}
       </div>
-      <h3 className="fu-title">{d.projectTitle || fullName(d)} <span className="psb-no" dir="ltr">{d.number}</span></h3>
+      <h3 className="fu-title">{d.projectTitle || fullName(d)} <span className="psb-no" dir="ltr">{d.number}</span>{d.source === 'consultation' && <span className="tq-pill violet" title={`حوّلها ${d.engineerName || 'مهندس الاستشارات'} إلى التنفيذ بعد الاستشارة`}>💡 من استشارة {d.sourceRef || ''}</span>}</h3>
 
       <ProjectInfo r={d} api={api} requestFiles={d.requestFiles} mode={mode} />
 
@@ -526,6 +526,7 @@ const FollowUpBoard = ({ api, mode = 'employee', theme, onCount, hub = false }) 
                         <h4>{r.projectTitle || fullName(r)}</h4>
                         <div className="tq-meta">
                           <span className="psb-no" dir="ltr">{r.number}</span>
+                          {r.source === 'consultation' && <span className="tq-pill violet">💡 من استشارة {r.sourceRef || ''}</span>}
                           <span>👤 <b>{fullName(r)}</b></span>
                           {mode === 'manager' && <span>🧭 {r.followEmployeeName || 'لم يُسند بعد'}</span>}
                           <span>🪜 {r.steps} {r.steps === 1 ? 'خطوة' : 'خطوات'}</span>

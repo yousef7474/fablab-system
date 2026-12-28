@@ -39,6 +39,8 @@ const mount = (base, auth) => {
   router.post(`${base}/:id/whatsapp`, auth, ctrl.logWhatsApp);
 };
 mount('/desk', [employeeAuth, ctrl.requireConsultant]);
+// After the consultation: the engineer turns the idea into a project to execute.
+router.post('/desk/:id/to-project', employeeAuth, ctrl.requireConsultant, ctrl.toProject);
 mount('/admin', [adminAuth]);
 
 module.exports = router;

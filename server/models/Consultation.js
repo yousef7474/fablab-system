@@ -51,7 +51,16 @@ const Consultation = sequelize.define('Consultation', {
   decisionEmailAt: { type: DataTypes.DATE, allowNull: true },
   decisionWaAt: { type: DataTypes.DATE, allowNull: true },
   checkInAt: { type: DataTypes.DATE, allowNull: true },
-  checkOutAt: { type: DataTypes.DATE, allowNull: true }
+  checkOutAt: { type: DataTypes.DATE, allowNull: true },
+
+  // After the consultation the engineer may turn the idea into a project to
+  // execute: it becomes a project support request that waits for the
+  // manager's confirmation, then follows the same steps (assignment, plan,
+  // follow-up, handover).
+  projectRequestId: { type: DataTypes.UUID, allowNull: true },
+  projectAt: { type: DataTypes.DATE, allowNull: true },
+  projectNote: { type: DataTypes.TEXT, allowNull: true }, // the engineer's notes for the manager
+  projectBy: { type: DataTypes.STRING(200), allowNull: true }
 }, {
   tableName: 'consultations',
   timestamps: true,

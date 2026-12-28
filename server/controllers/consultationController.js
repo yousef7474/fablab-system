@@ -317,9 +317,20 @@ exports.publicStatus = async (req, res) => {
 };
 
 // ─────────── the engineer's desk / the admin ───────────
-const itemJson = (c, meetingMap = {}, guestMap = {}) => {
+// The project it was turned into (after the consultation): its number and stage.
+const PROJECT_STAGE = (p) => {
+  if (!p) return null;
+  if (p.approvalStatus === 'review') return { key: 'review', label: 'بانتظار تأكيد المدير' };
+  if (p.approvalStatus === 'rejected') return { key: 'rejected', label: 'لم يعتمده المدير' };
+  if (p.approvalStatus === 'approved' && !p.followEmployeeId) return { key: 'assign', label: 'اعتمده المدير — بانتظار إسناده لموظف' };
+  if (p.followStatus === 'success') return { key: 'done', label: `اكتمل — قصة نجاح (${p.followEmployeeName || 'الموظف'})` };
+  if (['completed', 'closed'].includes(p.followStatus)) return { key: 'done', label: `اكتمل التنفيذ (${p.followEmployeeName || 'الموظف'})` };
+  return { key: 'active', label: `قيد التنفيذ — يتابعه ${p.followEmployeeName || 'الموظف'}` };
+};
+const itemJson = (c, meetingMap = {}, guestMap = {}, projectMap = {}) => {
   const m = c.onlineMeetingId ? meetingMap[c.onlineMeetingId] : null;
   const g = c.meetGuestId ? guestMap[c.meetGuestId] : null;
+  const p = c.projectRequestId ? projectMap[c.projectRequestId] : null;
   return {
     id: c.consultationId, no: fmtNo(c.consultationNumber), status: c.status,
     name: c.name, nationalId: c.nationalId, phone: c.phone, email: c.email, entity: c.entity, userId: c.userId,
@@ -335,19 +346,28 @@ const itemJson = (c, meetingMap = {}, guestMap = {}) => {
     receivedEmailAt: c.receivedEmailAt, decisionEmailAt: c.decisionEmailAt, decisionWaAt: c.decisionWaAt,
     checkInAt: c.checkInAt, checkOutAt: c.checkOutAt,
     canEmail: canMail(c.email),
-    past: new Date(c.startsAt).getTime() + c.durationMin * 60e3 < Date.now()
+    past: new Date(c.startsAt).getTime() + c.durationMin * 60e3 < Date.now(),
+    started: new Date(c.startsAt).getTime() <= Date.now(),
+    project: c.projectRequestId ? {
+      id: c.projectRequestId, at: c.projectAt, note: c.projectNote, by: c.projectBy,
+      no: p ? `PSR-${String(p.requestNumber).padStart(3, '0')}` : null,
+      stage: PROJECT_STAGE(p)
+    } : null
   };
 };
 const withMeetings = async (rows) => {
   const mIds = rows.map(r => r.onlineMeetingId).filter(Boolean);
   const gIds = rows.map(r => r.meetGuestId).filter(Boolean);
-  const [ms, gs] = await Promise.all([
+  const pIds = rows.map(r => r.projectRequestId).filter(Boolean);
+  const [ms, gs, ps] = await Promise.all([
     mIds.length ? OnlineMeeting.findAll({ where: { meetingId: mIds } }) : [],
-    gIds.length ? OnlineMeetingGuest.findAll({ where: { guestId: gIds } }) : []
+    gIds.length ? OnlineMeetingGuest.findAll({ where: { guestId: gIds } }) : [],
+    pIds.length ? ProjectSupportRequest.findAll({ where: { requestId: pIds }, attributes: ['requestId', 'requestNumber', 'approvalStatus', 'followEmployeeId', 'followEmployeeName', 'followStatus'] }) : []
   ]);
   const mm = Object.fromEntries(ms.map(m => [m.meetingId, m]));
   const gm = Object.fromEntries(gs.map(g => [g.guestId, g]));
-  return rows.map(r => itemJson(r, mm, gm));
+  const pm = Object.fromEntries(ps.map(x => [x.requestId, x]));
+  return rows.map(r => itemJson(r, mm, gm, pm));
 };
 const one = async (c) => (await withMeetings([c]))[0];
 
@@ -517,6 +537,51 @@ const decline = (status) => async (req, res) => {
 };
 exports.reject = decline('rejected');
 exports.cancel = decline('cancelled');
+
+// POST /desk/:id/to-project { projectTitle, description, supportTypes, note }
+// After the consultation the engineer turns the idea into a project to
+// execute, with his notes for the manager. It becomes a project support
+// request waiting for the manager's confirmation (then assignment to an
+// employee and the usual steps). Once per consultation.
+exports.toProject = async (req, res) => {
+  try {
+    const c = await loadOne(req, res);
+    if (!c) return;
+    if (c.projectRequestId) return bad(res, 409, 'Already converted', 'حُوّلت هذه الفكرة للتنفيذ مسبقًا');
+    if (c.status !== 'accepted') return bad(res, 409, 'Not accepted', 'تُحوَّل للتنفيذ الاستشارة المقبولة فقط');
+    if (new Date(c.startsAt).getTime() > Date.now()) return bad(res, 409, 'Not held yet', 'حوّل الفكرة للتنفيذ بعد انعقاد الاستشارة');
+    const projectTitle = str(req.body?.projectTitle, 300) || c.ideaTitle;
+    if (projectTitle.length < 3) return bad(res, 400, 'Title required', 'اكتب عنوان المشروع');
+    const description = str(req.body?.description, 5000);
+    if (description.length < 20) return bad(res, 400, 'Description required', 'صف المشروع المطلوب تنفيذه (20 حرفًا على الأقل)');
+    const note = str(req.body?.note, 4000);
+    if (note.length < 5) return bad(res, 400, 'Notes required', 'اكتب ملاحظاتك للمدير — ما الذي يُنفَّذ ولماذا');
+    if (!c.email || !c.phone || !c.nationalId) return bad(res, 409, 'Contact missing', 'بيانات المستفيد ناقصة (الهوية أو الجوال أو البريد)');
+    // Claim the consultation first, so a double click makes one project.
+    const now = new Date();
+    const [claimed] = await Consultation.update({ projectAt: now, projectBy: req.employee.name, projectNote: note },
+      { where: { consultationId: c.consultationId, projectRequestId: null, projectAt: null } });
+    if (!claimed) return bad(res, 409, 'Already converted', 'حُوّلت هذه الفكرة للتنفيذ مسبقًا');
+    let made;
+    try {
+      made = await require('./projectSupportRequestController').createFromConsultation({
+        c, engineer: req.employee, projectTitle, description, supportTypes: req.body?.supportTypes, note, ref: fmtNo(c.consultationNumber)
+      });
+    } catch (e) {
+      await Consultation.update({ projectAt: null, projectBy: null, projectNote: null }, { where: { consultationId: c.consultationId } });
+      throw e;
+    }
+    await c.reload();
+    await c.update({ projectRequestId: made.row.requestId });
+    res.json({
+      ...(await one(c)),
+      messageAr: `حُوّلت الفكرة للتنفيذ (${made.no}) وأُحيلت للمدير ليؤكدها ويسندها لموظف${made.overQuota ? ' — تنبيه: للمستفيد طلب دعم آخر هذا العام، والقرار للمدير' : ''}`
+    });
+  } catch (err) {
+    console.error('consultation toProject:', err);
+    bad(res, 500, 'Server error', 'تعذّر تحويل الفكرة للتنفيذ');
+  }
+};
 
 exports.resendEmail = async (req, res) => {
   try {

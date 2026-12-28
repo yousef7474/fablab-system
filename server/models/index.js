@@ -1038,6 +1038,18 @@ const syncDatabase = async () => {
       }
     }
 
+    // Patent consultations turned into projects to execute.
+    try {
+      await sequelize.query(`ALTER TABLE consultations ADD COLUMN IF NOT EXISTS "projectRequestId" UUID`);
+      await sequelize.query(`ALTER TABLE consultations ADD COLUMN IF NOT EXISTS "projectAt" TIMESTAMPTZ`);
+      await sequelize.query(`ALTER TABLE consultations ADD COLUMN IF NOT EXISTS "projectNote" TEXT`);
+      await sequelize.query(`ALTER TABLE consultations ADD COLUMN IF NOT EXISTS "projectBy" VARCHAR(200)`);
+    } catch (migrationError) {
+      if (!/does not exist/i.test(migrationError.message)) {
+        console.log('consultations.project migration note:', migrationError.message);
+      }
+    }
+
     // Project support: sent with the registration code (priority) + who decided.
     try {
       await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "withCode" BOOLEAN NOT NULL DEFAULT false`);
@@ -1048,6 +1060,10 @@ const syncDatabase = async () => {
       await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "followPlanNote" TEXT`);
       await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "followPlanApprovedAt" TIMESTAMPTZ`);
       await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "followPlanApprovedBy" VARCHAR(200)`);
+      // Turned into a project from a patent consultation.
+      await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "source" VARCHAR(16)`);
+      await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "sourceConsultationId" UUID`);
+      await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "sourceRef" VARCHAR(20)`);
     } catch (migrationError) {
       if (!/does not exist/i.test(migrationError.message)) {
         console.log('project_support_requests.withCode migration note:', migrationError.message);

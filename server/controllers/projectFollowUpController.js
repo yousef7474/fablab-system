@@ -33,7 +33,7 @@ const mailEmployee = (emp, subject, html) => { if (emp && canMail(emp.email)) se
 // The fields both sides see (no attachments of the original request).
 const SUMMARY = [
   'requestId', 'requestNumber', 'firstName', 'lastName', 'email', 'phoneNumber', 'city', 'projectTitle', 'supportTypes', 'description',
-  'withCode', 'approvalStatus', 'approvedAt', 'managerName', 'managerResponse',
+  'withCode', 'source', 'sourceRef', 'engineerName', 'approvalStatus', 'approvedAt', 'managerName', 'managerResponse',
   'followEmployeeId', 'followEmployeeName', 'followAssignedAt', 'followAssignedBy', 'followNote', 'followStatus',
   'followOutcome', 'followAwards', 'followCompletedAt', 'followReturnNote', 'followClosedNote',
   'successTitle', 'successStory', 'successAt', 'successBy', 'createdAt', 'updatedAt',

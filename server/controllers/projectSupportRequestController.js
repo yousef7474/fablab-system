@@ -1070,6 +1070,9 @@ exports.engineerRespond = async (req, res) => {
     if (![...ENGINEER_OPEN, 'review'].includes(row.approvalStatus)) {
       return res.status(409).json({ message: 'Already decided by the manager', messageAr: 'أكّد المدير القرار النهائي لهذا الطلب' });
     }
+    if (row.source === 'consultation') {
+      return res.status(409).json({ message: 'Converted from a consultation', messageAr: 'هذا المشروع حوّلته من استشارة — القرار الآن للمدير' });
+    }
     // Saving the same answer again does not email the requester twice.
     const unchanged = row.approvalStatus === 'review' && row.engineerDecision === decision && row.engineerResponse === response;
     await row.update({
@@ -1156,6 +1159,49 @@ exports.managerConfirm = async (req, res) => {
     console.error('psr managerConfirm:', err);
     res.status(500).json({ message: 'Server error', messageAr: 'تعذّر حفظ التأكيد' });
   }
+};
+
+// ─────────────── A patent consultation turned into a project ───────────────
+
+// After a consultation the engineer turns the idea into a project to
+// execute. It becomes a support request already accepted by him (stage
+// 'review'), so it goes straight to the manager: he confirms it (the
+// beneficiary gets the approval email) and assigns it to an employee, then
+// the usual steps follow (plan, follow-up, handover). Called by
+// consultationController.toProject inside its checks.
+exports.createFromConsultation = async ({ c, engineer, projectTitle, description, supportTypes, note, ref }) => {
+  const parts = String(c.name || '').trim().split(/\s+/);
+  const q = await quota.quotaFor({ nationalId: c.nationalId, phoneNumber: c.phone }).catch(() => null);
+  const requestNumber = await _assignNextNumber();
+  const row = await ProjectSupportRequest.create({
+    requestNumber,
+    firstName: parts[0] || c.name,
+    lastName: parts.slice(1).join(' ') || null,
+    nationalId: quota.digits(c.nationalId) || String(c.nationalId || '').trim(),
+    phoneNumber: String(c.phone || '').trim(),
+    email: String(c.email || '').trim(),
+    projectTitle,
+    supportTypes: _normSupportTypes(supportTypes).length ? _normSupportTypes(supportTypes) : ['tech'],
+    description,
+    files: [],
+    withCode: false,
+    participationAck: false,
+    source: 'consultation',
+    sourceConsultationId: c.consultationId,
+    sourceRef: ref,
+    approvalStatus: 'review',
+    engineerDecision: 'approved',
+    engineerResponse: note,
+    engineerName: engineer.name,
+    engineerEmployeeId: engineer.employeeId,
+    engineerDecidedAt: new Date()
+  });
+  const no = formatRequestNumber(row.requestNumber);
+  Notification.bulkCreate([
+    { audience: 'manager', tone: 'good', title: `💡 ${engineer.name} حوّل فكرة الاستشارة ${ref} إلى التنفيذ — ${no}: ${projectTitle}`, body: 'راجع ملاحظاته وأكّد القبول، ثم أسند المشروع لموظف من «طلبات دعم المشاريع».' },
+    { audience: 'pm', tone: 'info', title: `💡 فكرة من استشارة براءات الاختراع ${ref} حُوّلت للتنفيذ — ${no}: ${projectTitle}`, body: 'بانتظار تأكيد المدير وإسنادها لموظف.' }
+  ].map(n => ({ ...n, type: 'psr_review', actorName: engineer.name }))).catch(() => {});
+  return { row, no, overQuota: !!(q && q.left <= 0) };
 };
 
 // ─────────────── Public token flow (manager email link) ───────────────

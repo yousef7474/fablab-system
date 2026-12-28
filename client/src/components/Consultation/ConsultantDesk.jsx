@@ -29,6 +29,7 @@ const ConsultantDesk = ({ api, scope = 'desk', theme = 'dark', onChanged, suppor
   const [filter, setFilter] = useState('pending');
   const [openId, setOpenId] = useState(null);
   const [deciding, setDeciding] = useState(null); // { item, kind }
+  const [converting, setConverting] = useState(null); // the consultation turned into a project
   // Project support requests waiting for his review (desk only).
   const [supportCount, setSupportCount] = useState(null);
   const supportN = supportCount ?? supportPending;
@@ -54,14 +55,22 @@ const ConsultantDesk = ({ api, scope = 'desk', theme = 'dark', onChanged, suppor
 
   const items = useMemo(() => data?.consultations || [], [data]);
   const now = Date.now();
-  const groups = useMemo(() => ({
-    pending: items.filter(c => c.status === 'pending'),
-    upcoming: items.filter(c => c.status === 'accepted' && !c.past),
-    past: items.filter(c => c.past || ['rejected', 'cancelled'].includes(c.status)).filter(c => c.status !== 'pending').slice().reverse(),
-    all: items.slice().reverse()
-  }), [items]);
+  // قيد المراجعة · المقبولة (القادمة أولًا ثم التي انعقدت) · المرفوضة · الملغاة
+  const groups = useMemo(() => {
+    const accepted = items.filter(c => c.status === 'accepted');
+    return {
+      pending: items.filter(c => c.status === 'pending'),
+      accepted: [...accepted.filter(c => !c.past), ...accepted.filter(c => c.past).reverse()],
+      upcoming: accepted.filter(c => !c.past),
+      // held, not turned into a project yet — the engineer decides
+      toConvert: accepted.filter(c => c.started && !c.project),
+      rejected: items.filter(c => c.status === 'rejected').reverse(),
+      cancelled: items.filter(c => c.status === 'cancelled').reverse(),
+      all: items.slice().reverse()
+    };
+  }, [items]);
   useEffect(() => {
-    if (data && filter === 'pending' && !groups.pending.length && groups.upcoming.length) setFilter('upcoming');
+    if (data && filter === 'pending' && !groups.pending.length && groups.accepted.length) setFilter('accepted');
     // only when the data first arrives
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data === null]);
@@ -102,6 +111,7 @@ const ConsultantDesk = ({ api, scope = 'desk', theme = 'dark', onChanged, suppor
           <div className="cd-kpis">
             <div className={groups.pending.length ? 'warn' : ''}><span>بانتظار القرار</span><b>{groups.pending.length}</b></div>
             <div><span>القادمة المقبولة</span><b>{groups.upcoming.length}</b></div>
+            {scope === 'desk' && groups.toConvert.length > 0 && <div className="warn"><span>انعقدت — هل تُحوَّل للتنفيذ؟</span><b>{groups.toConvert.length}</b><small>من «المقبولة»</small></div>}
             <div><span>مواعيد متاحة للحجز</span><b>{data.freeSlots}</b><small>{data.nextFree ? `أقربها ${dayMid(data.nextFree.date)} ${timeAr(data.nextFree.start)}` : 'حدّث جدولك'}</small></div>
             {scope === 'desk' && <div className={supportN ? 'warn' : ''}><span>طلبات دعم بانتظار مراجعتك</span><b>{supportN}</b></div>}
           </div>
@@ -120,20 +130,22 @@ const ConsultantDesk = ({ api, scope = 'desk', theme = 'dark', onChanged, suppor
           {view === 'requests' && (
             <>
               <KitFilters value={filter} onChange={setFilter} options={[
-                { key: 'pending', label: 'بانتظار القرار', count: groups.pending.length },
-                { key: 'upcoming', label: 'القادمة', count: groups.upcoming.length },
-                { key: 'past', label: 'السابقة والمرفوضة', count: groups.past.length },
+                { key: 'pending', label: 'قيد المراجعة', count: groups.pending.length },
+                { key: 'accepted', label: 'المقبولة', count: groups.accepted.length },
+                { key: 'rejected', label: 'المرفوضة', count: groups.rejected.length },
+                ...(groups.cancelled.length ? [{ key: 'cancelled', label: 'الملغاة', count: groups.cancelled.length }] : []),
                 { key: 'all', label: 'الكل', count: items.length }
               ]} />
               {!shown.length ? (
-                <div className="tk-blank"><span className="big">📭</span><b>{filter === 'pending' ? 'لا توجد طلبات بانتظار قرارك' : 'لا توجد استشارات هنا'}</b>
+                <div className="tk-blank"><span className="big">📭</span><b>{filter === 'pending' ? 'لا توجد طلبات بانتظار قرارك' : filter === 'accepted' ? 'لا توجد استشارات مقبولة' : filter === 'rejected' ? 'لا توجد استشارات مرفوضة' : 'لا توجد استشارات هنا'}</b>
                   {!data.freeSlots && <span>لا توجد مواعيد متاحة للحجز — حدّث «جدول المواعيد» لتظهر للمستفيدين.</span>}
                 </div>
               ) : (
                 <div className="cd-list">
                   {shown.map(c => (
                     <Item key={c.id} c={c} open={openId === c.id} onToggle={() => setOpenId(openId === c.id ? null : c.id)} now={now} admin={scope === 'admin'}
-                      onDecide={(kind) => setDeciding({ item: c, kind })} onWa={() => sendWa(c)} onResend={() => resend(c)} />
+                      onDecide={(kind) => setDeciding({ item: c, kind })} onWa={() => sendWa(c)} onResend={() => resend(c)}
+                      onConvert={scope === 'desk' ? () => setConverting(c) : null} />
                   ))}
                 </div>
               )}
@@ -149,12 +161,16 @@ const ConsultantDesk = ({ api, scope = 'desk', theme = 'dark', onChanged, suppor
         </>
       )}
 
+      {converting && (
+        <ToProject api={api} base={base} c={converting} onClose={() => setConverting(null)}
+          onDone={(r) => { replace(r); setConverting(null); setOpenId(r.id); }} />
+      )}
       {deciding && (
         <Decision api={api} base={base} {...deciding} onClose={() => setDeciding(null)}
           onDone={(r) => {
             replace(r); setDeciding(null); setOpenId(r.id);
             // Keep the request in sight (with its WhatsApp / meeting buttons).
-            setFilter(r.status === 'accepted' && !r.past ? 'upcoming' : 'past');
+            setFilter(r.status === 'accepted' ? 'accepted' : r.status === 'cancelled' ? 'cancelled' : 'rejected');
             load();
           }} />
       )}
@@ -162,7 +178,7 @@ const ConsultantDesk = ({ api, scope = 'desk', theme = 'dark', onChanged, suppor
   );
 };
 
-const Item = ({ c, open, onToggle, onDecide, onWa, onResend, admin }) => {
+const Item = ({ c, open, onToggle, onDecide, onWa, onResend, onConvert, admin }) => {
   const st = STATUS[c.status];
   const changed = c.mode !== c.requestedMode;
   const late = c.status === 'pending' && new Date(c.startsAt).getTime() <= Date.now();
@@ -180,6 +196,8 @@ const Item = ({ c, open, onToggle, onDecide, onWa, onResend, admin }) => {
             {late && <span className="tk-pill red">انقضى الموعد</span>}
             {!late && waiting >= 3 && <span className="tk-pill red">ينتظر منذ {waiting} أيام</span>}
             {c.checkInAt && <span className="tk-pill mint">✓ حضر</span>}
+            {c.status === 'accepted' && (c.past ? <span className="tk-pill">انعقدت</span> : <span className="tk-pill cyan">قادمة</span>)}
+            {c.project && <span className="tk-pill violet" title={c.project.stage?.label || ''}>🚀 حُوّلت للتنفيذ {c.project.no || ''}</span>}
           </span>
           <b className="cd-name">{c.name}</b>
           <span className="cd-sub">{TOPIC_AR[c.topic]} · {c.ideaTitle}</span>
@@ -205,6 +223,19 @@ const Item = ({ c, open, onToggle, onDecide, onWa, onResend, admin }) => {
           <div className="cd-idea"><b>{c.ideaTitle}</b><p>{c.ideaSummary}</p></div>
           {c.note && <div className="cd-box"><b>ملاحظتك للمستفيد</b><p>{c.note}</p></div>}
           {c.reason && <div className="cd-box red"><b>{c.status === 'cancelled' ? 'سبب الإلغاء' : 'سبب الرفض'}</b><p>{c.reason}</p></div>}
+          {c.project && (
+            <div className="cd-box cd-proj">
+              <b>🚀 حُوّلت الفكرة للتنفيذ {c.project.no ? <span className="mono">{c.project.no}</span> : null}{c.project.at ? ` — ${shortAt(c.project.at)}` : ''}{c.project.by ? ` · ${c.project.by}` : ''}</b>
+              {c.project.stage && <span className={`tk-pill ${c.project.stage.key === 'rejected' ? 'red' : c.project.stage.key === 'review' || c.project.stage.key === 'assign' ? 'amber' : 'mint'}`}>{c.project.stage.label}</span>}
+              {c.project.note && <p><small>ملاحظات للمدير: </small>{c.project.note}</p>}
+            </div>
+          )}
+          {onConvert && c.status === 'accepted' && !c.project && c.started && (
+            <div className="cd-box cd-proj-ask">
+              <b>هل تُنفَّذ هذه الفكرة؟</b>
+              <p>بعد الاستشارة يمكنك تحويل الفكرة إلى مشروع للتنفيذ مع ملاحظاتك: تصل للمدير ليؤكدها ويُسندها لموظف، ثم تمشي بخطوات دعم تنفيذ المشاريع (الخطة، المتابعة، الاستلام).</p>
+            </div>
+          )}
           <div className="cd-log">
             {c.receivedEmailAt && <span className="cd-chipx" title={shortAt(c.receivedEmailAt)}>✉️ أُبلغ بالاستلام</span>}
             {c.decisionEmailAt && <span className="cd-chipx" title={shortAt(c.decisionEmailAt)}>✉️ أُرسل الرد بالبريد</span>}
@@ -226,6 +257,7 @@ const Item = ({ c, open, onToggle, onDecide, onWa, onResend, admin }) => {
             {c.status === 'pending' && waDigits(c.phone) && <a className="tk-btn ghost" href={waUrl(c.phone, '')} target="_blank" rel="noopener noreferrer">🟢 محادثة واتساب</a>}
             {c.status !== 'pending' && c.canEmail && <button type="button" className="tk-btn ghost" onClick={onResend}>✉️ إعادة إرسال البريد</button>}
             <a className="tk-btn ghost" href={c.statusLink} target="_blank" rel="noopener noreferrer">صفحة المستفيد ↗</a>
+            {onConvert && c.status === 'accepted' && !c.project && c.started && <button type="button" className="tk-btn primary" onClick={onConvert}>🚀 تحويل الفكرة إلى التنفيذ</button>}
             {c.status === 'accepted' && !c.past && <button type="button" className="tk-btn danger" onClick={() => onDecide('cancel')}>⛔ إلغاء الاستشارة</button>}
           </div>
         </div>
@@ -286,6 +318,68 @@ const Decision = ({ api, base, item: c, kind, onClose, onDone }) => {
         <button type="button" className={`tk-btn ${accept ? 'primary' : 'danger'}`} onClick={submit} disabled={busy}>
           {busy ? 'جارٍ الإرسال…' : accept ? 'قبول وإرسال' : kind === 'reject' ? 'رفض وإرسال' : 'إلغاء وإرسال'}
         </button>
+      </div>
+    </Modal>
+  );
+};
+
+// After the consultation: turn the idea into a project to execute. It goes
+// to the manager (a project support request waiting for his confirmation),
+// who assigns it to an employee — then the usual steps.
+const SUPPORT_TYPES = [
+  ['tech', '🛠 دعم فني'], ['materials', '📦 مواد وأدوات'], ['mentorship', '👨‍🏫 إرشاد وتوجيه'], ['funding', '💰 دعم مالي'], ['other', '🎯 أخرى']
+];
+const ToProject = ({ api, base, c, onClose, onDone }) => {
+  const [title, setTitle] = useState(c.ideaTitle || '');
+  const [desc, setDesc] = useState(c.ideaSummary || '');
+  const [types, setTypes] = useState(['tech']);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const flip = (k) => setTypes(t => (t.includes(k) ? t.filter(x => x !== k) : [...t, k]));
+  const submit = async () => {
+    if (title.trim().length < 3) { toast.error('اكتب عنوان المشروع'); return; }
+    if (desc.trim().length < 20) { toast.error('صف المشروع المطلوب تنفيذه (20 حرفًا على الأقل)'); return; }
+    if (note.trim().length < 5) { toast.error('اكتب ملاحظاتك للمدير'); return; }
+    setBusy(true);
+    try {
+      const { data } = await api.post(`${base}/${c.id}/to-project`, { projectTitle: title.trim(), description: desc.trim(), supportTypes: types, note: note.trim() });
+      toast.success(data.messageAr || 'حُوّلت الفكرة للتنفيذ');
+      onDone(data);
+    } catch (err) {
+      toast.error(errMsg(err, 'تعذّر تحويل الفكرة للتنفيذ'));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal onClose={() => !busy && onClose()} labelledBy="cd-proj-title">
+      <h3 id="cd-proj-title">🚀 تحويل الفكرة إلى التنفيذ</h3>
+      <p className="cd-dec-when">{c.name} · <span className="mono">{c.no}</span> · {TOPIC_AR[c.topic]}</p>
+      <ol className="cd-flow" aria-label="المسار بعد التحويل">
+        <li className="on">ملاحظاتك</li><li>تأكيد المدير</li><li>إسناده لموظف</li><li>الخطة والتنفيذ والاستلام</li>
+      </ol>
+      <div className="tk-field">
+        <label className="tk-lbl" htmlFor="cd-proj-t">عنوان المشروع</label>
+        <input id="cd-proj-t" className="tk-in" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} />
+      </div>
+      <div className="tk-field">
+        <label className="tk-lbl" htmlFor="cd-proj-d">ما الذي يُنفَّذ؟ (يصل للمدير والموظف)</label>
+        <AutoArea id="cd-proj-d" rows={3} value={desc} onChange={setDesc} maxLength={5000} />
+      </div>
+      <span className="tk-lbl" id="cd-proj-types">نوع الدعم المطلوب</span>
+      <div className="cd-types" role="group" aria-labelledby="cd-proj-types">
+        {SUPPORT_TYPES.map(([k, l]) => (
+          <label key={k} className={`cd-type${types.includes(k) ? ' on' : ''}`}><input type="checkbox" checked={types.includes(k)} onChange={() => flip(k)} /> {l}</label>
+        ))}
+      </div>
+      <div className="tk-field">
+        <label className="tk-lbl" htmlFor="cd-proj-n">ملاحظاتك للمدير <i style={{ color: 'var(--tk-red)' }}>*</i></label>
+        <AutoArea id="cd-proj-n" rows={3} value={note} onChange={setNote} maxLength={4000}
+          placeholder="مثال: الفكرة أصيلة ولا توجد براءة مشابهة — نوصي بتنفيذ نموذج أولي بالطباعة ثلاثية الأبعاد والإلكترونيات قبل التقديم على البراءة" />
+      </div>
+      <p className="tk-hint">لا يُرسل شيء للمستفيد الآن — يصله بريد الاعتماد عند تأكيد المدير.</p>
+      <div className="tk-modal-actions">
+        <button type="button" className="tk-btn ghost" onClick={onClose} disabled={busy}>تراجع</button>
+        <button type="button" className="tk-btn primary" onClick={submit} disabled={busy}>{busy ? 'جارٍ التحويل…' : 'تحويل وإرسال للمدير'}</button>
       </div>
     </Modal>
   );

@@ -65,6 +65,13 @@ const ProjectSupportRequest = sequelize.define('ProjectSupportRequest', {
   // work himself (one supported project per person a year).
   participationAck: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
 
+  // Where it came from: null (the public form) | 'consultation' — the
+  // consultation engineer turned a patent consultation's idea into a
+  // project to execute (it starts at the manager's confirmation).
+  source:               { type: DataTypes.STRING(16), allowNull: true },
+  sourceConsultationId: { type: DataTypes.UUID, allowNull: true },
+  sourceRef:            { type: DataTypes.STRING(20), allowNull: true }, // CS-###
+
   // ────────── Manager approval workflow ──────────
   // draft (initial) → pending (sent to manager) → approved | rejected
   // With a consultation engineer set (استشارات براءات الاختراع), the

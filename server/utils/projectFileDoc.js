@@ -272,7 +272,9 @@ const renderProjectReport = (project, { entries = [], requests = [], invoices = 
 
   const title = `ملف المشروع — ${project.projectTitle || who(project)}`;
   const dates = [
-    ['تقديم طلب الدعم', project.createdAt],
+    project.source === 'consultation'
+      ? [`تحويل الفكرة إلى التنفيذ بعد استشارة براءات الاختراع ${project.sourceRef || ''}${project.engineerName ? ` (${project.engineerName})` : ''}`.replace(/\s+\)/, ')'), project.createdAt]
+      : ['تقديم طلب الدعم', project.createdAt],
     ['قبول طلب الدعم', project.approvedAt],
     ['الإسناد لمسؤول التنفيذ', project.followAssignedAt],
     ['اعتماد خطة التنفيذ', project.followPlanApprovedAt],

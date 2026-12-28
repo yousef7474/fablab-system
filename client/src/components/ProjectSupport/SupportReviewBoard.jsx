@@ -126,6 +126,8 @@ const RequestCard = ({ r, api, routes, mode, engineer, onDecided, assignNow = fa
   const pill = statusPill(stage, mode, engineer);
   const name = `${r.firstName || ''} ${r.lastName || ''}`.trim();
   const final = stage === 'approved' || stage === 'rejected';
+  // Turned into a project by the engineer after a patent consultation.
+  const fromConsult = r.source === 'consultation';
 
   const toggle = async () => {
     const next = !open;
@@ -206,7 +208,7 @@ const RequestCard = ({ r, api, routes, mode, engineer, onDecided, assignNow = fa
     if (stage === 'engineer') {
       actions.push({ key: 'a', cls: 'ok', text: '✓ قبول', on: () => start('approved', 'engineer') });
       actions.push({ key: 'r', cls: 'danger', text: '✕ رفض', on: () => start('rejected', 'engineer') });
-    } else if (stage === 'review') {
+    } else if (stage === 'review' && !fromConsult) {
       const other = r.engineerDecision === 'approved' ? 'rejected' : 'approved';
       actions.push({ key: 'c', cls: '', text: `↺ تغيير قراري إلى ${other === 'approved' ? 'قبول' : 'رفض'}`, on: () => start(other, 'engineer') });
     }
@@ -241,15 +243,16 @@ const RequestCard = ({ r, api, routes, mode, engineer, onDecided, assignNow = fa
         </div>
         <div className="tq-badges">
           {r.withCode && <Pill tone="amber" title="قُدّم برمز التسجيل">🔑 برمز — أولوية</Pill>}
+          {fromConsult && <Pill tone="violet" title="حوّلها مهندس الاستشارات بعد الاستشارة">💡 من استشارة {r.sourceRef || ''}</Pill>}
           <Pill tone={pill.tone}>{pill.text}</Pill>
         </div>
       </div>
 
       {r.engineerDecision && (
         <div className={`tq-note ${r.engineerDecision === 'approved' ? 'green' : 'red'} psb-eng`}>
-          <b>{r.engineerDecision === 'approved' ? '✓ قبله' : '✕ رفضه'} {r.engineerName || 'المهندس'}{r.engineerDecidedAt ? ` — ${fmt(r.engineerDecidedAt)}` : ''}: </b>
+          <b>{fromConsult ? `💡 حوّلها ${r.engineerName || 'المهندس'} إلى التنفيذ بعد الاستشارة ${r.sourceRef || ''}` : `${r.engineerDecision === 'approved' ? '✓ قبله' : '✕ رفضه'} ${r.engineerName || 'المهندس'}`}{r.engineerDecidedAt ? ` — ${fmt(r.engineerDecidedAt)}` : ''}: </b>
           {r.engineerResponse || '—'}
-          <small className="psb-sent">{r.engineerEmailAt ? `✉️ أُبلغ مقدم الطلب ${fmt(r.engineerEmailAt)}` : '✉️ لم يُرسل البريد (لا يوجد بريد صالح أو تعذّر الإرسال)'}</small>
+          <small className="psb-sent">{fromConsult ? '✉️ لم يُرسل شيء للمستفيد بعد — يصله بريد الاعتماد عند تأكيدك' : r.engineerEmailAt ? `✉️ أُبلغ مقدم الطلب ${fmt(r.engineerEmailAt)}` : '✉️ لم يُرسل البريد (لا يوجد بريد صالح أو تعذّر الإرسال)'}</small>
         </div>
       )}
       {final && (
@@ -278,7 +281,7 @@ const RequestCard = ({ r, api, routes, mode, engineer, onDecided, assignNow = fa
                 {full.city && <div><dt>المدينة</dt><dd>{full.city}</dd></div>}
                 {full.age && <div><dt>العمر</dt><dd>{full.age}</dd></div>}
                 {full.nationality && <div><dt>الجنسية</dt><dd>{full.nationality}</dd></div>}
-                <div><dt>شرط المشاركة</dt><dd>{full.participationAck ? '✓ تعهّد بتنفيذ 60–70% من العمل بنفسه' : '— (قُدّم قبل اعتماد الشرط)'}</dd></div>
+                <div><dt>شرط المشاركة</dt><dd>{full.participationAck ? '✓ تعهّد بتنفيذ 60–70% من العمل بنفسه' : full.source === 'consultation' ? '— يُتفق عليه مع المستفيد (محوّل من استشارة)' : '— (قُدّم قبل اعتماد الشرط)'}</dd></div>
               </dl>
               <QuotaLine api={api} quota={full.quota} nationalId={full.nationalId} canEdit={mode === 'manager'} onChanged={(q) => setFull(f => ({ ...f, quota: q }))} />
               <div className="tq-lbl">وصف الطلب</div>
@@ -397,9 +400,11 @@ const SupportReviewBoard = ({ api, mode = 'manager', theme, onCount, embedded = 
     if (askAssign) setPinned(p => (p.includes(row.requestId) ? p : [...p, row.requestId]));
   };
   const unpin = (id) => setPinned(p => p.filter(x => x !== id));
+  const consult = shown.filter(r => r.source === 'consultation');
   const sections = [
-    { key: 'code', title: '🔑 طلبات برمز التسجيل — أولوية', hint: 'قُدّمت بالرمز الذي تشاركه الإدارة، فتُراجع أولًا.', list: shown.filter(r => r.withCode) },
-    { key: 'plain', title: 'الطلبات العادية', hint: 'قُدّمت بدون رمز.', list: shown.filter(r => !r.withCode) }
+    ...(consult.length ? [{ key: 'consult', title: '💡 أفكار محوّلة من استشارات براءات الاختراع', hint: `حوّلها ${engineer?.name || 'مهندس الاستشارات'} إلى التنفيذ بعد الاستشارة مع ملاحظاته — أكّدها ثم أسندها لموظف.`, list: consult }] : []),
+    { key: 'code', title: '🔑 طلبات برمز التسجيل — أولوية', hint: 'قُدّمت بالرمز الذي تشاركه الإدارة، فتُراجع أولًا.', list: shown.filter(r => r.withCode && r.source !== 'consultation') },
+    { key: 'plain', title: 'الطلبات العادية', hint: 'قُدّمت بدون رمز.', list: shown.filter(r => !r.withCode && r.source !== 'consultation') }
   ];
   const intro = mode === 'pm'
     ? `للاطلاع والمتابعة: القبول والرفض النهائي لطلبات دعم المشاريع من صفحة المدير فقط${engineer ? ` بعد مراجعة ${engineer.name}` : ''}.`
@@ -408,7 +413,7 @@ const SupportReviewBoard = ({ api, mode = 'manager', theme, onCount, embedded = 
     : mode === 'engineer'
       ? 'تصلك طلبات دعم المشاريع أولًا: اقبل الطلب أو ارفضه مع ملاحظاتك — يصل ردك لمقدم الطلب بالبريد فورًا، ثم يُحال الطلب للمدير ليؤكد القرار أو يغيّره. يمكنك تغيير قرارك ما دام المدير لم يؤكده.'
       : mode === 'manager'
-        ? `يراجع ${engineer.name} كل طلب أولًا ويصل قراره لمقدم الطلب، ثم يصلك هنا لتأكيده: تأكيد القبول يرسل الاعتماد النهائي لمقدم الطلب، وتأكيد الرفض لا يرسل بريدًا آخر، والقرار المخالف يُرسل مع ردك.`
+        ? `يراجع ${engineer.name} كل طلب أولًا ويصل قراره لمقدم الطلب، ثم يصلك هنا لتأكيده: تأكيد القبول يرسل الاعتماد النهائي لمقدم الطلب، وتأكيد الرفض لا يرسل بريدًا آخر، والقرار المخالف يُرسل مع ردك. وتصلك هنا أيضًا الأفكار التي يحوّلها من استشارات براءات الاختراع إلى التنفيذ. بعد القبول أسند المشروع لموظف.`
         : `يراجع ${engineer.name} طلبات دعم المشاريع أولًا ثم يؤكدها المدير — هذه الصفحة للمتابعة.`;
 
   return (
