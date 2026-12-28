@@ -9,6 +9,7 @@ import api from '../../../config/api';
 import RegistrationGuide from '../RegistrationGuide';
 import { SECTION_BY_VALUE, SERVICE_LABELS } from '../sectionCatalog';
 import { photoUrl } from '../../Consultation/consultShared';
+import FeedbackForm from '../../Feedback/FeedbackForm';
 
 const ELITE_PASSWORD = 'fabstar123';
 const EDUCATION_PASSWORD = 'education123';
@@ -24,6 +25,7 @@ const UserLookup = ({ onUserFound, onNewUser, theme, guidedChoice, onGuideApply,
   const [showEliteModal, setShowEliteModal] = useState(false);
   const [elitePassword, setElitePassword] = useState('');
   const [showEducationOptions, setShowEducationOptions] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [showEducationModal, setShowEducationModal] = useState(false);
   const [educationPassword, setEducationPassword] = useState('');
   const [pendingEducationPath, setPendingEducationPath] = useState('');
@@ -592,6 +594,28 @@ const UserLookup = ({ onUserFound, onNewUser, theme, guidedChoice, onGuideApply,
           </div>
           <div className="service-card-arrow" aria-hidden="true">{isRTL ? '←' : '→'}</div>
         </button>
+
+        {/* Complaints, questions and suggestions — a guided form */}
+        <button
+          type="button"
+          className="service-card service-card--feedback"
+          onClick={() => setFeedbackOpen(true)}
+        >
+          <div className="service-card-icon">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+              <path d="M12 7v4M12 14h.01"/>
+            </svg>
+          </div>
+          <div className="service-card-body">
+            <span className="service-card-badge">{isRTL ? 'رأيك يهمنا' : 'Your voice'}</span>
+            <div className="service-card-title">{isRTL ? 'الشكاوى والاستفسارات والاقتراحات' : 'Complaints, Questions & Ideas'}</div>
+            <div className="service-card-description">
+              {isRTL ? 'أرسل شكوى أو استفسارًا أو اقتراحًا للتطوير — نساعدك في كتابته ونرد عليك برقم مرجعي' : 'Send a complaint, a question or an idea — we help you write it and reply with a reference number'}
+            </div>
+          </div>
+          <div className="service-card-arrow" aria-hidden="true">{isRTL ? '←' : '→'}</div>
+        </button>
       </motion.div>
       </div>
 
@@ -972,6 +996,7 @@ const UserLookup = ({ onUserFound, onNewUser, theme, guidedChoice, onGuideApply,
         )}
       </AnimatePresence>
 
+      <FeedbackForm open={feedbackOpen} onClose={() => setFeedbackOpen(false)} isRTL={isRTL} theme={theme} />
       <RegistrationGuide
         open={guide.open}
         intercept={guide.intercept}

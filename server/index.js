@@ -106,6 +106,7 @@ app.use('/api/overtime', overtimeRoutes);
 app.use('/api/fablab-visits', fablabVisitRoutes);
 // Public website (replaces main.fablabsahsa.com) + its admin.
 app.use('/api/site', siteRoutes);
+app.use('/api/feedback', require('./routes/feedbackRoutes'));
 app.use('/api/site-admin', siteAdminRoutes);
 // Payment pages: public /pay/:slug checkout + the admin "صفحات الدفع" tab.
 app.use('/api/pay', payRoutes);

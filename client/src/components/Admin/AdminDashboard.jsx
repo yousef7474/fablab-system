@@ -49,6 +49,7 @@ import MediaDesignQueue from '../Requests/media/MediaDesignQueue';
 import CustodyBoard from '../Custody/CustodyBoard';
 import BorrowBoard from '../Borrowing/BorrowBoard';
 import { useHostTheme } from '../TrainingKits/KitParts';
+import AdminFeedback from '../Feedback/AdminFeedback';
 import InstitutionSupportTab from './InstitutionSupportTab';
 import ProjectSupportTab from './ProjectSupportTab';
 import { EDUCATION_SCHEDULE_1448, normalizeArabicTitle } from './educationSchedule1448';
@@ -122,7 +123,7 @@ const AdminDashboard = () => {
   const isRTL = i18n.language === 'ar';
 
   // Valid tabs for URL persistence
-  const validTabs = ['dashboard', 'registrations', 'users', 'employees', 'schedule', 'analytics', 'borrowing', 'education', 'workshops', 'workspaces', 'volunteers', 'workers', 'fablab-staff', 'summer', 'mawhba', 'overtime', 'trainer-assistants', 'contracts', 'customers', 'fablab-visits', 'project-support', 'store', 'print3d', 'institution-support', 'year-calendar', 'attendance-station', 'quick-messages', 'quick-forms', 'fablab-forms', 'certificates', 'online-meetings', 'consultations', 'payment-pages', 'media-design', 'custody', 'site', 'settings'];
+  const validTabs = ['dashboard', 'registrations', 'users', 'employees', 'schedule', 'analytics', 'borrowing', 'education', 'workshops', 'workspaces', 'volunteers', 'workers', 'fablab-staff', 'summer', 'mawhba', 'overtime', 'trainer-assistants', 'contracts', 'customers', 'fablab-visits', 'project-support', 'store', 'print3d', 'institution-support', 'year-calendar', 'attendance-station', 'quick-messages', 'quick-forms', 'fablab-forms', 'certificates', 'online-meetings', 'consultations', 'payment-pages', 'media-design', 'custody', 'feedback', 'site', 'settings'];
 
   // Get initial tab from URL, localStorage, or default to 'dashboard'
   const getInitialTab = () => {
@@ -134,6 +135,15 @@ const AdminDashboard = () => {
   };
 
   const [adminData, setAdminData] = useState(null);
+  // Open complaints / questions / suggestions — the sidebar number.
+  const [feedbackOpen, setFeedbackOpen] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const tick = () => { if (document.visibilityState !== 'hidden') api.get('/feedback/admin/counts').then(({ data }) => { if (live) setFeedbackOpen(data?.open || 0); }).catch(() => {}); };
+    tick();
+    const t = setInterval(tick, 120000);
+    return () => { live = false; clearInterval(t); };
+  }, []);
   const [activeTab, setActiveTab] = useState(getInitialTab);
   // Per-admin sidebar visibility. Stored in localStorage so each admin
   // gets their own view without any server-side plumbing. The Settings
@@ -3750,6 +3760,7 @@ const AdminDashboard = () => {
     { id: 'payment-pages', icon: 'payment-pages', labelEn: 'Payment Pages', labelAr: 'صفحات الدفع' },
     { id: 'media-design', icon: 'media-design', labelEn: 'Design Requests', labelAr: 'طلبات التصميم' },
     { id: 'custody', icon: 'custody', labelEn: 'Custody', labelAr: 'العهد' },
+    { id: 'feedback', icon: 'feedback', labelEn: 'Complaints & Suggestions', labelAr: 'الشكاوى والاقتراحات', badge: feedbackOpen },
     { id: 'site', icon: 'site', labelEn: 'Website', labelAr: 'الموقع الإلكتروني' },
     { id: 'settings', icon: 'settings', labelEn: 'Settings', labelAr: 'الإعدادات' }
   ];
@@ -3774,6 +3785,7 @@ const AdminDashboard = () => {
       mawhba: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8 5.8 21.3l2.4-7.4L2 9.4h7.6z"/></svg>,
       customers: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>,
       contracts: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>,
+      feedback: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v4M12 14h.01"/></svg>,
       'custody': <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 14l2 2 4-4"/></svg>,
       certificates: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><line x1="7" y1="8.5" x2="17" y2="8.5"/><line x1="9" y1="12" x2="15" y2="12"/><circle cx="12" cy="18.5" r="2.5"/><path d="m10.5 20.5-1 2.5M13.5 20.5l1 2.5"/></svg>,
       'online-meetings': <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3"/></svg>,
@@ -3963,6 +3975,9 @@ const AdminDashboard = () => {
             >
               {getIcon(item.icon)}
               {sidebarOpen && <span>{isRTL ? item.labelAr : item.labelEn}</span>}
+              {item.badge > 0 && (
+                <span aria-label={`${item.badge} ${isRTL ? 'مفتوحة' : 'open'}`} style={{ marginInlineStart: 'auto', minWidth: 20, padding: '1px 6px', borderRadius: 999, background: '#dc2626', color: '#fff', fontSize: 11, fontWeight: 700, textAlign: 'center', lineHeight: '18px' }}>{item.badge > 99 ? '99+' : item.badge}</span>
+              )}
             </button>
           ))}
 
@@ -5668,6 +5683,7 @@ const AdminDashboard = () => {
 
             {/* Borrowing Tab */}
             {activeTab === 'borrowing' && <AdminBorrowing />}
+            {activeTab === 'feedback' && <AdminFeedbackTab onCount={setFeedbackOpen} />}
 
             {/* Education Tab */}
             {activeTab === 'education' && (
@@ -10639,6 +10655,12 @@ const AdminDashboard = () => {
 const AdminBorrowing = () => {
   const theme = useHostTheme();
   return <BorrowBoard api={api} mode="admin" theme={theme} />;
+};
+
+// «الشكاوى والاقتراحات» in the host page's theme.
+const AdminFeedbackTab = ({ onCount }) => {
+  const theme = useHostTheme();
+  return <AdminFeedback api={api} theme={theme} onCount={onCount} />;
 };
 
 // «العهد» in the host page's theme.

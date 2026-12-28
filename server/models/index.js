@@ -78,6 +78,7 @@ const TalentApplication = require('./TalentApplication');
 const InternshipOpportunity = require('./InternshipOpportunity');
 const InternshipApplication = require('./InternshipApplication');
 const SiteContactMessage = require('./SiteContactMessage');
+const BeneficiaryFeedback = require('./BeneficiaryFeedback');
 const PaymentPage = require('./PaymentPage');
 const PaymentSubmission = require('./PaymentSubmission');
 const PaymentCoupon = require('./PaymentCoupon');
@@ -1795,6 +1796,7 @@ module.exports = {
   InternshipOpportunity,
   InternshipApplication,
   SiteContactMessage,
+  BeneficiaryFeedback,
   PaymentPage,
   PaymentSubmission,
   PaymentCoupon,
