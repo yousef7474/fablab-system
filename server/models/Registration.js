@@ -154,6 +154,17 @@ const Registration = sequelize.define('Registration', {
   onlineMeetingId: {
     type: DataTypes.UUID,
     allowNull: true
+  },
+  // The 3-day review window (utils/autoAccept.js): when the section was
+  // reminded, and whether the platform accepted it on its own.
+  autoReminderAt: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  autoAccepted: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false
   }
 }, {
   tableName: 'registrations',

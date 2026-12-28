@@ -48,6 +48,9 @@ const Consultation = sequelize.define('Consultation', {
   meetGuestId: { type: DataTypes.UUID, allowNull: true },
 
   receivedEmailAt: { type: DataTypes.DATE, allowNull: true },
+  // The 3-day review window (utils/autoAccept.js).
+  autoReminderAt: { type: DataTypes.DATE, allowNull: true },
+  autoAccepted: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   decisionEmailAt: { type: DataTypes.DATE, allowNull: true },
   decisionWaAt: { type: DataTypes.DATE, allowNull: true },
   checkInAt: { type: DataTypes.DATE, allowNull: true },

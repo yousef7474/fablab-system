@@ -417,7 +417,17 @@ exports.getMyRegistrations = async (req, res) => {
       limit: 500
     });
 
-    res.json(rows);
+    // A pending one shows when the platform accepts it on its own
+    // (utils/autoAccept.js — the 3-day review window).
+    const { windowOf, regStart } = require('../utils/autoAccept');
+    res.json(rows.map(r => {
+      const j = r.toJSON();
+      if (r.status === 'pending') {
+        const w = windowOf(r.createdAt, regStart(r));
+        j.autoAcceptAt = w.start && w.start <= new Date() ? null : w.deadline;
+      }
+      return j;
+    }));
   } catch (error) {
     console.error('getMyRegistrations:', error);
     res.status(500).json({ message: 'Server error', detail: error.message });

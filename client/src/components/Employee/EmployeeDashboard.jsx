@@ -1592,6 +1592,15 @@ const EmployeeDashboard = () => {
                               </div>
                             )}
 
+                            {r.status === 'pending' && r.autoAcceptAt && (
+                              <div role="note" style={{ background: 'rgba(217,119,6,0.10)', border: '1px solid rgba(217,119,6,0.3)', padding: '8px 12px', borderRadius: 8, fontSize: 12.5, marginBottom: 8, color: 'var(--emp-amber-ink, #b45309)' }}>
+                                ⏳ {isRTL ? 'يُقبل تلقائيًا إن لم يُراجَع: ' : 'Auto-accepted if not reviewed: '}
+                                <b>{new Date(r.autoAcceptAt).toLocaleString(isRTL ? 'ar-SA-u-nu-latn' : 'en-GB', { timeZone: 'Asia/Riyadh', weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}</b>
+                              </div>
+                            )}
+                            {r.autoAccepted && (
+                              <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginBottom: 8 }}>🤖 {isRTL ? 'قبلته المنصة تلقائيًا بعد انتهاء مهلة المراجعة' : 'Accepted automatically after the review window'}</div>
+                            )}
                             {(r.status === 'pending' || r.status === 'on-hold') && (
                               <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
                                 <button

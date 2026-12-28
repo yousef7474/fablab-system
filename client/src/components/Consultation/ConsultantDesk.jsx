@@ -255,6 +255,7 @@ const Item = ({ c, open, onToggle, onDecide, onWa, onResend, onConvert, admin })
             {c.decisionEmailAt && <span className="cd-chipx" title={shortAt(c.decisionEmailAt)}>✉️ أُرسل الرد بالبريد</span>}
             {c.decisionWaAt && <span className="cd-chipx" title={shortAt(c.decisionWaAt)}>🟢 أُرسل واتساب</span>}
             {c.decidedByName && <span className="cd-chipx">القرار: {c.decidedByName}</span>}
+            {c.status === 'pending' && c.autoAcceptAt && <span className="cd-chipx" title="مهلة المراجعة 3 أيام — راجع الطلب قبلها">⏳ يُقبل تلقائيًا {shortAt(c.autoAcceptAt)}</span>}
             {c.checkInAt && <span className="cd-chipx ok">✓ حضر {shortAt(c.checkInAt)}</span>}
             {c.meetingRating && <span className="cd-chipx gold" title={c.meetingComment || ''}>{'★'.repeat(c.meetingRating)}{'☆'.repeat(5 - c.meetingRating)} تقييم المستفيد</span>}
           </div>

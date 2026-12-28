@@ -63,6 +63,7 @@ const { startBorrowingScheduler } = require('./utils/borrowingScheduler');
 const { seedInitialCustomers } = require('./utils/seedCustomers');
 const { backfillApprovalArchive } = require('./utils/backfillApprovalArchive');
 const { startTaskReminderScheduler } = require('./utils/taskReminderScheduler');
+const { startAutoAcceptScheduler } = require('./utils/autoAccept');
 const { startEliteCourseScheduler } = require('./utils/eliteCourseScheduler');
 const { startFabFormReminderScheduler } = require('./utils/fabFormReminders');
 const { processWeeklyCredits, reconcileEvaluationCriterion } = require('./controllers/activityController');
@@ -269,6 +270,7 @@ const startServer = async () => {
     // Start schedulers
     startBorrowingScheduler();
     startTaskReminderScheduler();
+    startAutoAcceptScheduler();
     startEliteCourseScheduler();
     startFabFormReminderScheduler();
 

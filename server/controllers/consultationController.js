@@ -353,6 +353,9 @@ const itemJson = (c, meetingMap = {}, guestMap = {}, projectMap = {}) => {
     checkInAt: c.checkInAt, checkOutAt: c.checkOutAt,
     canEmail: canMail(c.email),
     past: new Date(c.startsAt).getTime() + c.durationMin * 60e3 < Date.now(),
+    // pending: when the platform accepts it on its own (utils/autoAccept.js)
+    autoAcceptAt: c.status === 'pending' && new Date(c.startsAt).getTime() > Date.now() ? require('../utils/autoAccept').windowOf(c.createdAt, c.startsAt).deadline : null,
+    autoAccepted: !!c.autoAccepted,
     started: new Date(c.startsAt).getTime() <= Date.now(),
     project: c.projectRequestId ? {
       id: c.projectRequestId, at: c.projectAt, note: c.projectNote, by: c.projectBy,
@@ -489,6 +492,31 @@ const mailFor = async (c, { modeChanged = false } = {}) => {
   }
 };
 
+// Accepts a pending consultation (the consultant, the admin page, or the
+// platform after the 3-day review window — utils/autoAccept.js): the remote
+// meeting, the status, the beneficiary's email. Returns the mail result.
+const acceptConsultation = async (c, { mode, note = null, by, extra = {} }) => {
+  let link = { meetingId: null, guestId: null };
+  if (mode === 'remote') {
+    const host = c.consultantEmployeeId ? await Employee.findByPk(c.consultantEmployeeId) : null;
+    const r = await meetings.createLinkedMeeting({
+      title: `استشارة: ${c.ideaTitle}`,
+      description: `استشارة ${fmtNo(c.consultationNumber)} في براءات الاختراع وأصالة الأفكار\nالموضوع: ${TOPIC_AR[c.topic]}`,
+      startsAt: c.startsAt, durationMin: c.durationMin,
+      host: host || { employeeId: null, name: c.consultantName },
+      guest: { name: c.name, email: c.email, phone: c.phone },
+      source: 'consultation', sourceId: c.consultationId, createdBy: by
+    });
+    link = { meetingId: r.meeting.meetingId, guestId: r.guest.guestId };
+  }
+  await c.update({
+    status: 'accepted', mode, note, reason: null, decidedAt: new Date(), decidedByType: by.type, decidedByName: by.name,
+    onlineMeetingId: link.meetingId, meetGuestId: link.guestId, ...extra
+  });
+  return mailFor(c, { modeChanged: mode !== c.requestedMode });
+};
+exports.acceptConsultation = acceptConsultation;
+
 exports.accept = async (req, res) => {
   try {
     const c = await loadOne(req, res);
@@ -497,25 +525,7 @@ exports.accept = async (req, res) => {
     if (new Date(c.startsAt).getTime() <= Date.now()) return bad(res, 409, 'Time passed', 'انقضى موعد هذا الطلب — ارفضه مع ذكر السبب ليحجز المستفيد موعدًا جديدًا');
     const mode = MODES.includes(req.body?.mode) ? req.body.mode : c.requestedMode;
     const note = str(req.body?.note, 2000) || null;
-    const by = actor(req);
-    let link = { meetingId: null, guestId: null };
-    if (mode === 'remote') {
-      const host = c.consultantEmployeeId ? await Employee.findByPk(c.consultantEmployeeId) : null;
-      const r = await meetings.createLinkedMeeting({
-        title: `استشارة: ${c.ideaTitle}`,
-        description: `استشارة ${fmtNo(c.consultationNumber)} في براءات الاختراع وأصالة الأفكار\nالموضوع: ${TOPIC_AR[c.topic]}`,
-        startsAt: c.startsAt, durationMin: c.durationMin,
-        host: host || { employeeId: null, name: c.consultantName },
-        guest: { name: c.name, email: c.email, phone: c.phone },
-        source: 'consultation', sourceId: c.consultationId, createdBy: by
-      });
-      link = { meetingId: r.meeting.meetingId, guestId: r.guest.guestId };
-    }
-    await c.update({
-      status: 'accepted', mode, note, reason: null, decidedAt: new Date(), decidedByType: by.type, decidedByName: by.name,
-      onlineMeetingId: link.meetingId, meetGuestId: link.guestId
-    });
-    const mailed = await mailFor(c, { modeChanged: mode !== c.requestedMode });
+    const mailed = await acceptConsultation(c, { mode, note, by: actor(req) });
     res.json({ ...(await one(c)), mailed });
   } catch (err) {
     console.error('consultation accept:', err);

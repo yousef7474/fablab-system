@@ -1133,6 +1133,18 @@ const syncDatabase = async () => {
       }
     }
 
+    // The 3-day review window of registrations and consultations.
+    try {
+      await sequelize.query('ALTER TABLE "registrations" ADD COLUMN IF NOT EXISTS "autoReminderAt" TIMESTAMP WITH TIME ZONE');
+      await sequelize.query('ALTER TABLE "registrations" ADD COLUMN IF NOT EXISTS "autoAccepted" BOOLEAN NOT NULL DEFAULT false');
+      await sequelize.query('ALTER TABLE "consultations" ADD COLUMN IF NOT EXISTS "autoReminderAt" TIMESTAMP WITH TIME ZONE');
+      await sequelize.query('ALTER TABLE "consultations" ADD COLUMN IF NOT EXISTS "autoAccepted" BOOLEAN NOT NULL DEFAULT false');
+    } catch (migrationError) {
+      if (!/does not exist/i.test(migrationError.message)) {
+        console.log('auto-accept columns migration note:', migrationError.message);
+      }
+    }
+
     // Per-member «كتم الإشعارات» of a chat conversation.
     try {
       await sequelize.query(`ALTER TABLE chat_members ADD COLUMN IF NOT EXISTS "muted" BOOLEAN NOT NULL DEFAULT false`);
