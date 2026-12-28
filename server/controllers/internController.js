@@ -45,20 +45,28 @@ exports.getAllInterns = async (req, res) => {
       order: [['name', 'ASC']]
     });
 
-    // Calculate total stats for each intern
+    // Calculate total stats for each intern — over the platform's active
+    // year (from zero when the manager starts a new year): trainings that
+    // run in it (or are still going on) and the ratings given in it.
+    const PY = require('../utils/platformYear');
+    const AY = await PY.activeRange();
+    const inYear = (t) => t.status === 'active' || PY.within(t.startDate, AY) || PY.within(t.endDate, AY);
     const internsWithStats = interns.map(i => {
       const intern = i.toJSON();
-      const completedTrainings = intern.trainings.filter(t => t.status === 'completed');
-      intern.totalTrainings = intern.trainings.length;
+      const yearTrainings = intern.trainings.filter(inYear);
+      const completedTrainings = yearTrainings.filter(t => t.status === 'completed');
+      intern.totalTrainings = yearTrainings.length;
       intern.completedTrainings = completedTrainings.length;
-      // Count hours from ALL trainings (active and completed)
-      intern.totalHours = intern.trainings.reduce((sum, t) => sum + (t.totalHours || 0), 0);
+      // Count hours from the year's trainings (active and completed)
+      intern.totalHours = yearTrainings.reduce((sum, t) => sum + (t.totalHours || 0), 0);
+      intern.statsYear = AY.year;
 
       // Calculate points from new ratings system (awards - deductions)
-      const awards = (intern.ratings || [])
+      const yearRatings = (intern.ratings || []).filter(r => PY.within(r.ratingDate, AY));
+      const awards = yearRatings
         .filter(r => r.type === 'award')
         .reduce((sum, r) => sum + (r.points || 0), 0);
-      const deductions = (intern.ratings || [])
+      const deductions = yearRatings
         .filter(r => r.type === 'deduction')
         .reduce((sum, r) => sum + (r.points || 0), 0);
 

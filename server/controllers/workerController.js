@@ -42,23 +42,31 @@ exports.getAllWorkers = async (req, res) => {
     });
 
     // Calculate total stats for each worker
+    const PY = require('../utils/platformYear');
+    const AY = await PY.activeRange();
     const workersWithStats = workers.map(v => {
       const worker = v.toJSON();
-      const completedOpps = worker.opportunities.filter(o => o.status === 'completed');
-      worker.totalOpportunities = worker.opportunities.length;
+      // Stats over the platform's active year (from zero when the manager
+      // starts a new year): opportunities running in it or still going on,
+      // and the ratings given in it. The opportunities list stays complete.
+      const yearOpps = worker.opportunities.filter(o => o.status !== 'completed' || PY.within(o.startDate, AY) || PY.within(o.endDate, AY));
+      const completedOpps = yearOpps.filter(o => o.status === 'completed');
+      worker.totalOpportunities = yearOpps.length;
       worker.completedOpportunities = completedOpps.length;
-      // Count hours from ALL opportunities (active and completed), including adjustments
-      worker.totalHours = worker.opportunities.reduce((sum, o) => {
+      worker.statsYear = AY.year;
+      // Count hours from the year's opportunities (active and completed), including adjustments
+      worker.totalHours = yearOpps.reduce((sum, o) => {
         const baseHours = o.totalHours || 0;
         const adjustment = o.hoursAdjustment || 0;
         return sum + baseHours + adjustment;
       }, 0);
 
       // Calculate points from new ratings system (awards - deductions)
-      const awards = (worker.ratings || [])
+      const yearRatings = (worker.ratings || []).filter(r => PY.within(r.ratingDate, AY));
+      const awards = yearRatings
         .filter(r => r.type === 'award')
         .reduce((sum, r) => sum + (r.points || 0), 0);
-      const deductions = (worker.ratings || [])
+      const deductions = yearRatings
         .filter(r => r.type === 'deduction')
         .reduce((sum, r) => sum + (r.points || 0), 0);
 

@@ -159,9 +159,9 @@ exports.getMyWeeklyStats = async (req, res) => {
     const employee = req.employee;
     const week = getWeekBounds();
 
-    // Get total credits ever
+    // Successful weeks of the platform's active year (from zero in a new year)
     const totalCredits = await Rating.count({
-      where: { employeeId: employee.employeeId, criteria: 'Weekly Dashboard Activity', type: 'award' }
+      where: { employeeId: employee.employeeId, criteria: 'Weekly Dashboard Activity', type: 'award', ...(await require('../utils/platformYear').inActiveYearDay('ratingDate')) }
     });
 
     // Check if already credited THIS week
@@ -264,6 +264,9 @@ exports.getAllEmployeeStats = async (req, res) => {
       where: { criteria: 'Weekly Dashboard Activity', type: 'award' },
       order: [['ratingDate', 'DESC']]
     });
+    // «أسابيع ناجحة» counts the platform's active year.
+    const PY = require('../utils/platformYear');
+    const AY = await PY.activeRange();
 
     const allActivities = await EmployeeActivity.findAll({
       where: { date: { [Op.between]: [week.start, week.end] } }
@@ -292,7 +295,7 @@ exports.getAllEmployeeStats = async (req, res) => {
         daysInteracted,
         percentage: parseFloat(percentage.toFixed(1)),
         passed: totalMinutes >= WEEKLY_TARGET_MINUTES,
-        successfulWeeks: empCredits.length,
+        successfulWeeks: empCredits.filter(c => PY.within(c.ratingDate, AY)).length,
         lastCreditDate: lastCredit ? lastCredit.ratingDate : null,
         cycleStart: week.start,
         cycleEnd: week.end,

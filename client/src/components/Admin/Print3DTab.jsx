@@ -8,6 +8,7 @@ import Print3DStaffAccess from './Print3DStaffAccess';
 import Print3DServiceStatus from './Print3DServiceStatus';
 import Print3DCoupons from './Print3DCoupons';
 import './Print3DTab.css';
+import { useActiveYear, inYear } from '../../config/activeYear';
 
 const API_URL = process.env.NODE_ENV === 'production'
   ? '/api'
@@ -105,15 +106,22 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
-  const stats = useMemo(() => ({
-    total: rows.length,
-    submitted: rows.filter(r => r.status === 'submitted').length,
-    quoted: rows.filter(r => r.status === 'quoted').length,
-    accepted: rows.filter(r => r.status === 'accepted').length,
-    printing: rows.filter(r => r.status === 'printing').length,
-    completed: rows.filter(r => r.status === 'completed').length,
-    revenue: rows.filter(r => !!r.paidAt).reduce((s, r) => s + Number(r.estimatedCost || 0), 0)
-  }), [rows]);
+  // Totals, completed and revenue count the platform's active year (a new
+  // year starts them from zero); the open requests always count.
+  const ay = useActiveYear();
+  const stats = useMemo(() => {
+    const finished = ['completed', 'cancelled', 'rejected'];
+    const cur = rows.filter(r => !finished.includes(r.status) || inYear([r.completedAt, r.updatedAt, r.createdAt], ay));
+    return {
+      total: cur.length,
+      submitted: rows.filter(r => r.status === 'submitted').length,
+      quoted: rows.filter(r => r.status === 'quoted').length,
+      accepted: rows.filter(r => r.status === 'accepted').length,
+      printing: rows.filter(r => r.status === 'printing').length,
+      completed: cur.filter(r => r.status === 'completed').length,
+      revenue: rows.filter(r => !!r.paidAt && inYear(r.paidAt, ay)).reduce((s, r) => s + Number(r.estimatedCost || 0), 0)
+    };
+  }, [rows, ay]);
 
   const filtered = useMemo(() => {
     let list = rows;
@@ -355,13 +363,13 @@ const Print3DTab = ({ apiClient = api, tokenKey = 'adminToken', staffView = fals
       {/* Stats */}
       <div className="p3t-stats">
         {[
-          { label: isRTL ? 'الكل' : 'Total',              val: stats.total,     tint: '#6366f1' },
+          { label: isRTL ? `طلبات ${ay?.year || ''}`.trim() : 'Total',  val: stats.total,     tint: '#6366f1' },
           { label: isRTL ? 'جديد' : 'New',                val: stats.submitted, tint: '#8b5cf6' },
           { label: isRTL ? 'بانتظار القرار' : 'Awaiting', val: stats.quoted,    tint: '#d97706' },
           { label: isRTL ? 'موافق عليه' : 'Accepted',     val: stats.accepted,  tint: '#16a34a' },
           { label: isRTL ? 'قيد الطباعة' : 'Printing',    val: stats.printing,  tint: '#0284c7' },
           { label: isRTL ? 'مكتمل' : 'Completed',         val: stats.completed, tint: '#15803d' },
-          { label: isRTL ? 'الإيراد' : 'Revenue',         val: SAR(stats.revenue), tint: '#EE2329', ink: 'var(--fx-red-ink, #c8161d)', wide: true }
+          { label: isRTL ? `إيراد ${ay?.year || ''}`.trim() : 'Revenue', val: SAR(stats.revenue), tint: '#EE2329', ink: 'var(--fx-red-ink, #c8161d)', wide: true }
         ].map((s, i) => (
           <div key={i} className="p3t-stat" style={{ borderColor: `${s.tint}55` }}>
             <div className="p3t-stat-val" style={{ color: s.ink || s.tint, fontSize: s.wide ? 18 : 24 }}>{s.val}</div>

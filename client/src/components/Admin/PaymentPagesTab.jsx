@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-toastify';
 import api from '../../config/api';
 import './PaymentPagesTab.css';
+import { useActiveYear } from '../../config/activeYear';
 
 // Admin "صفحات الدفع": create payment links (/pay/:slug), open / close
 // them, and review what customers paid — check the transfer receipt,
@@ -715,10 +716,12 @@ const PaymentPagesTab = ({ isRTL }) => {
   }, [isRTL]);
   useEffect(() => { load(); }, [load]);
 
+  // «محصّلة» counts the platform's active year (from zero in a new year).
+  const ay = useActiveYear();
   const totals = useMemo(() => (pages || []).reduce((t, p) => ({
     open: t.open + (p.closedReason ? 0 : 1),
     pending: t.pending + p.stats.pending,
-    collected: t.collected + p.stats.collected
+    collected: t.collected + (p.stats.collectedYear ?? p.stats.collected)
   }), { open: 0, pending: 0, collected: 0 }), [pages]);
 
   const toggleOpen = async (p) => {
@@ -755,7 +758,7 @@ const PaymentPagesTab = ({ isRTL }) => {
             <div className="ppa-kpi"><b>{pages ? pages.length : '—'}</b><span>{isRTL ? 'صفحة' : 'Pages'}</span></div>
             <div className="ppa-kpi green"><b>{totals.open}</b><span>{isRTL ? 'مفتوحة الآن' : 'Open now'}</span></div>
             <div className={`ppa-kpi amber ${totals.pending ? 'hot' : ''}`}><b>{totals.pending}</b><span>{isRTL ? 'بانتظار التحقق' : 'To review'}</span></div>
-            <div className="ppa-kpi"><b dir="ltr">{fmtSAR(totals.collected)}</b><span>{isRTL ? 'ر.س محصّلة' : 'SAR collected'}</span></div>
+            <div className="ppa-kpi"><b dir="ltr">{fmtSAR(totals.collected)}</b><span>{isRTL ? `ر.س محصّلة${ay ? ` في ${ay.year}` : ''}` : `SAR collected${ay ? ` in ${ay.year}` : ''}`}</span></div>
           </div>
 
           {!pages ? <div className="ppa-loading">{isRTL ? 'جارٍ التحميل…' : 'Loading…'}</div>

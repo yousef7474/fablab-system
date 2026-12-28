@@ -91,7 +91,9 @@ const Kpi = ({ label, value, goal, tone = '' }) => {
   );
 };
 
-const YearArchive = ({ onStatus }) => {
+// canStart: only the manager starts (or undoes) a year — a supervisor
+// («مشرف», role admin) sees the year and its archive but not the buttons.
+const YearArchive = ({ onStatus, canStart = true }) => {
   const theme = useHostTheme();
   const [d, setD] = useState(null);
   const [goals, setGoals] = useState(null);
@@ -147,7 +149,7 @@ const YearArchive = ({ onStatus }) => {
       </div>
 
       {d.overdue && <div className="tk-note amber ya-note"><div><b>بدأ عام {d.calendarYear} في التقويم والمنصة ما زالت على عام {d.active}</b>أرقام «هذه السنة» ما زالت لعام {d.active} — أرشفه وابدأ عام {d.next} من «بدء عام {d.next}» في الأسفل.</div></div>}
-      {d.canUndo && (
+      {d.canUndo && canStart && (
         <div className="tk-note cyan ya-undo">
           <div><b>بدأ عام {d.active} — يمكنك التراجع</b>إن بدأته بالخطأ يعود عام {d.active - 1} عامًا نشطًا (يُتاح التراجع قبل بداية العام في التقويم أو خلال 7 أيام).</div>
           <button type="button" className="tk-btn sm ghost" disabled={busy} onClick={() => window.confirm(`التراجع عن بدء عام ${d.active} والعودة إلى عام ${d.active - 1}؟`) && run(() => api.post('/platform-years/undo'), 'تم التراجع')}>↩ التراجع عن بدء {d.active}</button>
@@ -216,14 +218,16 @@ const YearArchive = ({ onStatus }) => {
             <ul className="ya-facts">
               <li><b>✓</b>تبقى كل البيانات كما هي: المستفيدون، الطلبات، الورش، المشاريع، الملفات والحسابات — لا يُحذف شيء.</li>
               <li><b>✓</b>تُحفظ أرقام عام {d.active} في الأرشيف مع تقريرها السنوي{d.calendarYear === d.active ? `، وتُحدَّث تلقائيًا بعد 31 ديسمبر لتشمل آخر أيام العام` : ''}.</li>
-              <li><b>✓</b>تبدأ أرقام «هذه السنة» في النظرة الشاملة من الصفر لعام {d.next}، بأهداف جديدة.</li>
-              <li><b>✓</b>المفتوح الآن ({int(openCount)}) ينتقل كما هو — يُستكمل في عام {d.next}.</li>
+              <li><b>✓</b>تبدأ الأرقام والإحصائيات من الصفر لعام {d.next} في كل المنصة: صفحة المدير، ولوحة الأدمن، ولوحات الموظفين، وإدارة المشاريع — بأهداف جديدة.</li>
+              <li><b>✓</b>لا تُغلق أي صفحة: الاعتمادات والطلبات الجارية ({int(openCount)})، والحقائب التدريبية قيد الاعتماد، وقصص النجاح تبقى كما هي وتُستكمل في عام {d.next}.</li>
               <li><b>✓</b>حدّ طلبات دعم المشاريع (طلب في السنة لكل شخص) يبدأ من جديد مع السنة الميلادية تلقائيًا، والترقيم يستمر بلا تكرار.</li>
             </ul>
-            <button type="button" className="tk-btn primary" onClick={openWizard}>ابدأ إعداد عام {d.next}</button>
+            {canStart
+              ? <button type="button" className="tk-btn primary" onClick={openWizard}>ابدأ إعداد عام {d.next}</button>
+              : <div className="tk-note">بدء العام الجديد من صلاحية المدير فقط.</div>}
           </div>
         )}
-        {wiz && (
+        {wiz && canStart && (
           <div className="ya-wizard">
             <div className="ya-step">
               <h4><span>1</span>المواسم</h4>

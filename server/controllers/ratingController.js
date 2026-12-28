@@ -35,9 +35,13 @@ exports.getAllRatings = async (req, res) => {
       order: [['ratingDate', 'DESC'], ['createdAt', 'DESC']]
     });
 
-    // Calculate net points per employee
+    // Calculate net points per employee — without a date range, over the
+    // platform's active year (from zero when the manager starts a new year).
+    const PY = require('../utils/platformYear');
+    const AY = await PY.activeRange();
+    const counted = startDate || endDate ? ratings : ratings.filter(r => PY.within(r.ratingDate, AY));
     const employeeNetPoints = {};
-    ratings.forEach(r => {
+    counted.forEach(r => {
       const empId = r.employeeId;
       if (!employeeNetPoints[empId]) {
         employeeNetPoints[empId] = { awards: 0, deductions: 0, net: 0, name: r.employee?.name };
@@ -53,7 +57,7 @@ exports.getAllRatings = async (req, res) => {
       }
     });
 
-    res.json({ ratings, employeeNetPoints });
+    res.json({ ratings, employeeNetPoints, year: startDate || endDate ? null : AY.year });
   } catch (error) {
     console.error('Error fetching ratings:', error);
     res.status(500).json({ message: 'Error fetching ratings', error: error.message });

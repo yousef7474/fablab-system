@@ -1185,7 +1185,7 @@ const WorkerManagement = () => {
                       </div>
                       <div className="stat-item">
                         <div className="stat-value">{worker.totalHours || 0}</div>
-                        <div className="stat-label">{isRTL ? 'ساعة' : 'Hours'}</div>
+                        <div className="stat-label">{isRTL ? `ساعات${worker.statsYear ? ` ${worker.statsYear}` : ''}` : `Hours${worker.statsYear ? ` ${worker.statsYear}` : ''}`}</div>
                       </div>
                       <div className="stat-item">
                         <div className={`stat-value ${(worker.totalPoints || 0) > 0 ? 'positive' : (worker.totalPoints || 0) < 0 ? 'negative' : ''}`}>

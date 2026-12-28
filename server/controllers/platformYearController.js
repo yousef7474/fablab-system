@@ -219,6 +219,15 @@ exports.start = async (req, res) => {
   } catch (err) { fail(res, 'start')(err); }
 };
 
+// GET /active — { year, start, end } of the open year (all boards).
+exports.active = async (req, res) => {
+  try {
+    const { year, start, end } = await PY.activeRange();
+    res.set('Cache-Control', 'no-store');
+    res.json({ year, start, end });
+  } catch (err) { fail(res, 'active')(err); }
+};
+
 // POST /undo — the latest start, back to the previous year.
 exports.undo = async (req, res) => {
   try {

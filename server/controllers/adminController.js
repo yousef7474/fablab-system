@@ -644,7 +644,10 @@ exports.getAnalytics = async (req, res) => {
   try {
     const { timePeriod } = req.query;
 
-    let whereClause = {};
+    // The numbers count the platform's active year (a new year started by
+    // the manager starts them from zero); pending stays the whole queue.
+    const { year: activeYear, from: yearFrom, to: yearTo } = await require('../utils/platformYear').activeRange();
+    let whereClause = { createdAt: { [Op.gte]: yearFrom, [Op.lt]: yearTo } };
 
     // Time period filter
     if (timePeriod) {
@@ -674,7 +677,7 @@ exports.getAnalytics = async (req, res) => {
     // Get statistics
     const totalRegistrations = await Registration.count({ where: whereClause });
     const pendingRegistrations = await Registration.count({
-      where: { ...whereClause, status: 'pending' }
+      where: { ...(timePeriod ? whereClause : {}), status: 'pending' }
     });
     const approvedRegistrations = await Registration.count({
       where: { ...whereClause, status: 'approved' }
@@ -710,6 +713,7 @@ exports.getAnalytics = async (req, res) => {
     });
 
     res.json({
+      year: activeYear,
       totalRegistrations,
       pendingRegistrations,
       approvedRegistrations,
@@ -1249,6 +1253,10 @@ exports.getSchedule = async (req, res) => {
 exports.getEnhancedAnalytics = async (req, res) => {
   try {
     const { period = 'month', startDate: customStartDate, endDate: customEndDate } = req.query;
+    // The summary numbers count the platform's active year (they start from
+    // zero when the manager starts a new year); pending is the whole queue.
+    const AY = await require('../utils/platformYear').activeRange();
+    const inYear = { createdAt: { [Op.gte]: AY.from, [Op.lt]: AY.to } };
 
     // Calculate date range — same Riyadh-anchored parsing as the
     // registrations list, so an admin's YYYY-MM-DD picker covers the
@@ -1272,7 +1280,9 @@ exports.getEnhancedAnalytics = async (req, res) => {
           groupBy = 'day';
           break;
         case 'year':
-          startDate = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
+          // The platform's active year (from Jan 1 of it), not a rolling 365 days.
+          startDate = AY.from;
+          if (!customEndDate && AY.to < endDate) endDate = AY.to;
           groupBy = 'month';
           break;
         default:
@@ -1290,11 +1300,11 @@ exports.getEnhancedAnalytics = async (req, res) => {
     };
 
     // Basic stats
-    const totalRegistrations = await Registration.count();
-    const totalUsers = await User.count();
+    const totalRegistrations = await Registration.count({ where: inYear });
+    const totalUsers = await User.count({ where: inYear });
     const pendingRegistrations = await Registration.count({ where: { status: 'pending' } });
-    const approvedRegistrations = await Registration.count({ where: { status: 'approved' } });
-    const rejectedRegistrations = await Registration.count({ where: { status: 'rejected' } });
+    const approvedRegistrations = await Registration.count({ where: { ...inYear, status: 'approved' } });
+    const rejectedRegistrations = await Registration.count({ where: { ...inYear, status: 'rejected' } });
 
     // Today's registrations
     const todayStart = new Date();
@@ -1371,6 +1381,7 @@ exports.getEnhancedAnalytics = async (req, res) => {
     });
 
     res.json({
+      year: AY.year,
       summary: {
         totalRegistrations,
         totalUsers,

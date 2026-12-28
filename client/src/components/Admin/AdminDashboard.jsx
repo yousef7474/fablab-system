@@ -56,6 +56,7 @@ import CertDesignPicker from './Certificates/CertDesignPicker';
 // Dashboard theme — imported last so it sits on top of the CSS above.
 import '../../styles/fx.css';
 import '../../styles/fx-admin.css';
+import { useActiveYear, inYear } from '../../config/activeYear';
 
 const COLORS = ['#6366f1', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899'];
 
@@ -111,6 +112,10 @@ const formatTimeAMPM = (time24) => {
 
 const AdminDashboard = () => {
   const navigate = useNavigate();
+  // The platform's active year: the statistics count only what falls in it
+  // (a new year started by the manager starts them from zero).
+  const activeYear = useActiveYear();
+  const yr = activeYear ? ` ${activeYear.year}` : '';
   const [searchParams, setSearchParams] = useSearchParams();
   const { i18n } = useTranslation();
   const isRTL = i18n.language === 'ar';
@@ -4371,7 +4376,7 @@ const AdminDashboard = () => {
                     </div>
                     <div className="stat-content">
                       <span className="stat-value">{stats.totalRegistrations}</span>
-                      <span className="stat-label">{isRTL ? 'إجمالي التسجيلات' : 'Total Registrations'}</span>
+                      <span className="stat-label">{isRTL ? `إجمالي التسجيلات${yr}` : `Total Registrations${yr}`}</span>
                     </div>
                   </div>
 
@@ -5269,7 +5274,7 @@ const AdminDashboard = () => {
                       className={`period-btn ${analyticsPeriod === 'year' ? 'active' : ''}`}
                       onClick={() => setAnalyticsPeriod('year')}
                     >
-                      {isRTL ? 'سنة' : 'Year'}
+                      {isRTL ? `عام${yr}` : `Year${yr}`}
                     </button>
                   </div>
                 </div>
@@ -5280,13 +5285,13 @@ const AdminDashboard = () => {
                       <div className="stat-card primary">
                         <div className="stat-content">
                           <span className="stat-value">{analyticsData.summary?.totalRegistrations || 0}</span>
-                          <span className="stat-label">{isRTL ? 'إجمالي التسجيلات' : 'Total Registrations'}</span>
+                          <span className="stat-label">{isRTL ? `إجمالي التسجيلات${yr}` : `Total Registrations${yr}`}</span>
                         </div>
                       </div>
                       <div className="stat-card info">
                         <div className="stat-content">
                           <span className="stat-value">{analyticsData.summary?.totalUsers || 0}</span>
-                          <span className="stat-label">{isRTL ? 'إجمالي المستخدمين' : 'Total Users'}</span>
+                          <span className="stat-label">{isRTL ? `مستخدمون جدد${yr}` : `New users${yr}`}</span>
                         </div>
                       </div>
                       <div className="stat-card success">
@@ -6323,12 +6328,13 @@ const AdminDashboard = () => {
                 {!selectedEducation && (
                   <div className="fxa-ed-stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px', marginBottom: '20px' }}>
                     {[
-                      { key: 'all',       labelAr: 'الكل',        labelEn: 'All',       count: educations.length, color: '#6d28d9', ink: 'var(--ats-violet)' },
+                      // Finished requests count the active year; pending / active always.
+                      { key: 'all',       labelAr: `الكل${yr}`,   labelEn: `All${yr}`,  count: educations.filter(e => ['pending', 'active'].includes(e.status) || inYear([e.periodStartDate, e.createdAt], activeYear)).length, color: '#6d28d9', ink: 'var(--ats-violet)' },
                       { key: 'pending',   labelAr: 'قيد الانتظار', labelEn: 'Pending',   count: educations.filter(e => e.status === 'pending').length,   color: '#f59e0b', ink: 'var(--ats-warn)' },
-                      { key: 'approved',  labelAr: 'مقبول',        labelEn: 'Approved',  count: educations.filter(e => e.status === 'approved').length,  color: '#22c55e', ink: 'var(--ats-ok)' },
+                      { key: 'approved',  labelAr: 'مقبول',        labelEn: 'Approved',  count: educations.filter(e => e.status === 'approved' && inYear([e.periodStartDate, e.createdAt], activeYear)).length,  color: '#22c55e', ink: 'var(--ats-ok)' },
                       { key: 'active',    labelAr: 'نشط',          labelEn: 'Active',    count: educations.filter(e => e.status === 'active').length,    color: '#3b82f6' },
-                      { key: 'completed', labelAr: 'مكتمل',        labelEn: 'Completed', count: educations.filter(e => e.status === 'completed').length, color: '#8b5cf6' },
-                      { key: 'rejected',  labelAr: 'مرفوض',        labelEn: 'Rejected',  count: educations.filter(e => e.status === 'rejected').length,  color: '#ef4444' },
+                      { key: 'completed', labelAr: 'مكتمل',        labelEn: 'Completed', count: educations.filter(e => e.status === 'completed' && inYear([e.periodStartDate, e.createdAt], activeYear)).length, color: '#8b5cf6' },
+                      { key: 'rejected',  labelAr: 'مرفوض',        labelEn: 'Rejected',  count: educations.filter(e => e.status === 'rejected' && inYear([e.periodStartDate, e.createdAt], activeYear)).length,  color: '#ef4444' },
                     ].map(card => (
                       <button
                         key={card.key}
@@ -6930,9 +6936,10 @@ const AdminDashboard = () => {
               // public workshops the admin runs day-to-day.
               const _isEdu = (w) => !!w.isEducation;
               const _activeCount = workshopsList.filter(w => !_isEdu(w) && w.isActive && w.status !== 'cancelled' && w.status !== 'completed').length;
-              const _completedCount = workshopsList.filter(w => !_isEdu(w) && w.status === 'completed').length;
+              // Completed workshops and their students count the active year.
+              const _completedCount = workshopsList.filter(w => !_isEdu(w) && w.status === 'completed' && inYear([w.endDate, w.startDate, w.createdAt], activeYear)).length;
               const _educationCount = workshopsList.filter(_isEdu).length;
-              const _totalStudents = workshopsList.reduce((sum, w) => sum + (w.studentCount || 0), 0);
+              const _totalStudents = workshopsList.filter(w => (w.isActive && w.status !== 'cancelled' && w.status !== 'completed') || inYear([w.startDate, w.createdAt], activeYear)).reduce((sum, w) => sum + (w.studentCount || 0), 0);
               const _visibleWorkshops = (() => {
                 const filtered = workshopsList.filter(w => {
                   if (workshopFilter === 'all') return true;
@@ -7012,13 +7019,13 @@ const AdminDashboard = () => {
                           initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
                           transition={{ delay: 0.18, type: 'spring', stiffness: 300, damping: 22 }}>
                           <span className="wsv2-metric-value">{_completedCount}</span>
-                          <span className="wsv2-metric-label">{isRTL ? 'مكتملة' : 'Completed'}</span>
+                          <span className="wsv2-metric-label">{isRTL ? `مكتملة${yr}` : `Completed${yr}`}</span>
                         </motion.div>
                         <motion.div className="wsv2-metric students"
                           initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
                           transition={{ delay: 0.24, type: 'spring', stiffness: 300, damping: 22 }}>
                           <span className="wsv2-metric-value">{_totalStudents}</span>
-                          <span className="wsv2-metric-label">{isRTL ? 'طالب' : 'Students'}</span>
+                          <span className="wsv2-metric-label">{isRTL ? `طالب${yr}` : `Students${yr}`}</span>
                         </motion.div>
                       </div>
                     </motion.div>

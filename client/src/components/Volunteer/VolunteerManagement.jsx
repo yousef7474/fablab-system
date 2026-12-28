@@ -1764,7 +1764,7 @@ const VolunteerManagement = () => {
                       </div>
                       <div className="stat-item">
                         <div className="stat-value">{volunteer.totalHours || 0}</div>
-                        <div className="stat-label">{isRTL ? 'ساعة' : 'Hours'}</div>
+                        <div className="stat-label">{isRTL ? `ساعات${volunteer.statsYear ? ` ${volunteer.statsYear}` : ''}` : `Hours${volunteer.statsYear ? ` ${volunteer.statsYear}` : ''}`}</div>
                       </div>
                       <div className="stat-item">
                         <div className={`stat-value ${(volunteer.totalPoints || 0) > 0 ? 'positive' : (volunteer.totalPoints || 0) < 0 ? 'negative' : ''}`}>

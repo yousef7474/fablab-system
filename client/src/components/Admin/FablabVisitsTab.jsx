@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-toastify';
 import api from '../../config/api';
 import FablabVisitSlots from './FablabVisitSlots';
+import { useActiveYear, inYear } from '../../config/activeYear';
 
 // Manager approver quick-pick (mirrors the overtime tab convention).
 // Empty emails are hidden — admin can still type a custom one.
@@ -111,17 +112,21 @@ const FablabVisitsTab = () => {
     return list;
   }, [visits, statusFilter, search]);
 
+  // Closed / rejected visits and the total count the platform's active year
+  // (a new year starts them from zero); open ones always count.
+  const ay = useActiveYear();
   const counts = useMemo(() => {
-    const c = { total: visits.length, draft: 0, pending: 0, approved: 0, done: 0, rejected: 0 };
+    const c = { total: 0, draft: 0, pending: 0, approved: 0, done: 0, rejected: 0 };
     for (const v of visits) {
-      if (v.approvalStatus === 'draft') c.draft++;
-      else if (v.approvalStatus === 'pending') c.pending++;
-      else if (v.approvalStatus === 'approved' && v.visitorDecision === 'pending') c.approved++;
-      else if (v.visitorDecision !== 'pending') c.done++;
-      else if (v.approvalStatus === 'rejected') c.rejected++;
+      const cur = inYear([v.visitDate, v.createdAt], ay);
+      if (v.approvalStatus === 'draft') { c.draft++; c.total++; }
+      else if (v.approvalStatus === 'pending') { c.pending++; c.total++; }
+      else if (v.approvalStatus === 'approved' && v.visitorDecision === 'pending') { c.approved++; c.total++; }
+      else if (v.visitorDecision !== 'pending') { if (cur) { c.done++; c.total++; } }
+      else if (v.approvalStatus === 'rejected') { if (cur) { c.rejected++; c.total++; } }
     }
     return c;
-  }, [visits]);
+  }, [visits, ay]);
 
   // -------------------- ACTIONS --------------------
 
@@ -659,7 +664,7 @@ const FablabVisitsTab = () => {
       {view === 'requests' && (<>
       <div className="fvt-stats" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, marginBottom: 16 }}>
         {[
-          { key: 'total',    label: 'الإجمالي',      value: counts.total,    color: 'var(--text-primary, #0f172a)' },
+          { key: 'total',    label: ay ? `الإجمالي ${ay.year}` : 'الإجمالي', value: counts.total,    color: 'var(--text-primary, #0f172a)' },
           { key: 'draft',    label: 'مسودّة',        value: counts.draft,    color: 'var(--text-tertiary, #64748b)' },
           { key: 'pending',  label: 'بانتظار المدير', value: counts.pending,  color: 'var(--fvt-amber)' },
           { key: 'approved', label: 'جاهز لإشعار الزائر', value: counts.approved, color: 'var(--fvt-sky)' },

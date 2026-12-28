@@ -6,6 +6,7 @@ import MeetingDetail from './MeetingDetail';
 import { errMsg, dayText, timeText, durText, PHASE, stars, toLocalInput, fromLocalInput } from './meetShared';
 import '../TrainingKits/TrainingKits.css';
 import './OnlineMeetings.css';
+import { useActiveYear, inYear } from '../../config/activeYear';
 
 // Meetings scheduled by another feature (automatically).
 const SOURCE_AR = { registration: '📝 من التسجيل', consultation: '💡 استشارة براءة' };
@@ -46,6 +47,8 @@ const OnlineMeetings = ({ api, scope = 'mine', theme = 'dark' }) => {
   }, [api, scope]);
 
   const meetings = useMemo(() => data?.meetings || [], [data]);
+  // «المنعقدة» and «المستفيدون» count the platform's active year.
+  const ay = useActiveYear();
   const upcoming = meetings.filter(m => ['before', 'live'].includes(m.phase)).sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt));
   const past = meetings.filter(m => m.phase === 'after');
   const cancelled = meetings.filter(m => m.phase === 'cancelled');
@@ -89,8 +92,8 @@ const OnlineMeetings = ({ api, scope = 'mine', theme = 'dark' }) => {
 
       <div className="om-kpis">
         <div><span>القادمة</span><b>{upcoming.length}</b></div>
-        <div><span>المنعقدة</span><b>{past.length}</b></div>
-        <div><span>المستفيدون</span><b>{meetings.reduce((a, m) => a + (m.guestCount || 0), 0)}</b></div>
+        <div><span>المنعقدة{ay ? ` ${ay.year}` : ''}</span><b>{past.filter(m => inYear(m.startsAt, ay)).length}</b></div>
+        <div><span>المستفيدون{ay ? ` ${ay.year}` : ''}</span><b>{meetings.filter(m => m.phase !== 'after' || inYear(m.startsAt, ay)).reduce((a, m) => a + (m.guestCount || 0), 0)}</b></div>
         {scope === 'admin'
           ? <div><span>متوسط التقييم</span><b>{avgOf(data?.hosts)}</b><small>{countOf(data?.hosts)} تقييمًا</small></div>
           : <div className={mine?.count ? 'gold' : ''}><span>تقييمك</span><b>{mine?.avg != null ? `${mine.avg} من 5` : '—'}</b><small>{mine?.count ? `${stars(mine.avg)} · ${mine.count} تقييمًا` : 'لا توجد تقييمات بعد'}</small></div>}

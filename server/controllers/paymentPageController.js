@@ -205,6 +205,7 @@ const _pageJson = (page, stats = {}) => {
       verified: stats.verified || 0,
       rejected: stats.rejected || 0,
       collected: Number(stats.collected || 0),
+      collectedYear: Number(stats.collectedYear || 0),
       taken,
       seatsLeft: p.maxPayers ? Math.max(0, p.maxPayers - taken) : null
     },
@@ -227,6 +228,16 @@ async function _statsFor(pageIds) {
     if (r.status === 'verified') s.collected = Number(r.total) || 0;
     map.set(r.pageId, s);
   });
+  // Collected in the platform's active year (the dashboard total starts
+  // from zero when the manager starts a new year).
+  const { from, to } = await require('../utils/platformYear').activeRange();
+  const yearRows = await PaymentSubmission.findAll({
+    where: { pageId: { [Op.in]: pageIds }, status: 'verified', [Op.and]: [sequelize.where(sequelize.fn('COALESCE', sequelize.col('paidAt'), sequelize.col('reviewedAt'), sequelize.col('createdAt')), { [Op.gte]: from, [Op.lt]: to })] },
+    attributes: ['pageId', [sequelize.fn('SUM', sequelize.col('amount')), 'total']],
+    group: ['pageId'],
+    raw: true
+  });
+  yearRows.forEach(r => { const s = map.get(r.pageId) || {}; s.collectedYear = Number(r.total) || 0; map.set(r.pageId, s); });
   return map;
 }
 

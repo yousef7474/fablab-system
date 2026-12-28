@@ -44,6 +44,7 @@ import { buildIdCard, printIdCards } from '../shared/idCard';
 // Dashboard theme — imported last so it sits on top of the CSS above.
 import '../../styles/fx.css';
 import '../../styles/fx-manager.css';
+import { useActiveYear } from '../../config/activeYear';
 
 // Section colors (matching AdminDashboard)
 const SECTION_COLORS = {
@@ -105,6 +106,10 @@ const formatTimeAMPM = (time24) => {
 };
 
 const ManagerDashboard = () => {
+  // The platform's active year: interns' periods / hours and the employees'
+  // net points count it (a new year starts them from zero).
+  const activeYear = useActiveYear();
+  const yr = activeYear ? ` ${activeYear.year}` : '';
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { i18n } = useTranslation();
@@ -224,6 +229,8 @@ const ManagerDashboard = () => {
   // Rating state
   const [ratings, setRatings] = useState([]);
   const [employeeNetPoints, setEmployeeNetPoints] = useState({});
+  // The summary's year (null when a date range is picked).
+  const [ratingsYear, setRatingsYear] = useState(null);
   const [showRatingModal, setShowRatingModal] = useState(false);
   const [showEvalModal, setShowEvalModal] = useState(false);
   const [evalScores, setEvalScores] = useState({});
@@ -943,6 +950,7 @@ const ManagerDashboard = () => {
       const response = await api.get(url);
       setRatings(response.data?.ratings || []);
       setEmployeeNetPoints(response.data?.employeeNetPoints || {});
+      setRatingsYear(response.data?.year || null);
     } catch (error) {
       console.error('Error fetching ratings:', error);
       toast.error(isRTL ? 'خطأ في تحميل التقييمات' : 'Error loading ratings');
@@ -4020,11 +4028,11 @@ const ManagerDashboard = () => {
                 </div>
                 <div className="stat-item">
                   <span className="stat-value">{interns.reduce((sum, i) => sum + (i.totalTrainings || 0), 0)}</span>
-                  <span className="stat-label">{isRTL ? 'فترة تدريب' : 'Trainings'}</span>
+                  <span className="stat-label">{isRTL ? `فترة تدريب${yr}` : `Trainings${yr}`}</span>
                 </div>
                 <div className="stat-item">
                   <span className="stat-value">{Math.max(0, interns.reduce((sum, i) => sum + (i.totalHours || 0), 0))}</span>
-                  <span className="stat-label">{isRTL ? 'ساعة' : 'Hours'}</span>
+                  <span className="stat-label">{isRTL ? `ساعات${yr}` : `Hours${yr}`}</span>
                 </div>
               </div>
             </div>
@@ -5081,7 +5089,7 @@ const ManagerDashboard = () => {
                 {Object.keys(employeeNetPoints).length > 0 && (
                   <div className="net-points-summary">
                     <h3 style={{ width: '100%', marginBottom: '12px', fontSize: '16px', color: 'var(--text-primary)' }}>
-                      {isRTL ? 'ملخص صافي النقاط' : 'Net Points Summary'}
+                      {isRTL ? `ملخص صافي النقاط${ratingsYear ? ` — عام ${ratingsYear}` : ''}` : `Net Points Summary${ratingsYear ? ` — ${ratingsYear}` : ''}`}
                     </h3>
                     {Object.entries(employeeNetPoints).map(([empId, data]) => {
                       const employee = employees.find(e => e.employeeId === empId);
@@ -6436,7 +6444,7 @@ const ManagerDashboard = () => {
 
         {activeTab === 'api' && <ApiAccess />}
 
-        {activeTab === 'years' && <YearArchive onStatus={(st) => setYearStatus(y => ({ ...(y || {}), ...st }))} />}
+        {activeTab === 'years' && <YearArchive canStart={managerData?.role === 'manager'} onStatus={(st) => setYearStatus(y => ({ ...(y || {}), ...st }))} />}
 
         {activeTab === 'settings' && (
           <div className="settings-content">

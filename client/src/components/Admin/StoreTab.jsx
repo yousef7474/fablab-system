@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-toastify';
 import api from '../../config/api';
 import './StoreTab.css';
+import { useActiveYear, inYear } from '../../config/activeYear';
 
 const SAR = (n) => `${Number(n || 0).toFixed(2)} ر.س`;
 const fmtOrderNo = (n) => n == null ? '—' : `INV-${String(n).padStart(4, '0')}`;
@@ -109,18 +110,21 @@ const StoreTab = () => {
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
   // ---- Stats ----
+  // Orders and revenue count the platform's active year (a new year starts
+  // them from zero); pending orders and the inventory always count.
+  const ay = useActiveYear();
   const stats = useMemo(() => {
     const s = {
       totalItems: items.length,
       activeItems: items.filter(i => i.isActive).length,
       lowStock: items.filter(i => i.stock >= 0 && i.stock <= 5 && i.stock > 0).length,
       outOfStock: items.filter(i => i.stock === 0).length,
-      totalOrders: orders.length,
+      totalOrders: orders.filter(o => o.status === 'pending' || inYear(o.createdAt, ay)).length,
       pending: orders.filter(o => o.status === 'pending').length,
-      revenue: orders.filter(o => o.status === 'completed').reduce((sum, o) => sum + Number(o.total || 0), 0)
+      revenue: orders.filter(o => o.status === 'completed' && inYear([o.completedAt, o.updatedAt, o.createdAt], ay)).reduce((sum, o) => sum + Number(o.total || 0), 0)
     };
     return s;
-  }, [items, orders]);
+  }, [items, orders, ay]);
 
   // ---- Orders filter ----
   const filteredOrders = useMemo(() => {
@@ -792,9 +796,9 @@ const StoreTab = () => {
       <div className="stt-stats">
         {tab === 'orders' ? (
           <>
-            <StatCard label={isRTL ? 'إجمالي الطلبات' : 'Total Orders'} value={stats.totalOrders} tint="#EE2329" />
+            <StatCard label={isRTL ? `طلبات ${ay?.year || ''}`.trim() : 'Total Orders'} value={stats.totalOrders} tint="#EE2329" />
             <StatCard label={isRTL ? 'قيد المراجعة' : 'Pending'}          value={stats.pending}       tint="#d97706" />
-            <StatCard label={isRTL ? 'الإيرادات المؤكدة' : 'Revenue'}     value={SAR(stats.revenue)}   tint="#16a34a" />
+            <StatCard label={isRTL ? `الإيرادات المؤكدة ${ay?.year || ''}`.trim() : 'Revenue'}     value={SAR(stats.revenue)}   tint="#16a34a" />
           </>
         ) : (
           <>

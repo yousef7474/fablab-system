@@ -27,4 +27,32 @@ const activeYear = async () => {
 // Never throws: falls back to the Riyadh calendar year.
 const activeYearSafe = () => activeYear().catch(() => riyadhYear());
 
-module.exports = { riyadhNow, riyadhToday, riyadhYear, yearOf, yearRange, activeYear, activeYearSafe, forget };
+// The active year's bounds: { year, from, to, start, end } — every
+// dashboard's statistics count only what falls inside it (a new year
+// started by the manager starts every board's numbers from zero; the
+// data itself is never touched). Queues of open work (pending approvals,
+// kits in review, open requests…) are NOT filtered by it.
+const activeRange = async () => { const year = await activeYearSafe(); return { year, ...yearRange(year) }; };
+// Sequelize `where` fragment: { [field]: { [Op.gte]: from, [Op.lt]: to } }.
+const inActiveYear = async (field = 'createdAt') => {
+  const { Op } = require('sequelize');
+  const { from, to } = await activeRange();
+  return { [field]: { [Op.gte]: from, [Op.lt]: to } };
+};
+// The same for a DATEONLY column ('YYYY-MM-DD').
+const inActiveYearDay = async (field) => {
+  const { Op } = require('sequelize');
+  const { start, end } = await activeRange();
+  return { [field]: { [Op.gte]: start, [Op.lt]: end } };
+};
+
+// Is a value inside a range from activeRange()? A 'YYYY-MM-DD' (DATEONLY)
+// compares as a day; anything else as a moment.
+const within = (v, r) => {
+  if (!v || !r) return false;
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v >= r.start && v < r.end;
+  const t = new Date(v).getTime();
+  return t >= r.from.getTime() && t < r.to.getTime();
+};
+
+module.exports = { riyadhNow, riyadhToday, riyadhYear, yearOf, yearRange, activeYear, activeYearSafe, activeRange, inActiveYear, inActiveYearDay, within, forget };

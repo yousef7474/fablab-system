@@ -8,6 +8,7 @@ import './Certificates.css';
 import CertBatchEditor from './CertBatchEditor';
 import CertDesigns from './CertDesigns';
 import { I, PLUS, TRASH, errMsg, fold, shortDay, when } from './certShared';
+import { useActiveYear, inYear } from '../../../config/activeYear';
 
 // Admin «الشهادات»: certificates for any workshop, meeting or event —
 // pick the people (typed, pasted, Excel, a workshop's students or a
@@ -41,11 +42,17 @@ const CertificatesTab = () => {
     const n = fold(q);
     return (batches || []).filter(b => (type === 'all' || b.eventType === type) && (!n || fold(b.title).includes(n)));
   }, [batches, q, type]);
-  const totals = useMemo(() => ({
-    batches: (batches || []).length,
-    people: (batches || []).reduce((s, b) => s + (b.count || 0), 0),
-    printed: (batches || []).filter(b => b.printCount > 0).length
-  }), [batches]);
+  // The totals count the platform's active year (a new year starts them
+  // from zero); the list keeps every batch.
+  const ay = useActiveYear();
+  const totals = useMemo(() => {
+    const cur = (batches || []).filter(b => inYear([b.eventDay, b.createdAt], ay));
+    return {
+      batches: cur.length,
+      people: cur.reduce((s, b) => s + (b.count || 0), 0),
+      printed: cur.filter(b => b.printCount > 0).length
+    };
+  }, [batches, ay]);
 
   const remove = async (b) => {
     if (!window.confirm(`حذف شهادات «${b.title}» (${b.count} اسمًا)؟ لا يمكن التراجع.`)) return;
@@ -87,7 +94,7 @@ const CertificatesTab = () => {
       {view === 'designs' ? <CertDesigns onEditing={setDesigning} onUse={(id) => { setNewTpl(id); setView('batches'); setOpen('new'); }} /> : (
         <>
           <div className="ffa-kpis">
-            <div className="ffa-kpi"><b>{totals.batches}</b><span>ورشة ولقاء</span></div>
+            <div className="ffa-kpi"><b>{totals.batches}</b><span>ورشة ولقاء{ay ? ` في ${ay.year}` : ''}</span></div>
             <div className="ffa-kpi navy"><b>{totals.people}</b><span>اسمًا في القوائم</span></div>
             <div className="ffa-kpi green"><b>{totals.printed}</b><span>طُبعت شهاداتها</span></div>
           </div>

@@ -100,6 +100,10 @@ exports.changePassword = async (req, res) => {
 exports.getProfile = async (req, res) => {
   try {
     const employee = req.employee;
+    // Points and finished tasks count the platform's active year (they start
+    // from zero when the manager starts a new year); open tasks always show.
+    const PY = require('../utils/platformYear');
+    const AY = await PY.activeRange();
 
     // Get total ratings
     const ratings = await Rating.findAll({
@@ -108,14 +112,17 @@ exports.getProfile = async (req, res) => {
       order: [['ratingDate', 'DESC'], ['createdAt', 'DESC']]
     });
 
-    const totalAwards = ratings.filter(r => r.type === 'award').reduce((sum, r) => sum + r.points, 0);
-    const totalDeductions = ratings.filter(r => r.type === 'deduction').reduce((sum, r) => sum + r.points, 0);
+    const yearRatings = ratings.filter(r => PY.within(r.ratingDate, AY));
+    const totalAwards = yearRatings.filter(r => r.type === 'award').reduce((sum, r) => sum + r.points, 0);
+    const totalDeductions = yearRatings.filter(r => r.type === 'deduction').reduce((sum, r) => sum + r.points, 0);
     const netPoints = totalAwards - totalDeductions;
 
     // Get task stats
+    const OPEN = ['pending', 'in_progress', 'overdue'];
     const tasks = (await Task.findAll({
       where: { employeeId: employee.employeeId }
-    })).filter(t => t.acceptance !== 'rejected');
+    })).filter(t => t.acceptance !== 'rejected')
+      .filter(t => OPEN.includes(t.status) || t.acceptance === 'awaiting' || PY.within(t.dueDate || t.createdAt, AY));
     const taskStats = {
       total: tasks.length,
       awaiting: tasks.filter(t => t.acceptance === 'awaiting').length,
@@ -137,6 +144,7 @@ exports.getProfile = async (req, res) => {
         isActive: employee.isActive,
         createdAt: employee.createdAt
       },
+      year: AY.year,
       netPoints,
       totalAwards,
       totalDeductions,
@@ -163,17 +171,22 @@ exports.getMyEvaluations = async (req, res) => {
       order: [['evaluationDate', 'DESC']]
     });
 
+    // The summary counts the platform's active year; the list keeps them all.
+    const PY = require('../utils/platformYear');
+    const AY = await PY.activeRange();
+    const yearEvals = evaluations.filter(e => PY.within(e.evaluationDate, AY));
     let avgGrade = 0, avgScore = 0, totalBonus = 0;
-    if (evaluations.length > 0) {
-      avgScore = evaluations.reduce((s, e) => s + Math.min(e.totalScore, 100), 0) / evaluations.length;
-      avgGrade = evaluations.reduce((s, e) => s + e.grade, 0) / evaluations.length;
-      totalBonus = evaluations.reduce((s, e) => s + e.bonusPoints, 0);
+    if (yearEvals.length > 0) {
+      avgScore = yearEvals.reduce((s, e) => s + Math.min(e.totalScore, 100), 0) / yearEvals.length;
+      avgGrade = yearEvals.reduce((s, e) => s + e.grade, 0) / yearEvals.length;
+      totalBonus = yearEvals.reduce((s, e) => s + e.bonusPoints, 0);
     }
 
     res.json({
       evaluations,
+      year: AY.year,
       summary: {
-        count: evaluations.length,
+        count: yearEvals.length,
         avgScore: parseFloat(avgScore.toFixed(2)),
         avgGrade: parseFloat(avgGrade.toFixed(2)),
         totalBonus: parseFloat(totalBonus.toFixed(2))
@@ -194,11 +207,16 @@ exports.getMyRatings = async (req, res) => {
       order: [['ratingDate', 'DESC'], ['createdAt', 'DESC']]
     });
 
-    const totalAwards = ratings.filter(r => r.type === 'award').reduce((sum, r) => sum + r.points, 0);
-    const totalDeductions = ratings.filter(r => r.type === 'deduction').reduce((sum, r) => sum + r.points, 0);
+    // Totals count the platform's active year; the history keeps them all.
+    const PY = require('../utils/platformYear');
+    const AY = await PY.activeRange();
+    const yearRatings = ratings.filter(r => PY.within(r.ratingDate, AY));
+    const totalAwards = yearRatings.filter(r => r.type === 'award').reduce((sum, r) => sum + r.points, 0);
+    const totalDeductions = yearRatings.filter(r => r.type === 'deduction').reduce((sum, r) => sum + r.points, 0);
 
     res.json({
       ratings,
+      year: AY.year,
       totalAwards,
       totalDeductions,
       netPoints: totalAwards - totalDeductions

@@ -27,6 +27,7 @@ import './Employee.css';
 import './Employee.fx.css';
 // Dashboard theme — imported last so it sits on top of the CSS above.
 import '../../styles/fx.css';
+import { useActiveYear } from '../../config/activeYear';
 
 const SECTION_COLORS = {
   'Electronics and Programming': '#6366f1',
@@ -166,6 +167,10 @@ const itemVariants = {
 };
 
 const EmployeeDashboard = () => {
+  // The platform's active year: points, tasks, ratings and evaluations
+  // count it (a new year started by the manager starts them from zero).
+  const activeYear = useActiveYear();
+  const yr = activeYear ? ` ${activeYear.year}` : '';
   const navigate = useNavigate();
   const { i18n } = useTranslation();
   const isRTL = i18n.language === 'ar';
@@ -1238,7 +1243,7 @@ const EmployeeDashboard = () => {
                 <div className="emp-stats-grid">
                   <div className="emp-stat-card points">
                     <div className="emp-stat-head">
-                      <span>{isRTL ? 'صافي النقاط' : 'Net Points'}</span>
+                      <span>{isRTL ? `صافي النقاط${yr}` : `Net Points${yr}`}</span>
                       <span className="emp-stat-icon">◆</span>
                     </div>
                     <CountUp className="emp-stat-value" value={profile.netPoints} />
@@ -1246,11 +1251,11 @@ const EmployeeDashboard = () => {
                   </div>
                   <div className="emp-stat-card tasks-total">
                     <div className="emp-stat-head">
-                      <span>{isRTL ? 'إجمالي المهام' : 'Total Tasks'}</span>
+                      <span>{isRTL ? `مهام${yr}` : `Tasks${yr}`}</span>
                       <span className="emp-stat-icon">▤</span>
                     </div>
                     <CountUp className="emp-stat-value" value={profile.taskStats.total} />
-                    <span className="emp-stat-label">{isRTL ? 'كل المهام المسجلة' : 'All-time assignments'}</span>
+                    <span className="emp-stat-label">{isRTL ? 'مهام العام والمفتوحة الآن' : "This year's + open tasks"}</span>
                   </div>
                   <div className="emp-stat-card completed">
                     <div className="emp-stat-head">
@@ -1304,7 +1309,7 @@ const EmployeeDashboard = () => {
                     {isRTL ? 'نشاط الأسبوع الحالي' : 'Weekly Cycle Activity'}
                     {activityStats.successfulWeeks > 0 && (
                       <span className="emp-activity-weeks-pill">
-                        {activityStats.successfulWeeks} {isRTL ? 'أسابيع ناجحة' : 'streaks'}
+                        {activityStats.successfulWeeks} {isRTL ? `أسابيع ناجحة${yr}` : `streaks${yr}`}
                       </span>
                     )}
                   </h3>
@@ -2470,7 +2475,7 @@ const EmployeeDashboard = () => {
                 <div className="emp-points-summary">
                   <div className="emp-points-card net">
                     <CountUp className="emp-points-value" value={ratings.netPoints} />
-                    <span className="emp-points-label">{isRTL ? 'صافي النقاط' : 'Net Points'}</span>
+                    <span className="emp-points-label">{isRTL ? `صافي النقاط${yr}` : `Net Points${yr}`}</span>
                   </div>
                   <div className="emp-points-card awards">
                     <CountUp className="emp-points-value" value={ratings.totalAwards} prefix="+" />
@@ -2518,7 +2523,7 @@ const EmployeeDashboard = () => {
                     <div className="emp-points-summary" style={{ marginBottom: 16 }}>
                       <div className="emp-points-card net">
                         <CountUp className="emp-points-value" value={myEvaluations.summary.avgScore} suffix="%" />
-                        <span className="emp-points-label">{isRTL ? 'متوسط الأداء' : 'Avg Score'}</span>
+                        <span className="emp-points-label">{isRTL ? `متوسط الأداء${yr}` : `Avg Score${yr}`}</span>
                       </div>
                       <div className="emp-points-card awards">
                         <CountUp className="emp-points-value" value={myEvaluations.summary.avgScore} />
