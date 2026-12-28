@@ -171,6 +171,10 @@ const CustodyView = ({ api, base, theme, target, recordId, onClose, onChanged, o
   const photos = (stage, key) => (rec.files || []).filter(f => f.stage === stage && (key === undefined ? !f.itemKey : f.itemKey === key));
   const showExit = ['exit_pending', 'closed'].includes(rec.status);
   const waiting = ['entry_pending', 'exit_pending'].includes(rec.status);
+  // The entry is approved by the manager; until then the admin page only
+  // prepares the record (data and photos) and cannot print it.
+  const canDecide = rec.status === 'entry_pending' ? rec.can?.decideEntry !== false : true;
+  const canPrint = rec.can?.print !== false;
   const lastNo = [...(rec.events || [])].reverse().find(e => ['entry_rejected', 'exit_rejected'].includes(e.type));
   const kv = (k, v, mono) => <div className="cu-kv"><dt>{k}</dt><dd className={mono ? 'mono' : undefined}>{v || '—'}</dd></div>;
 
@@ -188,8 +192,8 @@ const CustodyView = ({ api, base, theme, target, recordId, onClose, onChanged, o
           </div>
         </div>
         <div className="cu-head-actions">
-          <button type="button" className="tk-btn sm" onClick={pdf} disabled={pdfBusy}>{pdfBusy ? 'جارٍ التجهيز…' : '⬇ PDF'}</button>
-          <button type="button" className="tk-btn sm" onClick={print}>🖨 طباعة</button>
+          {canPrint && <button type="button" className="tk-btn sm" onClick={pdf} disabled={pdfBusy}>{pdfBusy ? 'جارٍ التجهيز…' : '⬇ PDF'}</button>}
+          {canPrint && <button type="button" className="tk-btn sm" onClick={print}>🖨 طباعة</button>}
           <button type="button" className="tk-btn ghost icon" onClick={onClose} disabled={busy} aria-label="إغلاق">✕</button>
         </div>
       </div>
@@ -201,10 +205,16 @@ const CustodyView = ({ api, base, theme, target, recordId, onClose, onChanged, o
         <div className="tk-note amber" style={{ margin: 0 }}><span className="tk-note-ico">↩</span><div><b>رُفض طلب {o.exit} — {lastNo.by}</b>{lastNo.note}</div></div>
       )}
 
-      {waiting && !exitOpen && (
+      {waiting && !exitOpen && !canDecide && (
+        <div className="cu-decision">
+          <b>⏳ بانتظار اعتماد المدير</b>
+          <p>أُرسلت العهدة لصفحة المدير ليعتمدها («الاعتمادات والطلبات» ← العهد). يمكنك تعديل بياناتها وإضافة صورها حتى يعتمدها — ولا تُطبع ولا يُسجَّل خروجها قبل الاعتماد.</p>
+        </div>
+      )}
+      {waiting && !exitOpen && canDecide && (
         <div className="cu-decision">
           <b>{rec.status === 'entry_pending' ? `بانتظار ${o.approveEntry}` : `بانتظار ${o.approveExit}`}</b>
-          <p>راجع البيانات والصور، ثم اعتمد أو ارفض. الاعتماد من الإدارة أو مسؤول إدارة المشاريع — يكفي أحدهما.</p>
+          <p>{rec.status === 'entry_pending' ? 'راجع البيانات والصور، ثم اعتمد أو ارفض. بعد اعتمادك تُطبع العهدة ويعمل عليها فريق الإدارة.' : 'راجع بيانات الخروج وصوره، ثم اعتمد أو ارفض.'}</p>
           <textarea className="tk-in" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظات (مطلوبة عند الرفض)" maxLength={2000} aria-label="ملاحظات القرار" />
           <div className="tk-modal-actions">
             <button type="button" className="tk-btn danger" onClick={() => decide('reject')} disabled={busy}>✕ رفض</button>

@@ -8,7 +8,10 @@ const { generatePdfFromHtml } = require('../utils/pdfGenerator');
 // «العهد» — items entering FabLab with a beneficiary (theirs) or handed to
 // one (FabLab's). Shared by the admin page (/api/custody, admins and
 // managers) and the project manager's board (/api/custody/pm); any of
-// them may record, and approve or reject the entry and the exit.
+// them may record. The entry is approved by the manager (from the manager
+// page) — the project manager may also approve what she records or a
+// workspace booking declares. Until then the admin page cannot print the
+// custody or act on it; after it, the exit is approved as before.
 
 const SEQ_KEY = 'custody_seq';
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
@@ -137,9 +140,16 @@ const cleanRecord = async (b, old) => {
 // ── Output ──────────────────────────────────────────────────────
 
 const FILE_ATTRS = ['fileId', 'stage', 'itemKey', 'name', 'mime', 'size', 'uploadedBy', 'createdAt'];
-const view = (r) => {
+const approved = (rec) => !['entry_pending', 'rejected'].includes(rec.status);
+const canDecideEntry = (actor, rec) => actor?.role === 'manager' || (actor?.role === 'pm' && rec.source !== 'admin');
+const canPrint = (actor, rec) => actor?.role !== 'admin' || approved(rec);
+const view = (r, actor) => {
   const j = r.toJSON ? r.toJSON() : r;
-  return { ...j, files: (j.files || []).map(f => ({ ...f, content: undefined })) };
+  return {
+    ...j,
+    files: (j.files || []).map(f => ({ ...f, content: undefined })),
+    can: { decideEntry: canDecideEntry(actor, j), decideExit: true, print: canPrint(actor, j) }
+  };
 };
 const getRecord = async (id, opts = {}) => {
   const r = await CustodyRecord.findByPk(String(id), { include: [{ model: CustodyFile, as: 'files', attributes: FILE_ATTRS }], ...opts });
@@ -162,6 +172,43 @@ const notifyPM = async (rec, kind, actor) => {
   } catch (e) { console.error('custody notification failed:', e.message); }
 };
 
+// A new custody from the admin page waits for the manager: the manager
+// page's feed, and an e-mail to the managers.
+const notifyManager = async (rec, actor) => {
+  if (actor?.role !== 'admin') return;
+  const o = OWNERSHIP[rec.ownership];
+  const list = (rec.items || []).map(i => `${i.name}${i.quantity > 1 ? ` ×${i.quantity}` : ''}`).join('، ');
+  try {
+    await Notification.create({
+      audience: 'manager', type: 'custody_entry', tone: 'warn', actorName: actor.name,
+      title: `${rec.recordNumber} — عهدة جديدة (${o.short}) بانتظار اعتمادك: ${rec.beneficiaryName}`.slice(0, 300),
+      body: list.slice(0, 1000) || null
+    });
+  } catch (e) { console.error('custody notification failed:', e.message); }
+  try {
+    const { Admin } = require('../models');
+    const { canMail } = require('../utils/onlineMeetingEmail');
+    const to = (await Admin.findAll({ where: { role: 'manager', isActive: true }, attributes: ['email'] })).map(a => a.email).filter(canMail);
+    if (!to.length || !process.env.SENDGRID_API_KEY || !process.env.SENDGRID_FROM_EMAIL) return;
+    const sgMail = require('@sendgrid/mail');
+    sgMail.setApiKey(process.env.SENDGRID_API_KEY);
+    const site = String(process.env.CLIENT_URL || 'https://fablabsahsa.com').replace(/\/+$/, '');
+    const e = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    await sgMail.send({
+      to, isMultiple: to.length > 1,
+      from: { email: process.env.SENDGRID_FROM_EMAIL, name: process.env.SENDGRID_FROM_NAME || 'FABLAB Al-Ahsa' },
+      subject: `🔐 عهدة بانتظار اعتمادك — ${rec.recordNumber} (${rec.beneficiaryName})`,
+      html: `<div dir="rtl" style="font-family:'Segoe UI',Tahoma,Arial,sans-serif;background:#f4f6fb;padding:24px;color:#0f172a"><div style="max-width:620px;margin:0 auto;background:#fff;border-radius:14px;overflow:hidden">
+        <div style="background:linear-gradient(135deg,#b45309,#1c1917);color:#fff;padding:18px 22px"><div style="font-size:12px;opacity:.85">FABLAB الأحساء · العهد</div><div style="font-size:18px;font-weight:800;margin-top:4px">عهدة جديدة بانتظار اعتمادك</div></div>
+        <div style="padding:18px 22px;font-size:14px;line-height:1.85">
+          <p>سجّل <b>${e(actor.name)}</b> من صفحة الإدارة عهدة (${e(o.title)}) للمستفيد <b>${e(rec.beneficiaryName)}</b>، ولا تُطبع ولا يُعمل عليها قبل اعتمادك.</p>
+          <p><b>القطع:</b> ${e(list)}</p>
+          <p style="margin:18px 0 4px"><a href="${site}/manager/dashboard?tab=approvals" style="display:inline-block;background:#b45309;color:#fff;text-decoration:none;padding:10px 20px;border-radius:10px;font-weight:700">افتح الاعتمادات والطلبات ← العهد</a></p>
+        </div></div></div>`
+    });
+  } catch (e) { console.error('custody manager email failed:', e?.response?.body?.errors?.[0]?.message || e.message); }
+};
+
 const nextNumber = async (t) => {
   await sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:k))', { replacements: { k: SEQ_KEY }, transaction: t });
   const seq = await Settings.findByPk(SEQ_KEY, { transaction: t });
@@ -178,12 +225,13 @@ exports.list = async (req, res) => {
       include: [{ model: CustodyFile, as: 'files', attributes: FILE_ATTRS }],
       order: [['createdAt', 'DESC']]
     });
-    res.json({ records: rows.map(view) });
+    const actor = actorOf(req);
+    res.json({ records: rows.map(r => view(r, actor)) });
   } catch (e) { fail(res, e); }
 };
 
 exports.get = async (req, res) => {
-  try { res.json({ record: view(await getRecord(req.params.id)) }); } catch (e) { fail(res, e); }
+  try { res.json({ record: view(await getRecord(req.params.id), actorOf(req)) }); } catch (e) { fail(res, e); }
 };
 
 // Registered beneficiaries (users) by name, ID, phone or email.
@@ -230,8 +278,8 @@ exports.create = async (req, res) => {
       createdByName: actor.name,
       events: [event('created', actor)]
     }, { transaction: t }));
-    notifyPM(rec, 'entry', actor);
-    res.status(201).json({ record: view(await getRecord(rec.recordId)) });
+    if (actor.role === 'admin') notifyManager(rec, actor); else notifyPM(rec, 'entry', actor);
+    res.status(201).json({ record: view(await getRecord(rec.recordId), actorOf(req)) });
   } catch (e) { fail(res, e); }
 };
 
@@ -252,8 +300,8 @@ exports.update = async (req, res) => {
       status: 'entry_pending',
       events: [...(rec.events || []), event(wasRejected ? 'resubmitted' : 'edited', actor)]
     });
-    if (wasRejected) notifyPM(rec, 'entry', actor);
-    res.json({ record: view(await getRecord(rec.recordId)) });
+    if (wasRejected) { if (rec.source === 'admin') notifyManager(rec, actor); else notifyPM(rec, 'entry', actor); }
+    res.json({ record: view(await getRecord(rec.recordId), actorOf(req)) });
   } catch (e) { fail(res, e); }
 };
 
@@ -339,7 +387,7 @@ exports.requestExit = async (req, res) => {
       events: [...(rec.events || []), event(wasPending ? 'exit_edited' : 'exit_requested', actor)]
     });
     if (!wasPending) notifyPM(rec, 'exit', actor);
-    res.json({ record: view(await getRecord(rec.recordId)) });
+    res.json({ record: view(await getRecord(rec.recordId), actorOf(req)) });
   } catch (e) { fail(res, e); }
 };
 
@@ -350,7 +398,7 @@ exports.cancelExit = async (req, res) => {
     if (rec.status !== 'exit_pending') throw err(409, 'No exit request', 'لا يوجد طلب خروج قائم');
     await CustodyFile.destroy({ where: { recordId: rec.recordId, stage: 'exit' } });
     await rec.update({ status: 'active', exitDate: null, exitRecipient: null, exitNote: null, events: [...(rec.events || []), event('exit_cancelled', actor)] });
-    res.json({ record: view(await getRecord(rec.recordId)) });
+    res.json({ record: view(await getRecord(rec.recordId), actorOf(req)) });
   } catch (e) { fail(res, e); }
 };
 
@@ -365,6 +413,11 @@ exports.decide = async (req, res) => {
     const rec = await sequelize.transaction(async (t) => {
       const r = await CustodyRecord.findByPk(String(req.params.id), { transaction: t, lock: t.LOCK.UPDATE });
       if (!r) throw err(404, 'Not found', 'العهدة غير موجودة');
+      if (stage === 'entry' && !canDecideEntry(actor, r)) {
+        throw err(403, 'The manager approves it', actor.role === 'pm'
+          ? 'سُجّلت هذه العهدة من صفحة الإدارة — يعتمدها المدير من صفحته'
+          : 'يعتمد المدير العهدة من صفحته («الاعتمادات والطلبات» ← العهد) — بعدها تُطبع ويُعمل عليها');
+      }
       const files = await CustodyFile.findAll({ where: { recordId: r.recordId, stage }, attributes: ['itemKey'], transaction: t });
       if (stage === 'entry') {
         if (r.status !== 'entry_pending') throw err(409, 'Not waiting', 'العهدة ليست بانتظار اعتماد الدخول');
@@ -390,7 +443,7 @@ exports.decide = async (req, res) => {
       }
       return r;
     });
-    res.json({ record: view(await getRecord(rec.recordId)) });
+    res.json({ record: view(await getRecord(rec.recordId), actorOf(req)) });
   } catch (e) { fail(res, e); }
 };
 
@@ -399,6 +452,7 @@ exports.document = async (req, res) => {
   try {
     const rec = await CustodyRecord.findByPk(String(req.params.id));
     if (!rec) throw err(404, 'Not found', 'العهدة غير موجودة');
+    if (!canPrint(actorOf(req), rec)) throw err(409, 'Waiting for the manager', 'تُطبع العهدة بعد اعتمادها من المدير');
     const files = await CustodyFile.findAll({ where: { recordId: rec.recordId }, order: [['createdAt', 'ASC']] });
     res.set('Content-Type', 'text/html; charset=utf-8');
     res.send(renderCustodyDocument(rec.toJSON(), files.map(f => ({
@@ -427,6 +481,7 @@ exports.pdf = async (req, res) => {
   try {
     const rec = await CustodyRecord.findByPk(String(req.params.id));
     if (!rec) throw err(404, 'Not found', 'العهدة غير موجودة');
+    if (!canPrint(actorOf(req), rec)) throw err(409, 'Waiting for the manager', 'تُطبع العهدة بعد اعتمادها من المدير');
     const photos = (await photosFor([rec.recordId]))[rec.recordId] || [];
     await sendPdf(res, renderCustodyDocument(rec.toJSON(), photos), `${rec.recordNumber} - ${rec.beneficiaryName}.pdf`);
   } catch (e) { fail(res, e); }
@@ -441,8 +496,9 @@ exports.bundlePdf = async (req, res) => {
     if (b.workspaceRequestId) where.workspaceRequestId = String(b.workspaceRequestId);
     else if (Array.isArray(b.ids)) where.recordId = b.ids.map(String).slice(0, 500);
     else throw err(400, 'Nothing to print', 'لا توجد سجلات للطباعة');
-    const rows = await CustodyRecord.findAll({ where, order: [['createdAt', 'DESC']] });
-    if (!rows.length) throw err(404, 'Nothing to print', 'لا توجد سجلات للطباعة');
+    const actor = actorOf(req);
+    const rows = (await CustodyRecord.findAll({ where, order: [['createdAt', 'DESC']] })).filter(r => canPrint(actor, r));
+    if (!rows.length) throw err(404, 'Nothing to print', 'لا توجد سجلات للطباعة — العهد غير المعتمدة من المدير لا تُطبع');
     const full = !!b.full;
     if (full && rows.length > 40) throw err(400, 'Too many', 'النماذج الكاملة بالصور تُطبع لـ 40 سجلًا كحد أقصى — صفِّ القائمة أو اطبع الجدول فقط');
     const photos = full ? await photosFor(rows.map(r => r.recordId)) : {};
