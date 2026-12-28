@@ -66,7 +66,7 @@ const totalsOf = (items, vatMode) => {
 };
 const blankItem = () => ({ id: uid(), category: 'electronics', name: '', spec: '', qty: 1, unit: 'قطعة', unitPrice: '', supplier: '', link: '' });
 
-const download = async (api, url, name) => {
+export const download = async (api, url, name) => {
   try {
     const { data } = await api.get(url, { responseType: 'blob' });
     const a = document.createElement('a');
@@ -78,7 +78,7 @@ const download = async (api, url, name) => {
 };
 // The printable document opens in a new tab and starts printing (the tab is
 // opened inside the click so popup blockers allow it).
-const printHtml = async (api, url, waitText) => {
+export const printHtml = async (api, url, waitText) => {
   const w = window.open('', '_blank');
   if (w) w.document.write(`<p dir="rtl" style="font-family:sans-serif;padding:24px">${waitText}</p>`);
   try {
@@ -93,7 +93,7 @@ const printHtml = async (api, url, waitText) => {
 };
 
 // Upload at once (raw body); attached when the form is saved.
-const Uploader = ({ api, url, files, setFiles, disabled, label = '📎 إرفاق ملف', accept, multiple = true }) => {
+export const Uploader = ({ api, url, files, setFiles, disabled, label = '📎 إرفاق ملف', accept, multiple = true }) => {
   const [busy, setBusy] = useState(0);
   const pick = async (e) => {
     const list = Array.from(e.target.files || []);

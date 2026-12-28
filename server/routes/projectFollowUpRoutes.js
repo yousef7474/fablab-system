@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const ctrl = require('../controllers/projectFollowUpController');
 const fin = require('../controllers/projectFinanceController');
+const hand = require('../controllers/projectHandoverController');
 const employeeAuth = require('../middleware/employeeAuth');
 const adminAuth = require('../middleware/auth');
 const { requireManager } = require('../middleware/roleMiddleware');
@@ -32,6 +33,12 @@ router.get('/mine/:id/finance/:fid/document',        employeeAuth, fin.myFinance
 router.post('/mine/:id/invoices',                    employeeAuth, fin.myAddInvoice);
 router.delete('/mine/:id/invoices/:iid',             employeeAuth, fin.myDeleteInvoice);
 router.get('/mine/:id/report',                       employeeAuth, fin.myReport);
+// «نموذج استلام المشروع» — the beneficiary signs on receipt
+router.get('/mine/:id/handover',                     employeeAuth, hand.myGet);
+router.put('/mine/:id/handover',                     employeeAuth, hand.mySave);
+router.post('/mine/:id/handover/sign',               employeeAuth, hand.mySign);
+router.post('/mine/:id/handover/signed',             employeeAuth, hand.mySigned);
+router.get('/mine/:id/handover/document',            employeeAuth, hand.myDocument);
 
 // ── Manager: follow-ups and success stories (قصص النجاح) ──
 router.get('/admin',                 adminAuth, requireManager, ctrl.adminList);
@@ -52,5 +59,9 @@ router.post('/admin/:id/finance/:fid/signed',    adminAuth, requireManager, fin.
 router.get('/admin/:id/finance/:fid/document',   adminAuth, requireManager, fin.adminFinanceDocument);
 router.post('/admin/:id/files',                  adminAuth, requireManager, rawFile, fin.adminUpload);
 router.get('/admin/:id/report',                  adminAuth, requireManager, fin.adminReport);
+router.get('/admin/:id/handover',                adminAuth, requireManager, hand.adminGet);
+router.post('/admin/:id/handover/signed',        adminAuth, requireManager, hand.adminSigned);
+router.post('/admin/:id/handover/reopen',        adminAuth, requireManager, hand.adminReopen);
+router.get('/admin/:id/handover/document',       adminAuth, requireManager, hand.adminDocument);
 
 module.exports = router;

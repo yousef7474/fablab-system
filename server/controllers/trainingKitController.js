@@ -86,6 +86,8 @@ const flow = createReviewFlow({
   // Sent kits reach the PM and the manager together; the manager can
   // approve directly (see reviewFlow.js).
   directManager: true,
+  // «سحب الاعتماد»: the manager may withdraw an approval for changes.
+  withdraw: true,
   Version: TrainingKitVersion,
   File: TrainingKitFile,
   ID: 'kitId',
@@ -220,11 +222,26 @@ const myActivitySeen = async (req, res) => {
   }
 };
 
-// Employee badge: activity conversions not read yet.
+// The author read the manager's «سحب الاعتماد» notes.
+const myWithdrawalSeen = async (req, res) => {
+  try {
+    const d = await TrainingKit.findOne({ where: { kitId: req.params.id, employeeId: req.employee.employeeId } });
+    if (!d || !d.withdrawal) return res.status(404).json({ message: 'Not found', messageAr: 'لا توجد ملاحظة' });
+    if (!d.withdrawal.seenAt) await d.update({ withdrawal: { ...d.withdrawal, seenAt: new Date().toISOString() } });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('kits withdrawal seen:', err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// Employee badge: activity conversions and withdrawn approvals not read yet.
 const myActivityCount = async (req, res) => {
   try {
-    const rows = await TrainingKit.findAll({ where: { employeeId: req.employee.employeeId }, attributes: ['activityNote'] });
-    res.json({ unseen: rows.filter(r => r.activityNote && !r.activityNote.seenAt).length });
+    const rows = await TrainingKit.findAll({ where: { employeeId: req.employee.employeeId }, attributes: ['activityNote', 'withdrawal'] });
+    const activity = rows.filter(r => r.activityNote && !r.activityNote.seenAt).length;
+    const withdrawn = rows.filter(r => r.withdrawal && !r.withdrawal.seenAt && !r.withdrawal.resentAt).length;
+    res.json({ unseen: activity + withdrawn, activity, withdrawn });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -264,6 +281,6 @@ const reviewMarketingCheck = async (req, res) => {
 
 module.exports = {
   ...flow, pmStatus, requirePM, adminSettings, adminSaveSettings,
-  pmActivity: activityFor('pm'), adminActivity: activityFor('manager'), myActivitySeen, myActivityCount,
+  pmActivity: activityFor('pm'), adminActivity: activityFor('manager'), myActivitySeen, myActivityCount, myWithdrawalSeen,
   adminEditWindow, adminSaveEditWindow, myMarketingCheck, reviewMarketingCheck
 };

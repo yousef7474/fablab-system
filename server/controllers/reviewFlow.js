@@ -52,6 +52,13 @@
 //                          document and send it again — a new version that
 //                          goes back to review (the approved version stays
 //                          the approved one until the new one is approved).
+//   withdraw             — optional (training kits; the Doc has a `withdrawal`
+//                          JSON column and the Version withdrawnAt /
+//                          withdrawnBy / withdrawComment): the manager may
+//                          withdraw the approval of an approved document
+//                          (POST …/admin/…/:id/withdraw { comment }) — it goes
+//                          back to its author with the notes and loses its
+//                          approved version until it is approved again.
 //   extraCols(data)      — optional: more columns to store on save (e.g. the
 //                          kit's category, so lists need not load the data)
 //   onSubmitted(o)       — optional; runs inside the submit's transaction
@@ -178,6 +185,7 @@ const createReviewFlow = (cfg) => {
     approvedAt: d.approvedAt,
     approvedVersion: d.approvedVersion,
     ...(direct ? { lock: lockOf(d) } : {}),
+    ...(cfg.withdraw ? { withdrawal: d.withdrawal || null } : {}),
     createdAt: d.createdAt,
     updatedAt: d.updatedAt,
     author: d.author ? { employeeId: d.author.employeeId, name: d.author.name, section: d.author.section } : undefined,
@@ -275,7 +283,8 @@ const createReviewFlow = (cfg) => {
       const open = await editOpen();
       res.json(docs.map(d => {
         const v = latest.find(x => x[ID] === d[ID]);
-        return { ...summary(d), lastComment: v ? (v.managerDecision === 'returned' ? v.managerComment : v.pmComment) : null, ...(cfg.editWindow ? { editOpen: open } : {}) };
+        const withdrawn = cfg.withdraw && d.status === 'returned' && d.withdrawal && !d.withdrawal.resentAt;
+        return { ...summary(d), lastComment: withdrawn ? d.withdrawal.comment : v ? (v.managerDecision === 'returned' ? v.managerComment : v.pmComment) : null, ...(cfg.editWindow ? { editOpen: open } : {}) };
       }));
     } catch (err) { fail(res, 'myList')(err); }
   };
@@ -451,7 +460,9 @@ const createReviewFlow = (cfg) => {
           [ID]: d[ID], versionNumber, data: d.data, completion: d.completion,
           note: note || null, submittedAt: new Date()
         }, { transaction });
-        await d.update({ status: mgrOnly ? 'manager_review' : 'pm_review', returnedBy: null, currentVersion: versionNumber, submittedAt: new Date(), ...unlock }, { transaction });
+        // Sent again after a withdrawn approval: the notes were addressed.
+        const resent = cfg.withdraw && d.withdrawal && !d.withdrawal.resentAt ? { withdrawal: { ...d.withdrawal, resentAt: new Date().toISOString(), resentVersion: versionNumber } } : {};
+        await d.update({ status: mgrOnly ? 'manager_review' : 'pm_review', returnedBy: null, currentVersion: versionNumber, submittedAt: new Date(), ...unlock, ...resent }, { transaction });
         if (cfg.onSubmitted) await cfg.onSubmitted({ doc: d, versionNumber, employee: req.employee, transaction });
       });
       if (cfg.onEvent) cfg.onEvent('submitted', { doc: d, version: versionNumber, actor: req.employee.name });
@@ -641,7 +652,8 @@ const createReviewFlow = (cfg) => {
       } else {
         await version.update({ managerDecision: decision, managerComment: comment || null, managerName: reviewer.name, managerAdminId: reviewer.id, managerAt: now }, { transaction });
         await d.update(decision === 'approved'
-          ? { status: 'approved', returnedBy: null, approvedAt: now, approvedVersion: d.currentVersion, ...unlock }
+          ? { status: 'approved', returnedBy: null, approvedAt: now, approvedVersion: d.currentVersion, ...unlock,
+            ...(cfg.withdraw && d.withdrawal && !d.withdrawal.reapprovedAt ? { withdrawal: { ...d.withdrawal, reapprovedAt: now.toISOString(), reapprovedVersion: d.currentVersion } } : {}) }
           : { status: 'returned', returnedBy: 'manager', ...unlock }, { transaction });
         if (decision === 'approved' && cfg.onApproved) await cfg.onApproved({ doc: d, version, reviewer, transaction });
       }
@@ -783,6 +795,57 @@ const createReviewFlow = (cfg) => {
     }
   };
 
+  // POST …/admin/…/:id/withdraw  body { comment } — «سحب الاعتماد»
+  // (cfg.withdraw). The manager noticed changes needed in an approved
+  // document: it goes back to its author (returned, by the manager) with
+  // the notes, and loses its approved version (approvedAt / approvedVersion
+  // cleared — e.g. no workshop request from a kit until it is approved
+  // again). The approved version keeps the record (withdrawnAt / By /
+  // Comment), the Doc the note (withdrawal). A newer version already in
+  // review (edit window) is returned with the same notes.
+  const adminWithdraw = async (req, res) => {
+    try {
+      if (!cfg.withdraw) return notFound(res);
+      const comment = String(req.body?.comment || '').trim().slice(0, 4000);
+      if (comment.length < 5) return bad(res, 400, 'Write the notes', `اكتب الملاحظات المطلوب تعديلها — تصل لمُعدّ ${w.the} ولا ${g('تُعتمد', 'يُعتمد')} قبل إجرائها`);
+      const d = await reviewDoc(req.params.id);
+      if (!d) return notFound(res);
+      if (!d.approvedVersion) return bad(res, 409, 'Not approved', `${w.the} ${g('ليست معتمدة', 'ليس معتمدًا')} — لا يوجد اعتماد لسحبه`);
+      const reviewer = { name: req.admin.fullName || req.admin.username || 'المدير', id: req.admin.adminId };
+      const now = new Date();
+      let approvedVersion = d.approvedVersion;
+      await sequelize.transaction(async (transaction) => {
+        const fresh = await Doc.findByPk(d[ID], { transaction, lock: transaction.LOCK.UPDATE });
+        if (!fresh || !fresh.approvedVersion) throw refuse(409, 'Not approved', `${w.the} ${g('ليست معتمدة', 'ليس معتمدًا')} — لا يوجد اعتماد لسحبه`);
+        approvedVersion = fresh.approvedVersion;
+        const av = await Version.findOne({ where: { [ID]: d[ID], versionNumber: approvedVersion }, transaction });
+        if (av) await av.update({ withdrawnAt: now, withdrawnBy: reviewer.name, withdrawComment: comment }, { transaction });
+        if (['pm_review', 'manager_review'].includes(fresh.status) && fresh.currentVersion > approvedVersion) {
+          const cv = await Version.findOne({ where: { [ID]: d[ID], versionNumber: fresh.currentVersion }, transaction });
+          if (cv && !cv.managerDecision) await cv.update({ managerDecision: 'returned', managerComment: comment, managerName: reviewer.name, managerAdminId: reviewer.id, managerAt: now }, { transaction });
+        }
+        await fresh.update({
+          status: ['draft', 'returned'].includes(fresh.status) ? fresh.status : 'returned',
+          returnedBy: 'manager', approvedAt: null, approvedVersion: null, ...unlock,
+          withdrawal: { by: reviewer.name, adminId: reviewer.id, at: now.toISOString(), comment, version: approvedVersion, approvedAt: fresh.approvedAt, seenAt: null, resentAt: null, reapprovedAt: null }
+        }, { transaction });
+      });
+      if (cfg.onEvent) cfg.onEvent('withdrawn', { doc: d, comment, actor: reviewer.name });
+      const name = d.title || w.a;
+      const pm = mgrOnly ? null : await pmEmployee();
+      const to = [...new Set([d.author?.email, pm?.email].filter(Boolean))];
+      sendMail(w.mailTag, to, `سُحب اعتماد ${w.the} للتعديل — ${name}`,
+        `<p>سحب <b>${esc(reviewer.name)}</b> اعتماد ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])} — الإصدار المعتمد ${approvedVersion}) لملاحظات تحتاج إلى تعديل:</p>${commentBox('الملاحظات المطلوب تعديلها:', comment)}
+         <p>${g('أُعيدت', 'أُعيد')} ${w.the} إلى ${esc(d.author?.name || 'مُعدّها')}: ${g('عدّلها ثم أعد إرسالها', 'عدّله ثم أعد إرساله')} من «${w.tab}» في لوحة الموظف. لا ${g('تُستخدم', 'يُستخدم')} حتى ${g('تُعتمد', 'يُعتمد')} من جديد.</p>`);
+      console.log(`${w.logTag} ${fmtNo(d[NO])} approval (v${approvedVersion}) withdrawn by admin ${reviewer.id}`);
+      const fresh = await reviewDoc(d[ID]);
+      res.json({ ...(await full(fresh, { withDraft: false })), messageAr: `سُحب الاعتماد ${g('وأُعيدت', 'وأُعيد')} ${w.the} لمُعدّها مع ملاحظاتك` });
+    } catch (err) {
+      if (err && err.status && err.messageAr) return bad(res, err.status, err.message || 'Refused', err.messageAr);
+      fail(res, 'adminWithdraw')(err);
+    }
+  };
+
   // PUT …/admin/…/:id/data  body: { data } — the manager fills / edits the
   // parts in cfg.managerEdit.keys while reviewing. Written to the draft
   // (lists and totals) and to the version under review (the document the
@@ -838,7 +901,7 @@ const createReviewFlow = (cfg) => {
   return {
     myList, myCreate, myGet, mySave, myDelete, myTrash, myRestore, myUpload, myDeleteFile, myFile, mySubmit, myDocument, myZip,
     pmList, pmGet: direct ? reviewGetFor('pm') : reviewGet, pmDecide, pmFile: reviewFile, reviewDocument, reviewZip,
-    adminList, adminGet: direct ? reviewGetFor('manager') : reviewGet, adminDecide, adminFile: reviewFile, adminDelete, adminEdit,
+    adminList, adminGet: direct ? reviewGetFor('manager') : reviewGet, adminDecide, adminFile: reviewFile, adminDelete, adminEdit, adminWithdraw,
     pmRelease: releaseFor('pm'), adminRelease: releaseFor('manager'),
     pmClaim: claimFor('pm'), adminClaim: claimFor('manager'),
     // for type-specific review actions (the kits' «تحويل إلى حقيبة أنشطة»)

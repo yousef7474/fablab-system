@@ -379,7 +379,9 @@ export const statusOf = (kit, m = false) => {
   switch (kit?.status) {
     case 'pm_review': return { label: 'لدى مسؤول إدارة المشاريع', tone: 'amber' };
     case 'manager_review': return { label: 'لدى المدير للاعتماد', tone: 'cyan' };
-    case 'returned': return { label: kit.returnedBy === 'manager' ? (m ? 'أعاده المدير للتعديل' : 'أعادها المدير للتعديل') : (m ? 'معاد للتعديل' : 'معادة للتعديل'), tone: 'red' };
+    // «سحب الاعتماد»: an approved kit sent back by the manager for changes.
+    case 'returned': if (kit.withdrawal && !kit.withdrawal.resentAt) return { label: 'سُحب الاعتماد — للتعديل', tone: 'red' };
+      return { label: kit.returnedBy === 'manager' ? (m ? 'أعاده المدير للتعديل' : 'أعادها المدير للتعديل') : (m ? 'معاد للتعديل' : 'معادة للتعديل'), tone: 'red' };
     case 'approved': return { label: m ? 'معتمد' : 'معتمدة', tone: 'mint' };
     default: return { label: 'مسودة', tone: 'muted' };
   }

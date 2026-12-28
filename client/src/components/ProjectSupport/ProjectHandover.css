@@ -1,0 +1,74 @@
+/* «نموذج استلام المشروع» — on the task board tokens (.tq, --tq-*), next to .pf */
+
+.ph { display: grid; gap: 10px; }
+.ph .tq-note { margin-top: 0; white-space: normal; }
+.ph .tq-note.green b { display: inline; }
+.ph-muted { margin: 0; font-size: 13px; color: var(--tq-muted); line-height: 1.7; }
+.ph-empty { display: grid; gap: 8px; justify-items: start; }
+.ph-empty p { margin: 0; font-size: 13px; color: var(--tq-ink-2); line-height: 1.8; }
+
+/* Facts + items */
+.ph-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 0; }
+.ph-facts > div { padding: 8px 10px; border-radius: 10px; background: var(--tq-card-2); border: 1px solid var(--tq-line); min-width: 0; }
+.ph-facts dt { font-size: 11.5px; color: var(--tq-muted); font-weight: 700; }
+.ph-facts dd { margin: 2px 0 0; font-size: 13.5px; font-weight: 700; overflow-wrap: anywhere; }
+.ph-facts dd small { font-weight: 500; color: var(--tq-muted); }
+.ph-list { margin: 0; padding-inline-start: 20px; display: grid; gap: 3px; font-size: 13px; }
+.ph-list small { color: var(--tq-muted); }
+.ph-thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
+.ph-thumb { width: 84px; height: 64px; border-radius: 8px; overflow: hidden; background: var(--tq-card-2); border: 1px solid var(--tq-line); display: block; }
+.ph-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* Editor */
+.ph-editor { display: grid; gap: 12px; padding: 12px; border-radius: 12px; background: var(--tq-card-2); border: 1px solid var(--tq-line); }
+.ph-block { display: grid; gap: 8px; }
+.ph-block h5 { margin: 0; font-size: 13.5px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.ph-block h5 small { font-weight: 500; color: var(--tq-muted); font-size: 12px; }
+.ph-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.ph .pf-f i, .ph-pad i, .ph-ack i, .ph-media i { color: var(--tq-red); font-style: normal; }
+.ph-items { display: grid; gap: 8px; }
+.ph-item { display: grid; grid-template-columns: 24px minmax(0, 2fr) 80px minmax(110px, 1fr) minmax(0, 2fr) auto; gap: 8px; align-items: end; padding: 8px 10px; border-radius: 10px; background: var(--tq-card); border: 1px solid var(--tq-line); }
+.ph-n { align-self: center; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11.5px; font-weight: 700; background: var(--tq-card-2); color: var(--tq-ink-2); }
+.ph-item .pf-del { align-self: center; padding-bottom: 2px; }
+@media (max-width: 760px) {
+  .ph-item { grid-template-columns: 24px 1fr 1fr; }
+  .ph-item .ph-w { grid-column: 2 / -1; }
+  .ph-item .pf-del { grid-column: 2 / -1; justify-self: start; }
+}
+
+/* Two ways to sign */
+.ph-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.ph-way { display: grid; gap: 3px; text-align: start; padding: 12px 14px; border-radius: 12px; border: 1.5px dashed var(--tq-line); background: var(--tq-card); color: inherit; font: inherit; cursor: pointer; transition: border-color .15s, background .15s; }
+.ph-way:hover, .ph-way:focus-visible { border-color: var(--tq-green); border-style: solid; outline: none; }
+.ph-way b { font-size: 14px; }
+.ph-way span { font-size: 12.5px; color: var(--tq-muted); line-height: 1.6; }
+
+/* Signing on the screen */
+.ph-sign { display: grid; gap: 12px; padding: 12px; border-radius: 12px; border: 1.5px solid var(--tq-green); background: var(--tq-card); }
+.ph-decl { margin: 0; font-size: 14px; line-height: 1.9; }
+.ph-acks { display: grid; gap: 6px; }
+.ph-ack { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; line-height: 1.7; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.ph-ack:hover { background: var(--tq-card-2); }
+.ph-ack input { width: 18px; height: 18px; margin-top: 3px; flex: none; accent-color: #0f766e; }
+.ph-media { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: 13.5px; font-weight: 700; }
+.ph-pads { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.ph-pad { display: grid; gap: 6px; }
+.ph-pad-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-size: 13px; }
+.ph-pad-area { position: relative; height: 170px; border-radius: 12px; border: 1.5px solid var(--tq-line); background: #fff; overflow: hidden; }
+.ph-pad-area canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.ph-pad-ph { position: absolute; inset: 0; display: grid; place-items: center; color: #94a3b8; font-size: 13px; pointer-events: none; }
+.ph-pad-line { position: absolute; inset-inline: 18px; bottom: 34px; border-bottom: 1.5px dashed #cbd5e1; pointer-events: none; }
+.ph-steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 10px; font-size: 13.5px; line-height: 1.7; }
+.ph-steps li > .tq-seg, .ph-steps li > .fu-files-pick { margin-top: 6px; }
+
+/* Signed */
+.ph-signed { display: grid; gap: 10px; }
+.ph-sigs { display: flex; flex-wrap: wrap; gap: 10px; }
+.ph-sigs figure { margin: 0; padding: 6px 10px; border-radius: 10px; background: #fff; border: 1px solid var(--tq-line); width: 240px; max-width: 100%; }
+.ph-sigs img { width: 100%; height: 80px; object-fit: contain; display: block; }
+.ph-sigs figcaption { font-size: 12px; color: #475569; border-top: 1px dotted #cbd5e1; padding-top: 3px; }
+.ph-file { cursor: pointer; font: inherit; font-size: 12.5px; color: inherit; }
+.ph-reopen { display: grid; gap: 6px; }
+.ph-hist summary { cursor: pointer; font-size: 12.5px; color: var(--tq-muted); font-weight: 700; }
+.ph-hist ul { margin: 6px 0 0; padding-inline-start: 18px; font-size: 12.5px; display: grid; gap: 2px; }
+.ph-hist small { color: var(--tq-muted); }

@@ -15,7 +15,8 @@ export const routesFor = (base, items) => ({
     zip: (id) => `${base}/mine/${id}/zip`,
     upload: (id) => `${base}/mine/${id}/files`,
     dropFile: (id, fid) => `${base}/mine/${id}/files/${fid}`,
-    submit: (id) => `${base}/mine/${id}/submit`
+    submit: (id) => `${base}/mine/${id}/submit`,
+    withdrawalSeen: (id) => `${base}/mine/${id}/withdrawal-seen`
   },
   pm: {
     list: `${base}/pm/${items}`,
@@ -38,6 +39,7 @@ export const routesFor = (base, items) => ({
     activity: (id) => `${base}/admin/${items}/${id}/activity`,
     claim: (id) => `${base}/admin/${items}/${id}/claim`,
     release: (id) => `${base}/admin/${items}/${id}/release`,
+    withdraw: (id) => `${base}/admin/${items}/${id}/withdraw`,
     remove: (id) => `${base}/admin/${items}/${id}`
   }
 });
@@ -64,6 +66,8 @@ export const KIT_KIND = {
   direct: true,
   // حقيبة أنشطة: the author's choice, or the reviewer's conversion
   activity: true,
+  // «سحب الاعتماد» — the manager may withdraw an approval for changes.
+  withdraw: true,
   statusOf: (k) => {
     if (k?.status !== 'pm_review') return statusOf(k);
     if (k.lock?.by === 'manager') return { label: 'قيد مراجعة المدير', tone: 'cyan' };

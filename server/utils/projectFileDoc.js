@@ -278,6 +278,7 @@ const renderProjectReport = (project, { entries = [], requests = [], invoices = 
     ['اعتماد خطة التنفيذ', project.followPlanApprovedAt],
     ['أول خطوة موثّقة', steps[0]?.stepDate || steps[0]?.createdAt],
     ['آخر خطوة موثّقة', steps.length ? (steps[steps.length - 1].stepDate || steps[steps.length - 1].createdAt) : null],
+    ['استلام المستفيد للمشروع (توقيع نموذج الاستلام)', project.handoverSignedAt],
     ['إقفال المشروع وتسليمه', project.followCompletedAt],
     ['اعتماده قصة نجاح', project.successAt]
   ].filter(([, d]) => d);

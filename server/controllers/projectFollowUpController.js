@@ -78,6 +78,7 @@ const withStats = async (rows) => {
     where: { requestId: ids }, attributes: ['entryId', 'requestId', 'kind', 'title', 'createdAt', 'seenByManagerAt', 'authorName'], order: [['createdAt', 'DESC']]
   }) : [];
   const money = await require('./projectFinanceController').statsFor(ids);
+  const hand = await require('./projectHandoverController').statsFor(ids);
   return rows.map(r => {
     const mine = entries.filter(e => e.requestId === r.requestId);
     const j = r.toJSON ? r.toJSON() : r;
@@ -89,6 +90,7 @@ const withStats = async (rows) => {
       results: mine.filter(e => e.kind === 'result').length,
       unread: mine.filter(e => !e.seenByManagerAt).length,
       ...(money[r.requestId] || {}),
+      handover: hand[r.requestId] || null,
       last: mine[0] ? { title: mine[0].title, kind: mine[0].kind, at: mine[0].createdAt, by: mine[0].authorName } : null
     };
   });

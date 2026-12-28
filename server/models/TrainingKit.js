@@ -99,6 +99,15 @@ const TrainingKit = sequelize.define('TrainingKit', {
     type: DataTypes.STRING(200),
     allowNull: true
   },
+  // «سحب الاعتماد»: the manager withdrew the approval of an approved kit
+  // for changes noticed later: { by, adminId, at, comment, version,
+  // approvedAt, seenAt, resentAt, reapprovedAt }. The kit went back to its
+  // author (returned) and lost its approved version until it is approved
+  // again; the note stays as the kit's history.
+  withdrawal: {
+    type: DataTypes.JSON,
+    allowNull: true
+  },
   // Who soft-deleted it: 'employee' (in their «المحذوفة» archive, they can
   // restore it) or 'manager'.
   deletedBy: {

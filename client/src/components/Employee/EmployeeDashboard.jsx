@@ -255,11 +255,12 @@ const EmployeeDashboard = () => {
   }, []);
   const onSvcCount = useCallback((n) => setSvc(s => (s.todo === n ? s : { ...s, todo: n })), []);
   // «الحقائب التدريبية» badge: kits a reviewer turned into activity kits
-  // (حقيبة أنشطة) that I haven't read yet.
-  const [kitNotes, setKitNotes] = useState(0);
+  // (حقيبة أنشطة) and kits whose approval the manager withdrew («سحب
+  // الاعتماد») that I haven't read yet.
+  const [kitNotes, setKitNotes] = useState({ unseen: 0, withdrawn: 0 });
   useEffect(() => {
     if (activeTab === 'training-kits') return;
-    employeeApi.get('/training-kits/mine/activity-count').then(({ data }) => setKitNotes(data?.unseen || 0)).catch(() => {});
+    employeeApi.get('/training-kits/mine/activity-count').then(({ data }) => setKitNotes({ unseen: data?.unseen || 0, withdrawn: data?.withdrawn || 0 })).catch(() => {});
   }, [activeTab]);
   // A tab he doesn't have (e.g. remembered from before) falls back to the overview.
   useEffect(() => {
@@ -1070,7 +1071,7 @@ const EmployeeDashboard = () => {
     { key: 'year-calendar', label: isRTL ? 'التقويم السنوي' : 'Year Calendar', icon: '▦' },
     { key: 'ratings',       label: isRTL ? 'التقييمات' : 'Ratings',         icon: '★' },
     { key: 'workshops',     label: isRTL ? 'الورش' : 'Workshops',           icon: '⬡' },
-    { key: 'training-kits', label: isRTL ? 'الحقائب التدريبية' : 'Training Kits', icon: '🎒', badge: kitNotes, badgeLabel: 'حُوّلت إلى حقيبة أنشطة' },
+    { key: 'training-kits', label: isRTL ? 'الحقائب التدريبية' : 'Training Kits', icon: '🎒', badge: kitNotes.unseen, badgeLabel: kitNotes.withdrawn ? 'سحب المدير اعتماد حقيبة للتعديل' : 'حُوّلت إلى حقيبة أنشطة' },
     { key: 'execution-plan', label: isRTL ? 'الخطة التنفيذية' : 'Execution Plan', icon: '🗓' },
     { key: 'products',      label: isRTL ? 'إنشاء منتج' : 'Products',       icon: '🧩' },
     { key: 'online-meetings', label: isRTL ? 'الاجتماعات الأونلاين' : 'Online Meetings', icon: '🎥' },

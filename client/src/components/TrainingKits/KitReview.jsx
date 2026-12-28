@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { fmtDateTime, fmtDay, humanSize } from './kitModel';
-import { AutoArea, AuthedImage, Portal, useBodyLock, KitHistory, StatusPill, Modal, ActivityNote } from './KitParts';
+import { AutoArea, AuthedImage, Portal, useBodyLock, KitHistory, StatusPill, Modal, ActivityNote, WithdrawalNote } from './KitParts';
 import { downloadFile, fetchDocument, printDocument, errorText } from './kitApi';
 import { KIT_KIND, numberOfDoc, g } from './kinds';
 import './TrainingKits.css';
@@ -72,6 +72,9 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
   const [actReason, setActReason] = useState('');
   const [actChanges, setActChanges] = useState('');
   const [actBusy, setActBusy] = useState(false);
+  const [wdOpen, setWdOpen] = useState(false); // «سحب الاعتماد»
+  const [wdText, setWdText] = useState('');
+  const [wdBusy, setWdBusy] = useState(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -194,6 +197,26 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
     }
   };
 
+  // «سحب الاعتماد»: the manager withdraws an approval for changes noticed
+  // later — the kit goes back to its author with the notes.
+  const canWithdraw = !!(kind.withdraw && scope === 'admin' && R.withdraw && kit?.approvedVersion);
+  const withdraw = async () => {
+    if (wdText.trim().length < 5) { toast.error(`اكتب الملاحظات المطلوب تعديلها — تصل لمُعدّ ${kind.the}`); return; }
+    if (!window.confirm(`سحب اعتماد ${kind.the} وإعادتها لمُعدّها مع ملاحظاتك؟ لا تُستخدم في طلب ورشة حتى تُعدَّل وتُعتمد من جديد.`)) return;
+    setWdBusy(true);
+    try {
+      const { data } = await api.post(R.withdraw(kitId), { comment: wdText.trim() });
+      toast.success(data.messageAr || 'سُحب الاعتماد');
+      setWdOpen(false); setWdText('');
+      setKit(data);
+      onChanged?.(data);
+    } catch (err) {
+      toast.error(errorText(err, 'تعذّر سحب الاعتماد'));
+    } finally {
+      setWdBusy(false);
+    }
+  };
+
   const remove = async () => {
     setDeleting(true);
     try {
@@ -255,7 +278,7 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
               {(kit.versions || []).length > 0 && (
                 <select className="tk-select" value={version || ''} onChange={(e) => setVersion(Number(e.target.value) || null)} aria-label="الإصدار المعروض">
                   {[...kit.versions].reverse().map(v => (
-                    <option key={v.versionNumber} value={v.versionNumber}>الإصدار {v.versionNumber}{v.versionNumber === kit.currentVersion ? ' (الأحدث)' : ''}{v.managerDecision === 'approved' ? ' — معتمد' : ''}</option>
+                    <option key={v.versionNumber} value={v.versionNumber}>الإصدار {v.versionNumber}{v.versionNumber === kit.currentVersion ? ' (الأحدث)' : ''}{v.managerDecision === 'approved' ? (v.withdrawnAt ? ' — سُحب اعتماده' : ' — معتمد') : ''}</option>
                   ))}
                   {scope === 'mine' && ['draft', 'returned'].includes(kit.status) && <option value="">المسودة الحالية</option>}
                 </select>
@@ -300,6 +323,7 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
               </div>
             )}
             {kind.activity && kit.activityNote && <ActivityNote api={api} kit={kit} mine={scope === 'mine'} />}
+            {kind.withdraw && kit.withdrawal && <WithdrawalNote api={api} kit={kit} mine={scope === 'mine'} seenUrl={kind.routes.mine.withdrawalSeen?.(kitId)} />}
             {canConvert && (
               <section className="tk-decision tk-act" aria-labelledby="tk-act-title">
                 <div className="tk-act-head">
@@ -357,7 +381,7 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
               </section>
             )}
 
-            {scope === 'mine' && kit.status === 'returned' && (() => {
+            {scope === 'mine' && kit.status === 'returned' && !(kit.withdrawal && !kit.withdrawal.resentAt) && (() => {
               const v = kit.versions[kit.versions.length - 1];
               const byManager = kit.returnedBy === 'manager';
               return (
@@ -372,6 +396,26 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
             })()}
             {kit.status === 'approved' && (
               <div className="tk-note mint"><span className="tk-note-ico">✓</span><div><b>{kind.a} {g(kind, 'معتمدة', 'معتمد')} — الإصدار {kit.approvedVersion}</b>{g(kind, 'اعتُمدت', 'اعتُمد')} بتاريخ {fmtDay(kit.approvedAt)}.{scope === 'mine' ? kind.approvedMine : ''}</div></div>
+            )}
+            {canWithdraw && (
+              <section className="tk-decision tk-withdraw" aria-labelledby="tk-wd-title">
+                <div className="tk-act-head">
+                  <h3 id="tk-wd-title">⛔ سحب الاعتماد</h3>
+                  {!wdOpen && <button type="button" className="tk-btn sm warn" onClick={() => setWdOpen(true)}>سحب الاعتماد للتعديل</button>}
+                </div>
+                {!wdOpen ? (
+                  <p className="tk-muted-s" style={{ margin: 0 }}>لاحظت تعديلات مطلوبة بعد الاعتماد؟ اسحب الاعتماد مع كتابة الملاحظات: {g(kind, 'تعود', 'يعود')} {kind.the} لمُعدّها للتعديل (يُبلَّغ بالبريد والجوال)، ولا {g(kind, 'تُستخدم', 'يُستخدم')} في طلب ورشة حتى {g(kind, 'تُعدَّل وتُعتمد', 'يُعدَّل ويُعتمد')} من جديد. يبقى السحب مسجلًا في سجل الإصدارات.{kit.status !== 'approved' ? ` (${g(kind, 'لها', 'له')} إصدار أحدث قيد التعديل أو المراجعة — يُعاد معه بالملاحظات نفسها.)` : ''}</p>
+                ) : (
+                  <>
+                    <label className="tk-lbl" htmlFor="tk-wd-text">الملاحظات المطلوب تعديلها <span className="tk-req">*</span></label>
+                    <AutoArea id="tk-wd-text" rows={3} value={wdText} onChange={setWdText} placeholder="مثال: تعديل عدد ساعات اليوم الثاني، وإضافة اختبار قبلي للمشاركين، وتحديث أسعار القطع في نموذج المالية" />
+                    <div className="tk-decision-actions">
+                      <button type="button" className="tk-btn warn" disabled={wdBusy || wdText.trim().length < 5} onClick={withdraw}>{wdBusy ? '…' : '⛔ سحب الاعتماد وإعادتها للتعديل'}</button>
+                      <button type="button" className="tk-btn ghost" disabled={wdBusy} onClick={() => { setWdOpen(false); setWdText(''); }}>إلغاء</button>
+                    </div>
+                  </>
+                )}
+              </section>
             )}
 
             <div className="tk-tabs" role="tablist">

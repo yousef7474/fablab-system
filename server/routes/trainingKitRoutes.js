@@ -23,6 +23,7 @@ router.delete('/mine/:id/files/:fileId',   employeeAuth, ctrl.myDeleteFile);
 router.post('/mine/:id/submit',            employeeAuth, ctrl.mySubmit);
 router.post('/mine/:id/marketing-check',   employeeAuth, ctrl.myMarketingCheck);
 router.post('/mine/:id/activity-seen',     employeeAuth, ctrl.myActivitySeen);
+router.post('/mine/:id/withdrawal-seen',   employeeAuth, ctrl.myWithdrawalSeen);
 router.get('/mine/:id/document',           employeeAuth, ctrl.myDocument);
 router.get('/mine/:id/zip',                employeeAuth, ctrl.myZip);
 
@@ -56,6 +57,8 @@ router.get('/admin/kits',                  adminAuth, requireManager, ctrl.admin
 router.get('/admin/files/:fileId',         adminAuth, requireManager, ctrl.adminFile);
 router.get('/admin/kits/:id',              adminAuth, requireManager, ctrl.adminGet);
 router.post('/admin/kits/:id/decide',      adminAuth, requireManager, ctrl.adminDecide);
+// «سحب الاعتماد» of an approved kit — { comment } (the notes to address).
+router.post('/admin/kits/:id/withdraw',    adminAuth, requireManager, ctrl.adminWithdraw);
 // The manager fills the kit finance form's pricing / funding (and may edit its human resources) while reviewing.
 router.put('/admin/kits/:id/data',         adminAuth, requireManager, ctrl.adminEdit);
 router.post('/admin/kits/:id/claim',       adminAuth, requireManager, ctrl.adminClaim);

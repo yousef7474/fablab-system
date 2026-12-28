@@ -718,6 +718,9 @@ select.tk-in option { background: var(--tk-panel); color: var(--tk-ink); }
 .tk-act { border-color: color-mix(in srgb, var(--tk-violet) 35%, transparent); }
 .tk-act-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
 .tk-act-head h3 { margin: 0; }
+.tk-withdraw { border-color: color-mix(in srgb, var(--tk-red) 35%, transparent); }
+.tk-withdraw .tk-act-head h3 { color: var(--tk-red); }
+.tk-withdraw .tk-lbl { display: block; margin: 10px 0 6px; }
 
 /* ── Measuring the objectives through the outputs (one row per objective) ── */
 .tk-mobj { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 13.5px; line-height: 1.7; color: var(--tk-ink-2); }

@@ -93,6 +93,52 @@ export const ActivityNote = ({ api, kit, mine = false, onSeen }) => {
   );
 };
 
+// «سحب الاعتماد»: the manager withdrew the kit's approval for changes —
+// who, when, the notes, and (later) that it was sent again / re-approved.
+// `mine`: the author's view («تم الاطلاع» marks it read).
+export const WithdrawalNote = ({ api, kit, mine = false, seenUrl, onSeen }) => {
+  const n = kit?.withdrawal;
+  const [seen, setSeen] = useState(!!n?.seenAt);
+  if (!n) return null;
+  const mark = async () => {
+    try { await api.post(seenUrl); setSeen(true); onSeen?.(); } catch { /* stays unread */ }
+  };
+  if (n.reapprovedAt) {
+    return (
+      <div className="tk-note cyan" role="status">
+        <span className="tk-note-ico">↺</span>
+        <div><b>اعتُمدت من جديد بعد سحب الاعتماد · {fmtDay(n.reapprovedAt)}</b>
+          <span className="tk-muted-s">سحب {n.by || 'المدير'} اعتماد الإصدار {n.version} بتاريخ {fmtDay(n.at)}، ثم اعتُمد الإصدار {n.reapprovedVersion} بعد التعديل.</span>
+        </div>
+      </div>
+    );
+  }
+  if (n.resentAt) {
+    return (
+      <div className="tk-note cyan" role="status">
+        <span className="tk-note-ico">↺</span>
+        <div><b>أُرسلت بعد تعديل ملاحظات سحب الاعتماد · {fmtDay(n.resentAt)}</b>
+          <div className="tk-quote"><b style={{ display: 'inline' }}>ملاحظات {n.by || 'المدير'}: </b>{n.comment}</div>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="tk-note red tk-withdrawn" role="status">
+      <span className="tk-note-ico">⛔</span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <b>سحب {n.by || 'المدير'} اعتماد الحقيبة · {fmtDay(n.at)}</b>
+        <span className="tk-muted-s">كانت معتمدة (الإصدار {n.version}{n.approvedAt ? ` — اعتُمد ${fmtDay(n.approvedAt)}` : ''})، وسُحب اعتمادها لهذه الملاحظات:</span>
+        <div className="tk-quote">{n.comment}</div>
+        <div className="tk-muted-s" style={{ marginTop: 6 }}>{mine
+          ? 'عدّل الحقيبة حسب الملاحظات ثم أعد إرسالها — لا تُستخدم في طلب ورشة حتى تُعتمد من جديد.'
+          : 'أُعيدت لمُعدّها، ولا تُستخدم في طلب ورشة حتى تُعدَّل وتُعتمد من جديد.'}</div>
+      </div>
+      {mine && !seen && <button type="button" className="tk-btn sm" style={{ alignSelf: 'center' }} onClick={mark}>✓ تم الاطلاع</button>}
+    </div>
+  );
+};
+
 // ── Files ───────────────────────────────────────────────────────
 
 // Authenticated image (kit files need the bearer token, so <img src>
@@ -203,13 +249,24 @@ export const KitHistory = ({ versions = [], onView, currentVersion, diff = diffD
               <h4>الإصدار <span className="mono">{v.versionNumber}</span></h4>
               <span className="when">أُرسل {fmtDateTime(v.submittedAt)}</span>
               <span className="tk-pill muted">اكتمال {v.completion || 0}%</span>
-              {v.managerDecision === 'approved' && <span className="tk-pill mint">الإصدار المعتمد</span>}
+              {v.managerDecision === 'approved' && (v.withdrawnAt ? <span className="tk-pill red">سُحب اعتماده</span> : <span className="tk-pill mint">الإصدار المعتمد</span>)}
             </div>
             {v.note && <div className="tk-ver-note"><b>ما الذي تغيّر (من مُعدّ الحقيبة):</b>{v.note}</div>}
             {/* The manager may have decided directly, without the PM step. */}
             {(v.pmDecision || !v.managerDecision) && <Step role="مسؤول إدارة المشاريع" who={v.pmName} decision={v.pmDecision} comment={v.pmComment} at={v.pmAt} the={the} />}
             {(v.pmDecision === 'approved' || v.managerDecision) && (
               <Step role="المدير" who={v.managerName} decision={v.managerDecision} comment={v.managerComment} at={v.managerAt} the={the} direct={!v.pmDecision} />
+            )}
+            {v.withdrawnAt && (
+              <div className="tk-step">
+                <span className="ico back">⛔</span>
+                <div>
+                  <span className="who">{v.withdrawnBy || 'المدير'}</span>{' '}
+                  <span>سحب اعتماد {the} وأعادها للتعديل</span>{' '}
+                  <span className="when">· {fmtDateTime(v.withdrawnAt)}</span>
+                  {v.withdrawComment && <div className="cmt">{v.withdrawComment}</div>}
+                </div>
+              </div>
             )}
             <div className="tk-ver-actions">
               {onView && <button type="button" className="tk-btn sm" onClick={() => onView(v.versionNumber)}>📄 عرض هذا الإصدار</button>}

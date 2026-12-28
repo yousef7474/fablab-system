@@ -136,6 +136,7 @@ const ApprovalArchive = require('./ApprovalArchive');
 const ProjectSupportRequest = require('./ProjectSupportRequest');
 const { ProjectFollowUpEntry, ProjectFollowUpFile } = require('./ProjectFollowUp');
 const { ProjectFinanceRequest, ProjectInvoice } = require('./ProjectFinance');
+const ProjectHandover = require('./ProjectHandover');
 const PlatformYear = require('./PlatformYear');
 const { ApiClient, ApiAccessLog } = require('./ApiClient');
 const ProjectSupportQuota = require('./ProjectSupportQuota');
@@ -1017,6 +1018,11 @@ const syncDatabase = async () => {
       await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "reviewLockName" VARCHAR(200)`);
       await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "reviewLockAt" TIMESTAMP WITH TIME ZONE`);
       await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "reviewLockVia" VARCHAR(200)`);
+      // «سحب الاعتماد» (withdrawn approvals)
+      await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "withdrawal" JSON`);
+      await sequelize.query(`ALTER TABLE training_kit_versions ADD COLUMN IF NOT EXISTS "withdrawnAt" TIMESTAMP WITH TIME ZONE`);
+      await sequelize.query(`ALTER TABLE training_kit_versions ADD COLUMN IF NOT EXISTS "withdrawnBy" VARCHAR(255)`);
+      await sequelize.query(`ALTER TABLE training_kit_versions ADD COLUMN IF NOT EXISTS "withdrawComment" TEXT`);
     } catch (migrationError) {
       if (!/does not exist/i.test(migrationError.message)) {
         console.log('training_kits.reviewLock migration note:', migrationError.message);
@@ -1795,6 +1801,7 @@ module.exports = {
   ProjectFollowUpFile,
   ProjectFinanceRequest,
   ProjectInvoice,
+  ProjectHandover,
   PlatformYear,
   ApiClient,
   ApiAccessLog,

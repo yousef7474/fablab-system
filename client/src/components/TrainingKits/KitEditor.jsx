@@ -6,7 +6,7 @@ import {
   DAYS, HOURS, GROUPS, PEOPLE, NOTES, fmtKitNo, fmtDay, humanSize, statusOf, CATEGORY_LABEL
 } from './kitModel';
 import { checkKitObjectives } from './objectiveCheck';
-import { AutoArea, TagsInput, Seg, AuthedImage, Portal, useBodyLock, Modal, KitHistory, ActivityNote } from './KitParts';
+import { AutoArea, TagsInput, Seg, AuthedImage, Portal, useBodyLock, Modal, KitHistory, ActivityNote, WithdrawalNote } from './KitParts';
 import { KIT_ROUTES, uploadFile, compressImage, downloadFile, printDocument, errorText } from './kitApi';
 import { FORM_OF, FORM_META, EXT_FORMS, analyzeForm, formStarted, prefillExtForm } from './kitForms';
 import KitFormScreen from './KitFormScreen';
@@ -918,7 +918,9 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
   const amin = c.ageMin; const amax = c.ageMax;
   const chips = [c.type, c.level ? `${c.level}${has(c.sublevel) ? ` ${c.sublevel}` : ''}` : '', D.d && D.h ? `${ar(D.d, DAYS)} × ${ar(D.h, HOURS)}` : '',
     has(amin) && has(amax) ? `من ${amin} إلى ${amax} سنة` : '', c.delivery, c.language].filter(Boolean);
-  const returnedFrom = kit.status === 'returned' && lastV ? (kit.returnedBy === 'manager'
+  // A withdrawn approval shows its own note (WithdrawalNote) instead.
+  const withdrawn = kit.status === 'returned' && kit.withdrawal && !kit.withdrawal.resentAt;
+  const returnedFrom = kit.status === 'returned' && lastV && !withdrawn ? (kit.returnedBy === 'manager'
     ? { who: lastV.managerName || 'المدير', at: lastV.managerAt, text: lastV.managerComment }
     : { who: lastV.pmName || 'مسؤول إدارة المشاريع', at: lastV.pmAt, text: lastV.pmComment }) : null;
   const saveText = save.state === 'pending' ? 'جارٍ الحفظ…' : save.state === 'error' ? (save.msg || 'تعذّر الحفظ') : save.state === 'ok' ? `محفوظ · ${save.at?.toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' })}` : 'التعديلات تُحفظ تلقائيًا';
@@ -956,7 +958,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
           </div>
         </section>
 
-        {(returnedFrom || locked || liveEdit || kit.activityNote || data.example || (aiOn && A.pct < 25)) && (
+        {(returnedFrom || withdrawn || locked || liveEdit || kit.activityNote || data.example || (aiOn && A.pct < 25)) && (
           <div className="tk-wrap" style={{ display: 'grid', gap: 10 }}>
             {aiOn && !locked && !data.example && A.pct < 25 && (
               <div className="tk-note cyan">
@@ -988,6 +990,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
                 </div>
               </div>
             )}
+            {withdrawn && <WithdrawalNote api={api} kit={kit} mine seenUrl={`/training-kits/mine/${kit.kitId}/withdrawal-seen`} />}
             {kit.activityNote && <ActivityNote api={api} kit={kit} mine />}
             {liveEdit && (
               <div className="tk-note amber">

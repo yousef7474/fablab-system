@@ -6,6 +6,7 @@ import './FollowUpBoard.css';
 import { PlanEditor, PlanView } from './ProjectPlan';
 import { openSuccessPoster } from './successPoster';
 import ProjectFinance from './ProjectFinance';
+import ProjectHandover from './ProjectHandover';
 
 /**
  * متابعة المشاريع المدعومة وقصص النجاح.
@@ -388,6 +389,9 @@ const Detail = ({ api, mode, id, onBack, onChanged, employees }) => {
       {['active', 'completed', 'success', 'closed'].includes(st) && (
         <ProjectFinance api={api} mode={mode} id={id} st={st} onChanged={onChanged} />
       )}
+      {['active', 'completed', 'success', 'closed'].includes(st) && (
+        <ProjectHandover api={api} mode={mode} id={id} st={st} onChanged={onChanged} />
+      )}
 
       {(d.entries.length > 0 || !['planning', 'plan_review'].includes(st)) && <>
       <h4 className="fu-sub">خطوات التنفيذ الموثّقة <span className="tq-pill outline">{d.entries.length}</span></h4>
@@ -531,6 +535,7 @@ const FollowUpBoard = ({ api, mode = 'employee', theme, onCount, hub = false }) 
                       <div className="fu-pills">
                         {mode === 'manager' && r.unread > 0 && <span className="tq-pill red">{r.unread} جديدة</span>}
                         {r.financePending > 0 && <span className="tq-pill amber">💰 {r.financePending === 1 ? 'طلب مالي' : `${r.financePending} طلبات مالية`} {mode === 'manager' ? 'بانتظار اعتمادك' : 'بانتظار المدير'}</span>}
+                        {r.handover?.status === 'signed' && <span className="tq-pill green" title={`نموذج الاستلام ${r.handover.number}`}>✍ استلمه المستفيد</span>}
                         <span className={`tq-pill ${STATUS[st].tone}`}>{STATUS[st].text}</span>
                       </div>
                     </div>

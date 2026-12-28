@@ -46,7 +46,11 @@ const TrainingKitVersion = sequelize.define('TrainingKitVersion', {
   managerComment: { type: DataTypes.TEXT, allowNull: true },
   managerName: { type: DataTypes.STRING, allowNull: true },
   managerAdminId: { type: DataTypes.UUID, allowNull: true },
-  managerAt: { type: DataTypes.DATE, allowNull: true }
+  managerAt: { type: DataTypes.DATE, allowNull: true },
+  // «سحب الاعتماد»: the approval of this (approved) version was withdrawn.
+  withdrawnAt: { type: DataTypes.DATE, allowNull: true },
+  withdrawnBy: { type: DataTypes.STRING, allowNull: true },
+  withdrawComment: { type: DataTypes.TEXT, allowNull: true }
 }, {
   tableName: 'training_kit_versions',
   timestamps: true,

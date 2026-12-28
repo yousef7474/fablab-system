@@ -12,7 +12,7 @@
 const { Op } = require('sequelize');
 const { sequelize } = require('../config/database');
 const {
-  ProjectSupportRequest, ProjectFollowUpEntry, ProjectFollowUpFile, ProjectFinanceRequest, ProjectInvoice, Employee, Admin, Notification
+  ProjectSupportRequest, ProjectFollowUpEntry, ProjectFollowUpFile, ProjectFinanceRequest, ProjectInvoice, ProjectHandover, Employee, Admin, Notification
 } = require('../models');
 const { sendMail, commentBox, esc } = require('./reviewFlow');
 const { canMail } = require('../utils/onlineMeetingEmail');
@@ -454,15 +454,16 @@ const report = (side) => async (req, res) => {
   try {
     const r = side === 'mine' ? await mine(req) : await managed(req);
     if (!r) return bad(res, 404, 'Not found', 'المشروع غير موجود');
-    const [entries, files, fin] = await Promise.all([
+    const [entries, files, fin, handover] = await Promise.all([
       ProjectFollowUpEntry.findAll({ where: { requestId: r.requestId }, order: [['stepDate', 'ASC'], ['createdAt', 'ASC']] }),
       ProjectFollowUpFile.findAll({ where: { requestId: r.requestId } }),
-      loadFinance(r)
+      loadFinance(r),
+      ProjectHandover.findOne({ where: { requestId: r.requestId }, attributes: ['status', 'signedAt', 'receiverType', 'receiverName'] })
     ]);
     const byId = new Map(files.map(f => [f.fileId, f]));
     const pic = (ids, limit = 8) => ids.map(id => byId.get(id)).filter(f => f && isImage(f)).slice(0, limit).map(f => ({ src: dataUri(f), name: f.name }));
     const other = (ids) => ids.map(id => byId.get(id)).filter(f => f && !isImage(f)).map(f => ({ name: f.name, size: f.size }));
-    const html = DOC.renderProjectReport(r.toJSON(), {
+    const html = DOC.renderProjectReport({ ...r.toJSON(), handoverSignedAt: handover?.status === 'signed' ? handover.signedAt : null }, {
       entries: entries.map(e => ({ ...e.toJSON(), photos: pic((e.files || []).map(f => f.fileId)), docs: other((e.files || []).map(f => f.fileId)) })),
       requests: fin.requests.map(financeJson),
       invoices: fin.invoices.map(iv => ({ ...invoiceJson(iv), photos: pic((iv.files || []).map(f => f.fileId), 2), docs: other((iv.files || []).map(f => f.fileId)) })),

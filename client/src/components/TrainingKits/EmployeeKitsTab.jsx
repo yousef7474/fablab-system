@@ -174,6 +174,9 @@ const EmployeeKitsTab = ({ portalTarget, theme }) => {
       {kits.some(k => k.editOpen) && kits.some(k => !['draft', 'returned'].includes(k.status)) && filter !== 'trash' && (
         <div className="tk-note amber" style={{ marginBottom: 12 }}><span className="tk-note-ico">✏️</span><div><b>التعديل المؤقت مفتوح</b>يمكنك تعديل حقائبك المرسلة والمعتمدة وإعادة إرسالها: افتح الحقيبة واضغط «✎ تعديل الحقيبة»، ثم «إرسال التعديلات» — تصل نسخة جديدة لإدارة المشاريع والمدير لاستكمال مراجعتها، ويبقى الإصدار المعتمد مستخدمًا حتى يُعتمد الجديد.</div></div>
       )}
+      {kits.some(k => k.withdrawal && !k.withdrawal.resentAt && k.status === 'returned') && filter !== 'trash' && (
+        <div className="tk-note red" style={{ marginBottom: 12 }}><span className="tk-note-ico">⛔</span><div><b>سحب المدير اعتماد {kits.filter(k => k.withdrawal && !k.withdrawal.resentAt && k.status === 'returned').length === 1 ? 'إحدى حقائبك' : 'بعض حقائبك'} للتعديل</b>{kits.filter(k => k.withdrawal && !k.withdrawal.resentAt && k.status === 'returned').map(k => `«${k.title || 'بلا اسم'}»`).join('، ')} — افتحها لترى الملاحظات، عدّلها ثم أعد إرسالها. لا تُستخدم في طلب ورشة حتى تُعتمد من جديد.</div></div>
+      )}
       {kits.some(k => k.activityNote && !k.activityNote.seenAt) && filter !== 'trash' && (
         <div className="tk-note violet" style={{ marginBottom: 12 }}><span className="tk-note-ico">🎯</span><div><b>حُوّلت {kits.filter(k => k.activityNote && !k.activityNote.seenAt).length === 1 ? 'إحدى حقائبك' : 'بعض حقائبك'} إلى حقيبة أنشطة</b>{kits.filter(k => k.activityNote && !k.activityNote.seenAt).map(k => `«${k.title || 'بلا اسم'}»`).join('، ')} — افتحها لترى السبب والتعديلات المطلوبة.</div></div>
       )}

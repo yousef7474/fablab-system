@@ -277,7 +277,7 @@ const renderKitDocument = ({ kit, version, data, author, images = {}, files = {}
     num(c.ageMin) != null && num(c.ageMax) != null ? `من ${c.ageMin} إلى ${c.ageMax} سنة` : '', c.delivery, c.language].filter(Boolean);
   const fablab = logo('fablab.png'); const found = logo('found.png');
   const statusText = version
-    ? (v.managerDecision === 'approved' ? 'معتمدة' : v.managerDecision === 'returned' || v.pmDecision === 'returned' ? 'أُعيدت للتعديل' : v.pmDecision === 'approved' ? 'لدى المدير للاعتماد' : 'بانتظار المراجعة')
+    ? (v.managerDecision === 'approved' ? (v.withdrawnAt ? 'سُحب اعتمادها للتعديل' : 'معتمدة') : v.managerDecision === 'returned' || v.pmDecision === 'returned' ? 'أُعيدت للتعديل' : v.pmDecision === 'approved' ? 'لدى المدير للاعتماد' : 'بانتظار المراجعة')
     : (STATUS_AR[kit?.status] || 'مسودة');
 
   return `<!DOCTYPE html>
