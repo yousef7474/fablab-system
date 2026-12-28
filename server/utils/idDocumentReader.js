@@ -16,6 +16,10 @@ const ALLOWED_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 const TOKEN_TTL = '2h';
 const ID_READ_DEADLINE_MS = 45000;
+// The browser also sends the same photo turned 90° / 180° / 270° and a
+// contrast-boosted copy; they're read only when the photo itself fails.
+const MAX_VARIANTS = 5;
+const MAX_VARIANT_BYTES = 1.5 * 1024 * 1024;
 
 const PROMPT = `You read Saudi identity documents. The image should show the FRONT of a Saudi National ID card (بطاقة الهوية الوطنية) or a Resident Identity / Iqama (هوية مقيم / إقامة).
 
@@ -27,6 +31,14 @@ Return ONLY a JSON object with exactly these keys:
   "birthDate": { "calendar": "hijri" | "gregorian", "year": number, "month": number, "day": number } | null,
   "birthDateAlternate": { "calendar": "hijri" | "gregorian", "year": number, "month": number, "day": number } | null
 }
+
+The photo may be taken in any condition — read it anyway:
+- rotated (90°, 180°, upside down), tilted, skewed, in perspective, or mirrored (a selfie camera);
+- dark, overexposed, with glare or reflections, blurry, noisy, or low resolution;
+- a photocopy or a scan, black-and-white, faded or worn, or held in a hand / lying on a table with other things around it;
+- a screenshot of the digital ID in Absher (هويتي الرقمية) or Tawakkalna, or a photo of a screen;
+- the card partly covered or cut off, as long as the date of birth itself is visible.
+Turn it mentally to upright and read the text. Read a date only from characters you can actually see.
 
 Rules:
 - birthDate is the HOLDER'S DATE OF BIRTH (تاريخ الميلاد / Date of Birth). Never use the issue date (تاريخ الإصدار) or the expiry date (تاريخ الانتهاء).
@@ -127,13 +139,16 @@ function _parseJson(text) {
   try { return JSON.parse(cleaned.slice(start, end + 1)); } catch { return null; }
 }
 
-async function _askGemini(photo) {
+const MULTI_NOTE = (n) => `The ${n} images above are all the SAME card: the original photo, then copies of it rotated by 90°, 180° and 270° and a contrast-boosted copy (for dark or glare). Use whichever copy shows the text upright and clearest — combine them if one part is clearer in another copy — and answer once for the card.\n\n`;
+
+async function _askGemini(photo, { variants = [], deadlineMs = ID_READ_DEADLINE_MS } = {}) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw Object.assign(new Error('GEMINI_API_KEY not set'), { code: 'NO_KEY' });
   const client = new GoogleGenerativeAI(apiKey);
+  const images = [photo, ...variants];
   const parts = [
-    { inlineData: { mimeType: ALLOWED_TYPES[photo.fileType], data: photo.fileData } },
-    { text: PROMPT }
+    ...images.map(p => ({ inlineData: { mimeType: ALLOWED_TYPES[p.fileType], data: p.fileData } })),
+    { text: (images.length > 1 ? MULTI_NOTE(images.length) : '') + PROMPT }
   ];
   // Answer well inside nginx's 60s proxy timeout: past it the browser
   // gets nginx's HTML error page instead of a JSON message.
@@ -146,9 +161,9 @@ async function _askGemini(photo) {
       responseMimeType: 'application/json'
     },
     thinkingConfig: { thinkingBudget: 0 },
-    deadlineMs: ID_READ_DEADLINE_MS,
-    callTimeoutMs: 30000,
-    label: 'readIdDocument'
+    deadlineMs,
+    callTimeoutMs: Math.min(30000, deadlineMs),
+    label: images.length > 1 ? 'readIdDocument+variants' : 'readIdDocument'
   });
   let text = '';
   try {
@@ -163,22 +178,55 @@ async function _askGemini(photo) {
 
 // ---------- public API ----------
 
+const sanitizeVariants = (list) => (Array.isArray(list) ? list : [])
+  .slice(0, MAX_VARIANTS)
+  .map(sanitizeIdPhoto)
+  .filter(v => v && v.fileData.length <= MAX_VARIANT_BYTES * 1.4);
+
+// One reading of the model's answer → { ok, reason, out, birth, age }.
+function judge(out, today) {
+  if (!out) return { ok: false, reason: 'unreadable' };
+  if (out.isIdDocument === false || out.documentType === 'other') return { ok: false, reason: 'not_id', out };
+  const birth = normalizeBirth(out.birthDate, out.birthDateAlternate);
+  if (!birth) return { ok: false, reason: 'unreadable', out };
+  const age = ageOn(birth.birthDate, today);
+  if (birth.birthDate > today || age < 1 || age > 110) return { ok: false, reason: 'unreadable', out };
+  return { ok: true, out, birth, age };
+}
+
 // Returns { ok: true, birthDate, birthDateHijri, age, idNumber, documentType, token }
 // or { ok: false, reason: 'not_id' | 'unreadable' | 'invalid_photo' }.
-async function readIdDocument(rawPhoto) {
+// `rawVariants`: the browser's turned / boosted copies of the same photo,
+// tried in a second pass when the photo alone can't be read.
+async function readIdDocument(rawPhoto, rawVariants = []) {
   const photo = sanitizeIdPhoto(rawPhoto);
   if (!photo) return { ok: false, reason: 'invalid_photo' };
-
-  const out = await _askGemini(photo);
-  if (!out) return { ok: false, reason: 'unreadable' };
-  if (out.isIdDocument === false || out.documentType === 'other') return { ok: false, reason: 'not_id' };
-
-  const birth = normalizeBirth(out.birthDate, out.birthDateAlternate);
-  if (!birth) return { ok: false, reason: 'unreadable' };
-
+  const variants = sanitizeVariants(rawVariants);
   const today = riyadhTodayIso();
-  const age = ageOn(birth.birthDate, today);
-  if (birth.birthDate > today || age < 1 || age > 110) return { ok: false, reason: 'unreadable' };
+
+  // Both readings run at once (the 45 s budget is the same for each): the
+  // photo alone, and the photo with its turned / boosted copies. The first
+  // that yields a birth date wins; otherwise their verdicts are combined.
+  const settle = (p) => p.then(v => ({ v: judge(v, today) }), e => ({ e }));
+  const passes = [settle(_askGemini(photo))];
+  if (variants.length) passes.push(settle(_askGemini(photo, { variants })));
+  const results = await new Promise((resolve) => {
+    const got = [];
+    passes.forEach(p => p.then(x => {
+      got.push(x);
+      if (x.v?.ok || got.length === passes.length) resolve(got);
+    }));
+  });
+  const win = results.find(x => x.v?.ok);
+  if (!win) {
+    const verdicts = results.filter(x => x.v).map(x => x.v);
+    // Every reading failed to answer (busy, no key) → the error.
+    if (!verdicts.length) throw (results.find(x => x.e?.code === 'NO_KEY') || results[0]).e;
+    // "Not an ID" only when every reading says so; otherwise unreadable.
+    const allNotId = verdicts.length === passes.length && verdicts.every(v => v.reason === 'not_id');
+    return { ok: false, reason: allNotId ? 'not_id' : 'unreadable' };
+  }
+  const { out, birth, age } = win.v;
 
   const idNumber = /^[12]\d{9}$/.test(String(out.idNumber || '').trim()) ? String(out.idNumber).trim() : null;
   const token = jwt.sign(

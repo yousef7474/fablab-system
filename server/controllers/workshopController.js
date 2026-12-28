@@ -482,7 +482,9 @@ exports.lookupStudent = async (req, res) => {
 };
 
 // ---------- ID photo → birth date → age (public) ----------
-// POST /workshops/public/read-id  body: { idPhoto: { fileName, fileType, fileSize, fileData } }
+// POST /workshops/public/read-id  body: { idPhoto: { fileName, fileType, fileSize, fileData }, idVariants?: [same shape] }
+// idVariants: the browser's turned (90/180/270°) and contrast-boosted
+// copies, read only when the photo alone can't be.
 // Reads the birth date off a National ID / Iqama photo and returns it
 // with the computed age and a signed token that registerStudent
 // verifies against the same photo. Each call costs a Gemini request,
@@ -509,12 +511,12 @@ exports.readIdPublic = async (req, res) => {
       for (const [k, v] of _readIdHits) if (!v.some(t => now - t < READ_ID_WINDOW_MS)) _readIdHits.delete(k);
     }
 
-    const result = await readIdDocument(req.body?.idPhoto);
+    const result = await readIdDocument(req.body?.idPhoto, req.body?.idVariants);
     if (!result.ok) {
       const msgs = {
         invalid_photo: ['Please upload a JPG, PNG or WEBP photo of the ID (max 5 MB)', 'يرجى رفع صورة للهوية بصيغة JPG أو PNG أو WEBP (حتى 5 ميجابايت)'],
         not_id: ['This does not look like a National ID or Iqama — photograph the front of the card', 'لا تبدو الصورة بطاقة هوية وطنية أو إقامة — صوّر الوجه الأمامي للبطاقة'],
-        unreadable: ['Could not read the date of birth — retake the photo in good light, without glare, with the whole card visible', 'تعذّرت قراءة تاريخ الميلاد — أعد تصوير البطاقة بإضاءة جيدة وبدون انعكاس، مع ظهور البطاقة كاملة']
+        unreadable: ['Could not read the date of birth — retake the photo close up, in good light and without glare (any angle is fine), or upload a screenshot of your digital ID from Absher / Tawakkalna', 'تعذّرت قراءة تاريخ الميلاد — أعد تصوير البطاقة عن قرب بإضاءة جيدة وبدون انعكاس (أي اتجاه مقبول)، أو ارفع لقطة شاشة للهوية الرقمية من أبشر أو توكلنا']
       };
       const [message, messageAr] = msgs[result.reason] || msgs.unreadable;
       return res.status(422).json({ reason: result.reason, message, messageAr });

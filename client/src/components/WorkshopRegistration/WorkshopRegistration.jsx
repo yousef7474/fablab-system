@@ -269,24 +269,67 @@ const WorkshopRegistration = () => {
   });
 
   // Downscale + re-encode as JPEG (longest side ≤ 1600px): plenty for
-  // reading the card and keeps the upload around 200–500 KB.
+  // reading the card and keeps the upload around 200–500 KB. The browser
+  // applies the camera's EXIF rotation when drawing.
+  // Also makes the copies the server falls back on when the photo alone
+  // can't be read: turned 90° / 180° / 270° (smaller) and a contrast-
+  // stretched grey copy for dark, faded or glary photos.
+  const drawJpeg = (img, maxSide, { rotate = 0, boost = false, quality = 0.85 } = {}) => {
+    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.round(img.naturalWidth * scale);
+    const h = Math.round(img.naturalHeight * scale);
+    const turned = rotate === 90 || rotate === 270;
+    const canvas = document.createElement('canvas');
+    canvas.width = turned ? h : w;
+    canvas.height = turned ? w : h;
+    const ctx = canvas.getContext('2d');
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate((rotate * Math.PI) / 180);
+    ctx.drawImage(img, -w / 2, -h / 2, w, h);
+    if (boost) {
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const px = data.data;
+      const hist = new Uint32Array(256);
+      for (let i = 0; i < px.length; i += 4) hist[Math.round(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2])]++;
+      const total = px.length / 4;
+      let lo = 0; let hi = 255; let acc = 0;
+      for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= total * 0.02) { lo = v; break; } }
+      acc = 0;
+      for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= total * 0.02) { hi = v; break; } }
+      const span = Math.max(1, hi - lo);
+      for (let i = 0; i < px.length; i += 4) {
+        const g = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+        const v = Math.max(0, Math.min(255, ((g - lo) * 255) / span));
+        px[i] = px[i + 1] = px[i + 2] = v;
+      }
+      ctx.putImageData(data, 0, 0);
+    }
+    return canvas.toDataURL('image/jpeg', quality);
+  };
   const compressImage = (file) => new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
-      const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
-      const w = Math.round(img.naturalWidth * scale);
-      const h = Math.round(img.naturalHeight * scale);
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-      URL.revokeObjectURL(url);
-      const preview = canvas.toDataURL('image/jpeg', 0.88);
+      const preview = drawJpeg(img, 1600, { quality: 0.88 });
       const fileData = preview.split(',')[1];
+      const asPhoto = (dataUrl, tag) => {
+        const d = dataUrl.split(',')[1];
+        return { fileName: `id-${tag}.jpg`, fileType: 'jpg', fileSize: Math.round(d.length * 0.75), fileData: d };
+      };
+      let variants = [];
+      try {
+        variants = [
+          asPhoto(drawJpeg(img, 1100, { rotate: 90, quality: 0.8 }), 'r90'),
+          asPhoto(drawJpeg(img, 1100, { rotate: 180, quality: 0.8 }), 'r180'),
+          asPhoto(drawJpeg(img, 1100, { rotate: 270, quality: 0.8 }), 'r270'),
+          asPhoto(drawJpeg(img, 1400, { boost: true, quality: 0.85 }), 'boost')
+        ];
+      } catch { variants = []; } // a canvas the browser won't read back
+      URL.revokeObjectURL(url);
       resolve({
         preview,
-        photo: { fileName: `${(file.name || 'id').replace(/\.[^.]+$/, '')}.jpg`, fileType: 'jpg', fileSize: Math.round(fileData.length * 0.75), fileData }
+        photo: { fileName: `${(file.name || 'id').replace(/\.[^.]+$/, '')}.jpg`, fileType: 'jpg', fileSize: Math.round(fileData.length * 0.75), fileData },
+        variants
       });
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('decode')); };
@@ -307,11 +350,11 @@ const WorkshopRegistration = () => {
       setIdCheck({ status: 'error', error: isRTL ? 'تعذّر فتح الصورة — جرّب صورة JPG أو PNG' : "Couldn't open the image — try a JPG or PNG" });
       return;
     }
-    const { preview, photo } = compressed;
+    const { preview, photo, variants } = compressed;
     setIdCheck({ status: 'reading', preview });
     handleChange('age', '');
     try {
-      const { data } = await api.post('/workshops/public/read-id', { idPhoto: photo }, { timeout: 90000 });
+      const { data } = await api.post('/workshops/public/read-id', { idPhoto: photo, idVariants: variants }, { timeout: 90000 });
       setIdCheck({ status: 'ok', preview, photo, ...data });
       // Age comes from the card; fill the ID number too if still empty.
       setForm(prev => ({ ...prev, age: String(data.age), nationalId: prev.nationalId || data.idNumber || '' }));
@@ -710,7 +753,7 @@ const WorkshopRegistration = () => {
                                 </span>
                                 <div className="wkr-id-body">
                                   {idCheck.status === 'idle' && (
-                                    <p className="wkr-id-hint">{tx('صوّر الوجه الأمامي للبطاقة كاملاً بإضاءة جيدة وبدون انعكاس — نقرأ تاريخ الميلاد ونحسب العمر تلقائياً.', 'Photograph the whole front of the card in good light, without glare — we read the date of birth and work out the age.')}</p>
+                                    <p className="wkr-id-hint">{tx('صوّر الوجه الأمامي للبطاقة بإضاءة جيدة وبدون انعكاس — بأي اتجاه، أو ارفع لقطة شاشة للهوية الرقمية من أبشر أو توكلنا. نقرأ تاريخ الميلاد ونحسب العمر تلقائياً.', 'Photograph the front of the card in good light, without glare — any direction works — or upload a screenshot of your digital ID from Absher or Tawakkalna. We read the date of birth and work out the age.')}</p>
                                   )}
                                   {idCheck.status === 'reading' && (
                                     <p className="wkr-id-reading"><span className="loading-spinner" />{tx('جاري قراءة البطاقة…', 'Reading the card…')}</p>
