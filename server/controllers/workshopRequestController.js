@@ -60,6 +60,7 @@ const prepare = async (data, doc) => {
       const c = d.card || {};
       kit = {
         number: k.kitNumber,
+        label: fmtKitNo(k),
         title: k.title,
         status: k.status,
         deleted: !!k.deletedAt,
@@ -91,7 +92,7 @@ const checkSubmit = async (doc, req) => {
     return { status: 400, message: 'Choose one of your approved kits', messageAr: 'اختر حقيبة تدريبية معتمدة من حقائبك قبل إرسال الطلب' };
   }
   if (!kit.approvedVersion) {
-    return { status: 409, message: 'The kit is not approved', messageAr: `الحقيبة ${fmtKitNo(kit.kitNumber)} غير معتمدة — لا يمكن طلب ورشة منها قبل اعتمادها` };
+    return { status: 409, message: 'The kit is not approved', messageAr: `الحقيبة ${fmtKitNo(kit)} غير معتمدة — لا يمكن طلب ورشة منها قبل اعتمادها` };
   }
   return null;
 };
@@ -150,7 +151,7 @@ const issueFinance = async ({ doc, data: wrData, employee, transaction }) => {
   const kd = (kv && kv.data) || {};
   const fin = kd.forms?.finance;
   if (!fin || !fin.header || financeMissing(fin).length) return;
-  const kitNo = fmtKitNo(kit.kitNumber);
+  const kitNo = fmtKitNo(kit);
   const wrNo = fmtWrNo(doc.requestNumber);
   const title = String(d.title || fin.header.title || kd.card?.name || '').trim();
   const data = clone(fin);

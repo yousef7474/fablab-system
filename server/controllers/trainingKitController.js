@@ -3,10 +3,12 @@
 // — project manager, then manager; or the manager directly. Whoever opens
 // a sent kit chooses who reviews it (themselves or the other). See
 // reviewFlow.js.
+const { Op } = require('sequelize');
 const { TrainingKit, TrainingKitVersion, TrainingKitFile, Settings } = require('../models');
 const { sequelize } = require('../config/database');
 const { checkKitObjectives } = require('../utils/objectiveCheck');
-const { renderKitDocument, renderKitPart, fmtKitNo } = require('../utils/trainingKitDoc');
+const { renderKitDocument, renderKitPart } = require('../utils/trainingKitDoc');
+const { fmtKitNo } = require('../utils/kitNo');
 const { financeMissing } = require('../utils/trainingKitForms');
 const { mediaMissing } = require('../utils/mediaFormDoc');
 const { checkName, blockMessage } = require('../utils/marketingNames');
@@ -43,8 +45,21 @@ const checkSubmit = async (d) => {
   }
   const mname = String(d.data?.card?.marketingName || '').trim();
   if (!mname) return { status: 400, message: 'Marketing name required', messageAr: 'اختر المسمى التسويقي للحقيبة قبل إرسالها — يمكنك طلب 3 اقتراحات بالذكاء الاصطناعي بجانب الخانة' };
-  const mc = await checkName(mname, d.kitId);
+  const mc = await checkName(mname, await groupIds(d));
   if (mc.blocking) return { status: 409, message: 'Marketing name taken', messageAr: blockMessage(mc) };
+  // «امتداد الأيام» (optional): the other day counts and why.
+  const flex = d.data?.card?.flexDays;
+  if (flex?.enabled) {
+    const opts = (Array.isArray(flex.options) ? flex.options : []).map(Number).filter(n => Number.isInteger(n) && n > 0);
+    if (!opts.length) return { status: 400, message: 'Flexible days incomplete', messageAr: 'حدد عدد الأيام الأخرى التي يمكن تقديم الحقيبة عليها (مثل 3 أو 5) أو ألغِ خيار «امتداد الأيام»' };
+    if (String(flex.note || '').trim().length < 5) return { status: 400, message: 'Flexible days reason', messageAr: 'اكتب سبب امتداد الأيام وكيف تُحوَّل الحقيبة إلى عدد أيام أكثر أو أقل' };
+  }
+  // «منتج نهائي بأشكال مختلفة» (optional): the possible final looks, as designs.
+  const vr = d.data?.variants;
+  if (vr?.enabled) {
+    const designs = (Array.isArray(vr.designs) ? vr.designs : []).filter(x => x && x.fileId);
+    if (designs.length < 2) return { status: 400, message: 'Variant designs needed', messageAr: 'ارفع تصميمين على الأقل للأشكال النهائية المختلفة للمنتج (قسم «مخرجات البرنامج») أو ألغِ خيار «منتج نهائي بأشكال مختلفة»' };
+  }
   const forms = d.data?.forms || {};
   const miss = [];
   if (financeMissing(forms.finance).length) miss.push(`«${FIN_LABEL}»`);
@@ -80,6 +95,52 @@ const editWindow = async () => (await readEditWindow()).open;
 
 const categoryOf = (data) => (data?.card?.category === 'activity' ? 'activity' : 'training');
 
+// ── Levels (models/TrainingKit.js) ──
+const LEVEL_TOPICS = ['design', 'fabrication', 'programming', 'calculations', 'soldering', 'electronics', 'other'];
+const LEVEL_TOPIC_AR = { design: 'التصميم', fabrication: 'التصنيع', programming: 'البرمجة', calculations: 'الحسابات', soldering: 'التلحيم', electronics: 'الإلكترونيات', other: 'أخرى' };
+const rootIdOf = (d) => d.parentKitId || d.kitId;
+// The ids of the kit's levels (the root and its levels) — one kit for the
+// marketing name, the reviewer and the lists.
+const groupIds = async (d) => {
+  if (!d.parentKitId && !d.levelNo) return [d.kitId];
+  const rows = await TrainingKit.findAll({ where: { [Op.or]: [{ kitId: rootIdOf(d) }, { parentKitId: rootIdOf(d) }] }, attributes: ['kitId'] });
+  return rows.map(r => r.kitId);
+};
+const levelMeta = (d) => ({
+  parentKitId: d.parentKitId || null, rootKitId: rootIdOf(d), levelNo: d.levelNo || null, groupNumber: d.groupNumber || null,
+  levelTopic: d.levelTopic || null, levelTopicAr: d.levelTopic ? LEVEL_TOPIC_AR[d.levelTopic] || d.levelTopic : null, levelName: d.levelName || null,
+  groupReviewBy: d.groupReviewBy || null, groupReviewName: d.groupReviewName || null
+});
+const reviewHold = (by, name) => ({ reviewLockBy: by, reviewLockName: name || null, reviewLockAt: new Date(), reviewLockVia: 'مراجع الحقيبة المختار' });
+const kitRefuse = (status, message, messageAr) => Object.assign(new Error(message), { status, messageAr });
+
+// A new level: POST /mine { data, parentKitId, levelTopic, levelName?, rootTopic? }
+// (the author of the kit). The first level added makes the kit itself
+// level 1 (rootTopic = what it covers).
+const beforeCreate = async (req, transaction) => {
+  const b = req.body || {};
+  if (!b.parentKitId) return null;
+  const given = await TrainingKit.findOne({ where: { kitId: String(b.parentKitId), employeeId: req.employee.employeeId }, transaction });
+  if (!given) throw kitRefuse(404, 'Kit not found', 'الحقيبة غير موجودة أو ليست من إعدادك');
+  const root = given.parentKitId ? await TrainingKit.findByPk(given.parentKitId, { transaction, lock: transaction.LOCK.UPDATE }) : given;
+  if (!root) throw kitRefuse(404, 'Kit not found', 'الحقيبة الأصلية غير موجودة');
+  const topic = String(b.levelTopic || '');
+  if (!LEVEL_TOPICS.includes(topic)) throw kitRefuse(400, 'Choose the level topic', 'اختر مجال المستوى الجديد (تصميم، تصنيع، برمجة…)');
+  const name = String(b.levelName || '').trim().slice(0, 150) || null;
+  if (topic === 'other' && !name) throw kitRefuse(400, 'Name the level', 'اكتب اسم المستوى عند اختيار «أخرى»');
+  if (!root.levelNo) {
+    const rootTopic = String(b.rootTopic || '');
+    if (!LEVEL_TOPICS.includes(rootTopic)) throw kitRefuse(400, 'Choose the first level topic', 'اختر مجال المستوى الأول (الحقيبة الحالية)');
+    await root.update({ levelNo: 1, levelTopic: rootTopic, levelName: String(b.rootName || '').trim().slice(0, 150) || null, groupNumber: root.kitNumber }, { transaction });
+  }
+  const [row] = await sequelize.query('SELECT COALESCE(MAX("levelNo"), 1) AS m FROM training_kits WHERE "parentKitId" = :id OR "kitId" = :id',
+    { replacements: { id: root.kitId }, transaction, type: sequelize.QueryTypes.SELECT });
+  return {
+    noNumber: true,
+    cols: { parentKitId: root.kitId, levelNo: Number(row?.m || 1) + 1, levelTopic: topic, levelName: name, groupNumber: root.kitNumber }
+  };
+};
+
 const flow = createReviewFlow({
   Doc: TrainingKit,
   trash: true,
@@ -102,7 +163,42 @@ const flow = createReviewFlow({
   checkSubmit,
   editWindow,
   extraCols: (data) => ({ category: categoryOf(data) }),
-  meta: (d) => ({ category: d.category || 'training', activityNote: d.activityNote || null }),
+  meta: (d) => ({ category: d.category || 'training', activityNote: d.activityNote || null, ...levelMeta(d) }),
+  label: (d) => fmtKitNo(d),
+  beforeCreate,
+  // The kit with levels: not while its levels are there (each its own kit).
+  beforeDelete: async (d) => {
+    if (d.parentKitId) return null;
+    const n = await TrainingKit.count({ where: { parentKitId: d.kitId } });
+    return n ? { status: 409, message: 'The kit has levels', messageAr: `للحقيبة ${n === 1 ? 'مستوى آخر' : `${n} مستويات أخرى`} — احذفها أولًا، فالمستوى الأول هو الحقيبة الأصلية` } : null;
+  },
+  // Levels: the other levels of the kit (number, topic, status) — every
+  // screen shows them together.
+  extraFull: async (d) => {
+    if (!d.parentKitId && !d.levelNo) return null;
+    const rows = await TrainingKit.findAll({
+      where: { [Op.or]: [{ kitId: rootIdOf(d) }, { parentKitId: rootIdOf(d) }] },
+      attributes: ['kitId', 'kitNumber', 'levelNo', 'groupNumber', 'levelTopic', 'levelName', 'title', 'status', 'currentVersion', 'approvedVersion', 'approvedAt'],
+      order: [['levelNo', 'ASC']]
+    });
+    return { levels: rows.map(r => ({ id: r.kitId, kitId: r.kitId, label: fmtKitNo(r), levelNo: r.levelNo, levelTopic: r.levelTopic, levelTopicAr: LEVEL_TOPIC_AR[r.levelTopic] || null, levelName: r.levelName, title: r.title, status: r.status, currentVersion: r.currentVersion, approvedVersion: r.approvedVersion, approvedAt: r.approvedAt, current: r.kitId === d.kitId })) };
+  },
+  // The reviewer chosen for one level (or version) is the kit's: the other
+  // levels waiting now and every one sent later are held for them.
+  onClaimed: async ({ doc, target, holderName }) => {
+    const rootId = rootIdOf(doc);
+    await TrainingKit.update({ groupReviewBy: target, groupReviewName: holderName || null }, { where: { kitId: rootId } });
+    await TrainingKit.update(reviewHold(target, holderName), { where: { [Op.or]: [{ kitId: rootId }, { parentKitId: rootId }], status: 'pm_review', reviewLockBy: null } });
+  },
+  onReleased: async ({ doc, stage }) => {
+    const rootId = rootIdOf(doc);
+    await TrainingKit.update({ groupReviewBy: null, groupReviewName: null }, { where: { kitId: rootId } });
+    await TrainingKit.update({ reviewLockBy: null, reviewLockName: null, reviewLockAt: null, reviewLockVia: null }, { where: { [Op.or]: [{ kitId: rootId }, { parentKitId: rootId }], status: 'pm_review', reviewLockBy: stage } });
+  },
+  onSubmitted: async ({ doc, transaction }) => {
+    const root = doc.parentKitId ? await TrainingKit.findByPk(doc.parentKitId, { attributes: ['groupReviewBy', 'groupReviewName'], transaction }) : doc;
+    if (root?.groupReviewBy) await doc.update(reviewHold(root.groupReviewBy, root.groupReviewName), { transaction });
+  },
   // Sent again after an activity conversion with changes → done.
   onEvent: (type, { doc }) => {
     if (type !== 'submitted' || !doc.activityNote || !doc.activityNote.changes || doc.activityNote.resentAt) return;
@@ -126,6 +222,11 @@ const flow = createReviewFlow({
       const row = byId.get(im.fileId);
       if (row) add(`المرفقات/المحتوى العلمي التدريبي/الصور/اليوم ${i + 1} - ${safeName(row.name)}`, row.content);
     }));
+    // The possible final looks of the product («منتج نهائي بأشكال مختلفة»).
+    (data.variants?.enabled ? data.variants.designs || [] : []).forEach((x, i) => {
+      const row = x && byId.get(x.fileId);
+      if (row) add(`الأشكال النهائية للمنتج/شكل ${i + 1} - ${safeName(row.name)}`, row.content);
+    });
     // The media form's ad images and the finance form's quotations.
     (data.forms?.media?.images || []).forEach(im => {
       const row = byId.get(im.fileId);
@@ -197,9 +298,9 @@ const activityFor = (role) => async (req, res) => {
     }
     const name = d.title || 'حقيبة تدريبية';
     sendMail('الحقائب التدريبية', d.author?.email, `حُوّلت حقيبتك إلى حقيبة أنشطة — ${name}`,
-      `<p>مرحباً ${esc(d.author?.name)}،</p><p>حوّل <b>${esc(reviewer.name)}</b> حقيبتك <b>«${esc(name)}»</b> (${fmtKitNo(d.kitNumber)}) إلى <b>حقيبة أنشطة</b> أثناء مراجعتها.</p>
+      `<p>مرحباً ${esc(d.author?.name)}،</p><p>حوّل <b>${esc(reviewer.name)}</b> حقيبتك <b>«${esc(name)}»</b> (${fmtKitNo(d)}) إلى <b>حقيبة أنشطة</b> أثناء مراجعتها.</p>
        ${commentBox('السبب:', reason)}${changes ? `${commentBox('التعديلات المطلوبة قبل الاعتماد:', changes)}<p>أُعيدت الحقيبة إليك: عدّلها ثم أعد إرسالها — لا تُعتمد قبل إجراء هذه التعديلات.</p>` : '<p>تستمر مراجعة الحقيبة كحقيبة أنشطة.</p>'}<p>تجد التفاصيل في «الحقائب التدريبية» بلوحة الموظف.</p>`);
-    console.log(`kits ${fmtKitNo(d.kitNumber)} converted to an activity kit by ${role}${changes ? ' (returned for changes)' : ''}`);
+    console.log(`kits ${fmtKitNo(d)} converted to an activity kit by ${role}${changes ? ' (returned for changes)' : ''}`);
     const fresh = await TrainingKit.findByPk(d.kitId);
     res.json({ ok: true, status: fresh.status, category: fresh.category, activityNote: fresh.activityNote, messageAr: changes ? 'حُوّلت إلى حقيبة أنشطة وأُعيدت لمُعدّها لإجراء التعديلات' : 'حُوّلت إلى حقيبة أنشطة وأُبلغ مُعدّها' });
   } catch (err) {
@@ -263,24 +364,39 @@ const adminSaveEditWindow = async (req, res) => {
 // The employee, as they type: POST /mine/:id/marketing-check { name }.
 const myMarketingCheck = async (req, res) => {
   try {
-    const d = await TrainingKit.findOne({ where: { kitId: req.params.id, employeeId: req.employee.employeeId }, attributes: ['kitId'] });
+    const d = await TrainingKit.findOne({ where: { kitId: req.params.id, employeeId: req.employee.employeeId }, attributes: ['kitId', 'parentKitId', 'levelNo'] });
     if (!d) return res.status(404).json({ message: 'Not found', messageAr: 'الحقيبة غير موجودة' });
-    const r = await checkName(String(req.body?.name || '').slice(0, 200), d.kitId);
+    const r = await checkName(String(req.body?.name || '').slice(0, 200), await groupIds(d));
     res.json({ ...r, message: blockMessage(r) });
   } catch (err) { console.error('kits marketing check:', err); res.status(500).json({ message: 'Server error' }); }
 };
 // The reviewers (project manager, manager): the kit's current name.
 const reviewMarketingCheck = async (req, res) => {
   try {
-    const d = await TrainingKit.findByPk(req.params.id, { attributes: ['kitId', 'data'] });
+    const d = await TrainingKit.findByPk(req.params.id, { attributes: ['kitId', 'parentKitId', 'levelNo', 'data'] });
     if (!d) return res.status(404).json({ message: 'Not found', messageAr: 'الحقيبة غير موجودة' });
-    const r = await checkName(d.data?.card?.marketingName, d.kitId);
+    const r = await checkName(d.data?.card?.marketingName, await groupIds(d));
     res.json({ ...r, message: blockMessage(r) });
   } catch (err) { console.error('kits marketing check:', err); res.status(500).json({ message: 'Server error' }); }
 };
 
+// PATCH /mine/:id/level { topic, name } — the level's topic / name (the author).
+const myLevel = async (req, res) => {
+  try {
+    const d = await TrainingKit.findOne({ where: { kitId: req.params.id, employeeId: req.employee.employeeId } });
+    if (!d || !d.levelNo) return res.status(404).json({ message: 'Not found', messageAr: 'المستوى غير موجود' });
+    const b = req.body || {};
+    const topic = String(b.levelTopic || b.topic || '');
+    if (!LEVEL_TOPICS.includes(topic)) return res.status(400).json({ message: 'Invalid topic', messageAr: 'اختر مجال المستوى' });
+    const name = String(b.levelName != null ? b.levelName : b.name || '').trim().slice(0, 150) || null;
+    if (topic === 'other' && !name) return res.status(400).json({ message: 'Name the level', messageAr: 'اكتب اسم المستوى عند اختيار «أخرى»' });
+    await d.update({ levelTopic: topic, levelName: name });
+    res.json({ ok: true, ...levelMeta(d), label: fmtKitNo(d) });
+  } catch (err) { console.error('kits level:', err); res.status(500).json({ message: 'Server error' }); }
+};
+
 module.exports = {
-  ...flow, pmStatus, requirePM, adminSettings, adminSaveSettings,
+  ...flow, pmStatus, requirePM, adminSettings, adminSaveSettings, myLevel, LEVEL_TOPIC_AR,
   pmActivity: activityFor('pm'), adminActivity: activityFor('manager'), myActivitySeen, myActivityCount, myWithdrawalSeen,
   adminEditWindow, adminSaveEditWindow, myMarketingCheck, reviewMarketingCheck
 };

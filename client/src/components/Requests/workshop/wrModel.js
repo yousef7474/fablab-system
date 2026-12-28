@@ -93,7 +93,7 @@ export const newWorkshopRequestData = (kit, employee) => {
   const s = blankState();
   s.kit = {
     kitId: kit.id || kit.kitId,
-    kitNo: fmtKitNo(kit.number != null ? kit.number : kit.kitNumber),
+    kitNo: fmtKitNo(kit),
     kitTitle: kit.title || '',
     approvedVersion: kit.approvedVersion || ''
   };

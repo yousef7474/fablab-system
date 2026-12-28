@@ -48,7 +48,7 @@ const ymd = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStar
 export const examplePlanData = (employee, kit) => {
   const { quarter, year } = nextQuarter();
   const m1 = 3 * quarter - 2; const m2 = m1 + 1; const m3 = m1 + 2;
-  const kitNo = kit ? fmtKitNo(kit.number != null ? kit.number : kit.kitNumber) : '';
+  const kitNo = kit ? fmtKitNo(kit) : '';
   const head = employee?.name || '';
   const p1 = [ymd(year, m2, 10), ymd(year, m2, 13)];
   const openDay = ymd(year, m3, 14);

@@ -61,7 +61,7 @@ const logo = (name) => {
   return _logoCache[name];
 };
 
-const fmtKitNo = (n) => (n == null ? 'TK-—' : `TK-${String(n).padStart(3, '0')}`);
+const { fmtKitNo } = require('./kitNo'); // TK-002 / TK-002.3 (a level)
 
 const STATUS_AR = {
   draft: 'مسودة',
@@ -169,6 +169,9 @@ const renderKitDocument = ({ kit, version, data, author, images = {}, files = {}
   };
 
   const days = num(c.days); const hours = num(c.hours);
+  // «امتداد الأيام» (optional): other day counts the kit can run over.
+  const flexDays = c.flexDays && c.flexDays.enabled ? (c.flexDays.options || []).map(Number).filter(n => Number.isInteger(n) && n > 0) : [];
+  const flexOn = flexDays.length > 0;
   const pmin = num(c.partMin); const pmax = num(c.partMax); const gs = num(c.groupSize);
   const groups = (p) => (gs && p ? Math.ceil(p / gs) : null);
   const cp = num(c.costPerson) || 0; const cg = num(c.costGroup) || 0;
@@ -206,6 +209,7 @@ const renderKitDocument = ({ kit, version, data, author, images = {}, files = {}
       ${row('عدد المشاركين', has(c.partMin) || has(c.partMax) ? `${esc(c.partMin || '—')} – ${esc(c.partMax || '—')} مشاركًا${has(c.partNote) ? `<br><small>${esc(c.partNote)}</small>` : ''}` : dash(''))}
       ${row('تقسيم المشاركين', gs || has(c.groupNote) ? `${gs ? `${esc(gs)} مشاركين في كل مجموعة${pmax ? ` — ${ar(groups(pmax), GROUPS)} عند الحد الأعلى` : ''}` : ''}${has(c.groupNote) ? `${gs ? '<br>' : ''}<small>${esc(c.groupNote)}</small>` : ''}` : dash(''))}
       ${row('المدة', days && hours ? `${ar(days, DAYS)} × ${ar(hours, HOURS)} يوميًا = ${ar(days * hours, HOURS)} تدريبية` : dash(''))}
+      ${flexOn ? row('امتداد الأيام', `يمكن تقديمها على ${flexDays.map(n => ar(n, DAYS)).join(' أو ')}${has(c.flexDays.note) ? `<br><small>${multiline(c.flexDays.note)}</small>` : ''}`) : ''}
       ${row('شروط الالتحاق', dash(c.prereq))}
       ${row('تكلفة المستهلكات', cp || cg ? `${cp ? `${fmt(cp)} ر.س لكل مشارك` : ''}${cp && cg ? ' + ' : ''}${cg ? `${fmt(cg)} ر.س لكل مجموعة` : ''}
         ${cost(pmin) != null ? `<br><small>الإجمالي عند الحد الأدنى: ${fmt(cost(pmin))} ر.س</small>` : ''}
@@ -219,11 +223,19 @@ const renderKitDocument = ({ kit, version, data, author, images = {}, files = {}
     ${objectivesHtml(c)}`;
 
   const imgs = (d.images || []).filter(im => im.fileId);
+  // «منتج نهائي بأشكال مختلفة»: same content, the final product's look differs.
+  const vr = d.variants && d.variants.enabled ? d.variants : null;
+  const looks = vr ? (vr.designs || []).filter(x => x && x.fileId) : [];
+  const variantsHtml = vr ? `
+    <h3>الأشكال النهائية الممكنة للمنتج</h3>
+    <p>تُنفَّذ الحقيبة بالمحتوى نفسه، ويختلف المنتج النهائي في شكله الخارجي أو ألوانه فقط.${has(vr.note) ? `<br><small>${multiline(vr.note)}</small>` : ''}</p>
+    ${looks.length ? `<div class="imgs">${looks.map((x, i) => `<figure>${images[x.fileId] ? `<img src="${images[x.fileId]}" alt="">` : '<div class="noimg">الصورة غير متاحة</div>'}<figcaption><b>شكل ${i + 1}</b> ${esc(x.caption || '')}</figcaption></figure>`).join('')}</div>` : '<p class="nil">لم تُرفع تصاميم بعد.</p>'}` : '';
   const sec2 = `
     ${table(['رقم', 'اسم المخرج', 'النوع', 'الوصف المختصر', 'العدد', 'الملكية'], outputs.map((o, i) => `<tr><td class="code">م${i + 1}</td><td>${dash(o.name)}</td><td>${dash(o.type)}</td><td>${dash(o.desc)}</td><td>${dash(o.count)}</td><td>${dash(o.owner)}</td></tr>`))}
     ${measuresHtml()}
     <h3>الصور المرجعية للمخرجات التقنية</h3>
-    ${imgs.length ? `<div class="imgs">${imgs.map(im => `<figure>${images[im.fileId] ? `<img src="${images[im.fileId]}" alt="">` : '<div class="noimg">الصورة غير متاحة</div>'}<figcaption><b>${esc(outCode(im.outputId) || '—')}</b> ${esc(im.caption || '')}</figcaption></figure>`).join('')}</div>` : '<p class="nil">لا توجد صور مرجعية.</p>'}`;
+    ${imgs.length ? `<div class="imgs">${imgs.map(im => `<figure>${images[im.fileId] ? `<img src="${images[im.fileId]}" alt="">` : '<div class="noimg">الصورة غير متاحة</div>'}<figcaption><b>${esc(outCode(im.outputId) || '—')}</b> ${esc(im.caption || '')}</figcaption></figure>`).join('')}</div>` : '<p class="nil">لا توجد صور مرجعية.</p>'}
+    ${variantsHtml}`;
 
   const sec3 = table(['اليوم', 'ماذا سنتعلم اليوم؟', 'المحاور', 'الأهداف المرتبطة', 'المخرجات المرتبطة', 'التنفيذ والمدة', 'التحقق'],
     (d.plan || []).map((p, i) => `<tr><td class="code">${i + 1}</td><td>${dash(p.learn)}</td><td>${dash(p.topics)}</td><td>${(p.objectives || []).map(objCode).filter(Boolean).join('، ') || '—'}</td><td>${(p.outputs || []).map(outCode).filter(Boolean).join('، ') || '—'}</td><td>${dash(p.execution)}</td><td>${dash(p.verify)}</td></tr>`), 'plan');
@@ -273,7 +285,9 @@ const renderKitDocument = ({ kit, version, data, author, images = {}, files = {}
       <li class="${manual.trainerReady ? 'ok' : ''}">${manual.trainerReady ? '☑' : '☐'} يمكن لمدرب متخصص تنفيذ البرنامج من الحقيبة مباشرة</li>
     </ul>`;
 
-  const chips = [c.type, c.level ? `${c.level}${has(c.sublevel) ? ` ${c.sublevel}` : ''}` : '', days && hours ? `${ar(days, DAYS)} × ${ar(hours, HOURS)}` : '',
+  const LEVEL_AR = { design: 'التصميم', fabrication: 'التصنيع', programming: 'البرمجة', calculations: 'الحسابات', soldering: 'التلحيم', electronics: 'الإلكترونيات', other: 'أخرى' };
+  const levelChip = kit && kit.levelNo ? `المستوى ${kit.levelNo}${kit.levelTopic ? ` · ${kit.levelName || LEVEL_AR[kit.levelTopic] || ''}` : ''}` : '';
+  const chips = [levelChip, c.type, c.level ? `${c.level}${has(c.sublevel) ? ` ${c.sublevel}` : ''}` : '', days && hours ? `${ar(days, DAYS)} × ${ar(hours, HOURS)}` : '',
     num(c.ageMin) != null && num(c.ageMax) != null ? `من ${c.ageMin} إلى ${c.ageMax} سنة` : '', c.delivery, c.language].filter(Boolean);
   const fablab = logo('fablab.png'); const found = logo('found.png');
   const statusText = version
@@ -282,14 +296,14 @@ const renderKitDocument = ({ kit, version, data, author, images = {}, files = {}
 
   return `<!DOCTYPE html>
 <html dir="rtl" lang="ar"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(c.name || 'حقيبة تدريبية')} — ${fmtKitNo(kit?.kitNumber)}</title>
+<title>${esc(c.name || 'حقيبة تدريبية')} — ${fmtKitNo(kit || null)}</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
 <style>${DOC_CSS}</style></head>
 <body><div class="page">
   <header class="band">
     <div class="top">
       <div class="logos">${fablab ? `<img src="${fablab}" alt="FabLab">` : ''}${found ? `<img src="${found}" alt="">` : ''}</div>
-      <div class="meta">${fmtKitNo(kit?.kitNumber)}<br>${version ? `الإصدار ${version.versionNumber}` : 'مسودة'}${version?.submittedAt ? ` · ${esc(fmtDate(version.submittedAt))}` : ''}</div>
+      <div class="meta">${fmtKitNo(kit || null)}<br>${version ? `الإصدار ${version.versionNumber}` : 'مسودة'}${version?.submittedAt ? ` · ${esc(fmtDate(version.submittedAt))}` : ''}</div>
     </div>
     <h1>${esc(c.name || 'برنامج تدريبي بلا اسم')}</h1>
     ${has(c.description) ? `<p class="desc">${multiline(c.description)}</p>` : ''}
@@ -327,8 +341,8 @@ const renderKitPart = ({ kit, version, data, images = {}, files = {}, author, pa
     const fin = (d.forms && d.forms.finance) || {};
     return renderFinanceDocument({
       req: { requestNumber: null, status: kit?.status }, version, author, files,
-      data: { ...fin, header: { ...(fin.header || {}), kitNo: fmtKitNo(kit?.kitNumber), kitTitle: c.name || '' } },
-      asKit: { label: meta.label, no: fmtKitNo(kit?.kitNumber) }
+      data: { ...fin, header: { ...(fin.header || {}), kitNo: fmtKitNo(kit || null), kitTitle: c.name || '' } },
+      asKit: { label: meta.label, no: fmtKitNo(kit || null) }
     });
   }
   const participant = audience === 'participant';
@@ -347,7 +361,7 @@ const renderKitPart = ({ kit, version, data, images = {}, files = {}, author, pa
   <header class="band part">
     <div class="top">
       <div class="logos">${fablab ? `<img src="${fablab}" alt="FabLab">` : ''}${found ? `<img src="${found}" alt="">` : ''}</div>
-      <div class="meta">${fmtKitNo(kit?.kitNumber)}${forParticipant ? '' : `<br>${version ? `الإصدار ${version.versionNumber}` : 'مسودة'}`}</div>
+      <div class="meta">${fmtKitNo(kit || null)}${forParticipant ? '' : `<br>${version ? `الإصدار ${version.versionNumber}` : 'مسودة'}`}</div>
     </div>
     <h1>${esc(meta.label)}</h1>
     <p class="desc">${esc(c.name || 'برنامج تدريبي بلا اسم')}</p>

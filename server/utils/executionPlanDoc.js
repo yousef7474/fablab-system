@@ -82,7 +82,7 @@ const MEDIA_SIGNERS = [
   { role: 'الإعلام', name: 'أ. دانة الدوسري' },
   { role: 'مشاريع المؤسسة', name: 'أ. لولوة عادل' }
 ];
-const fmtKitNo = (n) => (n == null ? 'TK-—' : `TK-${String(n).padStart(3, '0')}`);
+const { fmtKitNo } = require('./kitNo'); // TK-002 / TK-002.3 (a level)
 const fmtFinanceNo = (n) => (n == null ? 'FR-—' : `FR-${String(n).padStart(3, '0')}`);
 const num = (v) => (v === '' || v == null || !isFinite(+v) ? null : +v);
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
@@ -301,7 +301,7 @@ const renderPlanDocument = ({ plan, version, data, author, files = {}, images = 
     const x = obj(t[key]);
     const st = blockState(t, key, live);
     let body = '';
-    if (key === 'content' && has(x.kitId)) body = linkedLine('🎒', 'الحقيبة التدريبية', x.kitNo || fmtKitNo(st.linked?.number), st.linked?.title || x.kitTitle, st.linked, false);
+    if (key === 'content' && has(x.kitId)) body = linkedLine('🎒', 'الحقيبة التدريبية', x.kitNo || fmtKitNo(st.linked || null), st.linked?.title || x.kitTitle, st.linked, false);
     if (key === 'finance' && has(x.requestId)) body = linkedLine('🧾', 'طلب الصرف المالي', x.requestNo || fmtFinanceNo(st.linked?.number), st.linked?.title || x.requestTitle, st.linked, true);
     if (key === 'media' && has(x.requestId)) {
       const l = st.linked;

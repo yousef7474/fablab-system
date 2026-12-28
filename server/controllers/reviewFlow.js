@@ -73,6 +73,18 @@
 //                          attach(doc, transaction) → the final data, after
 //                          copying files to the new doc (before version 1 is
 //                          frozen). The manager is told after the commit.
+//   label(d)             — optional: the document's number as shown (the
+//                          training kit's levels: TK-002.3); default fmtNo(n)
+//   beforeCreate(req, t) — optional async, inside the create transaction:
+//                          → { cols, noNumber } more columns for the new
+//                          document, and noNumber = no number of its own (a
+//                          kit's level). Throw status + messageAr to refuse.
+//   beforeDelete(doc)    — optional async → { status, messageAr } refuses the
+//                          delete (the employee's or the manager's)
+//   onClaimed(o) / onReleased(o) — optional (directManager), after the review
+//                          hold is taken ({ doc, target, holderName, via }) or
+//                          let go ({ doc, stage })
+//   extraFull(doc)       — optional async → more fields for the full view
 //   w                    — the wording; w.m = masculine noun (الطلب)
 const path = require('path');
 const sgMail = require('@sendgrid/mail');
@@ -166,6 +178,7 @@ const createReviewFlow = (cfg) => {
   const CLAIM_MSG = `اختر أولًا من ${g('يراجعها', 'يراجعه')}: «أراجعها أنا» أو التحويل للطرف الآخر`;
   const refuse = (status, message, messageAr, code) => Object.assign(new Error(message), { status, messageAr, code });
 
+  const noOf = (d) => (cfg.label ? cfg.label(d) : fmtNo(d[NO]));
   const assignNumber = (transaction) => sequelize.query(
     `SELECT COALESCE(MAX("${NO}"), 0) + 1 AS next FROM ${table}`, { transaction }
   ).then(([rows]) => Number(rows?.[0]?.next) || 1);
@@ -174,6 +187,7 @@ const createReviewFlow = (cfg) => {
   const summary = (d) => ({
     id: d[ID],
     number: d[NO],
+    label: noOf(d),
     [ID]: d[ID],
     [NO]: d[NO],
     title: d.title,
@@ -197,8 +211,8 @@ const createReviewFlow = (cfg) => {
     where: { [ID]: id }, attributes: ['fileId', 'kind', 'name', 'mime', 'size', 'createdAt'], order: [['createdAt', 'ASC']]
   });
   const full = async (d, { withDraft = true } = {}) => {
-    const [vs, fs] = await Promise.all([versions(d[ID]), filesMeta(d[ID])]);
-    return { ...summary(d), data: withDraft ? d.data : undefined, versions: vs, files: fs };
+    const [vs, fs, more] = await Promise.all([versions(d[ID]), filesMeta(d[ID]), cfg.extraFull ? cfg.extraFull(d) : null]);
+    return { ...summary(d), ...(more || {}), data: withDraft ? d.data : undefined, versions: vs, files: fs };
   };
 
   // Files the data refers to: rows, images as data URLs, name/size.
@@ -252,7 +266,7 @@ const createReviewFlow = (cfg) => {
       used.add(q);
       out.file(q, content);
     };
-    const base = `${fmtNo(d[NO])} - ${safeName(d.title || w.a)}${picked.version ? ` - v${picked.version.versionNumber}` : ''}`;
+    const base = `${noOf(d)} - ${safeName(d.title || w.a)}${picked.version ? ` - v${picked.version.versionNumber}` : ''}`;
     add(`${base}.html`, render({ doc: d, version: picked.version, data, author, images, files, extra }));
     add('data.json', JSON.stringify(data, null, 2));
     zip({ data, byId, add, safeName, extra, renderPart: (part, audience) => render({ doc: d, version: picked.version, data, author, images, files, extra, part, audience }) });
@@ -295,18 +309,23 @@ const createReviewFlow = (cfg) => {
       if (data && JSON.stringify(data).length > MAX_DATA_CHARS) return bad(res, 413, 'Data too large', `بيانات ${w.the} كبيرة جدًا`);
       const d = await sequelize.transaction(async (transaction) => {
         await sequelize.query(`SELECT pg_advisory_xact_lock(hashtext('${lock}'))`, { transaction });
-        const number = await assignNumber(transaction);
+        const pre = cfg.beforeCreate ? await cfg.beforeCreate(req, transaction) : null;
+        const number = pre?.noNumber ? null : await assignNumber(transaction);
         return Doc.create({
           [NO]: number,
           employeeId: req.employee.employeeId,
           title: titleOf(data, req.employee),
           data,
           ...extra(data),
+          ...(pre?.cols || {}),
           completion: Math.max(0, Math.min(100, Number(req.body?.completion) || 0))
         }, { transaction });
       });
       res.status(201).json(await full(d));
-    } catch (err) { fail(res, 'myCreate')(err); }
+    } catch (err) {
+      if (err && err.status && err.messageAr) return bad(res, err.status, err.message || 'Refused', err.messageAr);
+      fail(res, 'myCreate')(err);
+    }
   };
 
   const myGet = async (req, res) => {
@@ -341,12 +360,16 @@ const createReviewFlow = (cfg) => {
     try {
       const d = await mine(req);
       if (!d) return notFound(res);
+      if (cfg.beforeDelete) {
+        const no = await cfg.beforeDelete(d);
+        if (no) return bad(res, no.status || 409, no.message || 'Refused', no.messageAr);
+      }
       // Types with an archive (training kits): any of them, approved or
       // not, goes to the employee's «المحذوفة» and can be restored.
       if (cfg.trash) {
         await d.update({ deletedBy: 'employee' });
         await d.destroy();
-        console.log(`${w.logTag} ${fmtNo(d[NO])} (${d[ID]}) moved to the archive by employee ${req.employee.employeeId}`);
+        console.log(`${w.logTag} ${noOf(d)} (${d[ID]}) moved to the archive by employee ${req.employee.employeeId}`);
         return res.json({ ok: true, archived: true });
       }
       if (d.currentVersion > 0) return bad(res, 409, 'Already submitted', `لا يمكن حذف ${w.one} سبق ${g('إرسالها', 'إرساله')} للمراجعة`);
@@ -378,7 +401,7 @@ const createReviewFlow = (cfg) => {
       if (!d || !d.deletedAt) return notFound(res);
       await d.restore();
       await d.update({ deletedBy: null });
-      console.log(`${w.logTag} ${fmtNo(d[NO])} (${d[ID]}) restored by employee ${req.employee.employeeId}`);
+      console.log(`${w.logTag} ${noOf(d)} (${d[ID]}) restored by employee ${req.employee.employeeId}`);
       res.json({ ok: true, ...summary(d) });
     } catch (err) { fail(res, 'myRestore')(err); }
   };
@@ -476,7 +499,7 @@ const createReviewFlow = (cfg) => {
       }
       const name = d.title || w.a;
       sendMail(w.mailTag, pm.email, `${w.a} للمراجعة — ${name}`,
-        `<p>مرحباً ${esc(pm.name)}،</p><p>أرسل <b>${esc(req.employee.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])} — الإصدار ${versionNumber}) لمراجعتك.</p>
+        `<p>مرحباً ${esc(pm.name)}،</p><p>أرسل <b>${esc(req.employee.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (${noOf(d)} — الإصدار ${versionNumber}) لمراجعتك.</p>
          ${commentBox('ما الذي تغيّر في هذا الإصدار:', note)}<p>افتحي «لوحة إدارة المشاريع» من لوحة الموظف ${g('لمراجعتها', 'لمراجعته')}.</p>${direct
         ? `<p style="color:#64748b;font-size:13px">${w.the} ${g('متاحة', 'متاح')} للمدير أيضًا: عند ${g('فتحها', 'فتحه')} تختارين ${g('مراجعتها', 'مراجعته')} بنفسك أو ${g('تحويلها', 'تحويله')} للمدير.</p>` : ''}`);
       res.json(await full(d));
@@ -494,14 +517,14 @@ const createReviewFlow = (cfg) => {
     Notification.create({
       audience: 'manager', type: `${w.logTag}_submitted`, tone: 'info', actorName, employeeId: d.employeeId,
       title: `${verb} — ${name}`.slice(0, 300),
-      body: `${fmtNo(d[NO])} — الإصدار ${versionNumber}.${cfg.managerEdit ? ' أكمل البنود الخاصة بالمدير ثم اعتمده.' : ''}${note ? ` ${issuedVia ? '' : 'ما تغيّر: '}${note}` : ''}`
+      body: `${noOf(d)} — الإصدار ${versionNumber}.${cfg.managerEdit ? ' أكمل البنود الخاصة بالمدير ثم اعتمده.' : ''}${note ? ` ${issuedVia ? '' : 'ما تغيّر: '}${note}` : ''}`
     }).catch(() => {});
     Admin.findAll({ where: { role: 'manager', isActive: true }, attributes: ['email', 'fullName'] }).then(ms => {
       const to = ms.map(x => x.email).filter(Boolean);
       if (!to.length) return;
       const intro = issuedVia
-        ? `<p>صدر ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])}) تلقائيًا من ${esc(issuedVia)} الذي ${g('أرسلته', 'أرسله')} <b>${esc(actorName || '')}</b>، لمراجعتك واعتمادك.</p>`
-        : `<p>أرسل <b>${esc(actorName)}</b> ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])} — الإصدار ${versionNumber}) لمراجعتك واعتمادك.</p>`;
+        ? `<p>صدر ${w.the_} <b>«${esc(name)}»</b> (${noOf(d)}) تلقائيًا من ${esc(issuedVia)} الذي ${g('أرسلته', 'أرسله')} <b>${esc(actorName || '')}</b>، لمراجعتك واعتمادك.</p>`
+        : `<p>أرسل <b>${esc(actorName)}</b> ${w.the_} <b>«${esc(name)}»</b> (${noOf(d)} — الإصدار ${versionNumber}) لمراجعتك واعتمادك.</p>`;
       sendMail(w.mailTag, to, `${w.a} للمراجعة — ${name}`,
         `${intro}${issuedVia ? commentBox('ملاحظة:', note) : commentBox('ما الذي تغيّر في هذا الإصدار:', note)}${cfg.managerEdit ? `<p>${w.managerEditNote || ''}</p>` : ''}<p>افتح «الاعتمادات والطلبات» في لوحة المدير ${g('لمراجعتها', 'لمراجعته')}.</p>`);
     }).catch(() => {});
@@ -613,16 +636,19 @@ const createReviewFlow = (cfg) => {
         }
         return bad(res, 409, 'Not waiting for review', `${w.the} ${g('ليست', 'ليس')} بانتظار المراجعة`);
       }
-      console.log(`${w.logTag} ${fmtNo(d[NO])} review held by ${target}${handOver ? ` (handed over by ${stage}: ${me})` : ` (${me})`}`);
+      console.log(`${w.logTag} ${noOf(d)} review held by ${target}${handOver ? ` (handed over by ${stage}: ${me})` : ` (${me})`}`);
+      if (cfg.onClaimed) {
+        try { await cfg.onClaimed({ doc: fresh, target, holderName, via: handOver ? me : null }); } catch (e) { log('onClaimed', e); }
+      }
       if (handOver) {
-        const title = `حوّل ${me} إليك ${w.the} ${fmtNo(d[NO])} للمراجعة`;
+        const title = `حوّل ${me} إليك ${w.the} ${noOf(d)} للمراجعة`;
         const body = `«${d.title || w.a}» — إعداد ${d.author?.name || 'الموظف'}`;
         try {
           await Notification.create({ audience: target, type: 'kit_transfer', title: title.slice(0, 300), body, employeeId: d.employeeId, actorName: me, tone: 'info' });
         } catch (e) { console.error(`${w.logTag} transfer notification failed:`, e.message); }
         if (pm?.email) {
           sendMail(w.mailTag, pm.email, `${w.a} ${g('محوّلة', 'محوّل')} إليك للمراجعة — ${d.title || w.a}`,
-            `<p>مرحباً ${esc(pm.name)}،</p><p>حوّل <b>${esc(me)}</b> ${w.the_} <b>«${esc(d.title || w.a)}»</b> (${fmtNo(d[NO])}) إليك ${g('لمراجعتها', 'لمراجعته')}.</p><p>افتحي «لوحة إدارة المشاريع» من لوحة الموظف.</p>`);
+            `<p>مرحباً ${esc(pm.name)}،</p><p>حوّل <b>${esc(me)}</b> ${w.the_} <b>«${esc(d.title || w.a)}»</b> (${noOf(d)}) إليك ${g('لمراجعتها', 'لمراجعته')}.</p><p>افتحي «لوحة إدارة المشاريع» من لوحة الموظف.</p>`);
         }
       }
       res.json({ ...(await full(fresh, { withDraft: false })), ...holdFor(fresh, stage) });
@@ -636,7 +662,10 @@ const createReviewFlow = (cfg) => {
       const [n] = await Doc.update(unlock, { where: { [ID]: req.params.id, status: 'pm_review', reviewLockBy: stage } });
       const d = await reviewDoc(req.params.id);
       if (!d) return notFound(res);
-      if (n) console.log(`${w.logTag} ${fmtNo(d[NO])} review hold released by ${stage}`);
+      if (n) console.log(`${w.logTag} ${noOf(d)} review hold released by ${stage}`);
+      if (n && cfg.onReleased) {
+        try { await cfg.onReleased({ doc: d, stage }); } catch (e) { log('onReleased', e); }
+      }
       res.json({ ...(await full(d, { withDraft: false })), ...holdFor(d, stage) });
     } catch (err) { fail(res, 'release')(err); }
   };
@@ -785,7 +814,7 @@ const createReviewFlow = (cfg) => {
       const how = isDirect ? ' مباشرةً دون المرور بإدارة المشاريع' : '';
       if (dec.decision === 'approved') {
         sendMail(w.mailTag, to, `${g('اعتُمدت', 'اعتُمد')} ${w.the_} — ${name}`,
-          `<p>اعتمد <b>${esc(reviewer.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])} — الإصدار ${d.currentVersion}) اعتمادًا نهائيًا${how}.</p>${commentBox('ملاحظة:', dec.comment)}${typeof w.approvedNote === 'function' ? w.approvedNote(d) : (w.approvedNote || '')}`);
+          `<p>اعتمد <b>${esc(reviewer.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (${noOf(d)} — الإصدار ${d.currentVersion}) اعتمادًا نهائيًا${how}.</p>${commentBox('ملاحظة:', dec.comment)}${typeof w.approvedNote === 'function' ? w.approvedNote(d) : (w.approvedNote || '')}`);
       } else {
         sendMail(w.mailTag, to, `مطلوب تعديل على ${w.the} — ${name}`,
           `<p>أعاد <b>${esc(reviewer.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (الإصدار ${d.currentVersion}) مع ملاحظات للتعديل:</p>${commentBox('الملاحظات:', dec.comment)}<p>${direct
@@ -839,9 +868,9 @@ const createReviewFlow = (cfg) => {
       const pm = mgrOnly ? null : await pmEmployee();
       const to = [...new Set([d.author?.email, pm?.email].filter(Boolean))];
       sendMail(w.mailTag, to, `سُحب اعتماد ${w.the} للتعديل — ${name}`,
-        `<p>سحب <b>${esc(reviewer.name)}</b> اعتماد ${w.the_} <b>«${esc(name)}»</b> (${fmtNo(d[NO])} — الإصدار المعتمد ${approvedVersion}) لملاحظات تحتاج إلى تعديل:</p>${commentBox('الملاحظات المطلوب تعديلها:', comment)}
+        `<p>سحب <b>${esc(reviewer.name)}</b> اعتماد ${w.the_} <b>«${esc(name)}»</b> (${noOf(d)} — الإصدار المعتمد ${approvedVersion}) لملاحظات تحتاج إلى تعديل:</p>${commentBox('الملاحظات المطلوب تعديلها:', comment)}
          <p>${g('أُعيدت', 'أُعيد')} ${w.the} إلى ${esc(d.author?.name || 'مُعدّها')}: ${g('عدّلها ثم أعد إرسالها', 'عدّله ثم أعد إرساله')} من «${w.tab}» في لوحة الموظف. لا ${g('تُستخدم', 'يُستخدم')} حتى ${g('تُعتمد', 'يُعتمد')} من جديد.</p>`);
-      console.log(`${w.logTag} ${fmtNo(d[NO])} approval (v${approvedVersion}) withdrawn by admin ${reviewer.id}`);
+      console.log(`${w.logTag} ${noOf(d)} approval (v${approvedVersion}) withdrawn by admin ${reviewer.id}`);
       const fresh = await reviewDoc(d[ID]);
       res.json({ ...(await full(fresh, { withDraft: false })), messageAr: `سُحب الاعتماد ${g('وأُعيدت', 'وأُعيد')} ${w.the} لمُعدّها مع ملاحظاتك` });
     } catch (err) {
@@ -894,10 +923,14 @@ const createReviewFlow = (cfg) => {
     try {
       const d = await Doc.findByPk(req.params.id);
       if (!d) return notFound(res);
+      if (cfg.beforeDelete) {
+        const no = await cfg.beforeDelete(d);
+        if (no) return bad(res, no.status || 409, no.message || 'Refused', no.messageAr);
+      }
       if (cfg.trash) await d.update({ deletedBy: 'manager' });
       await d.destroy();
       if (cfg.onDeleted) await cfg.onDeleted(d);
-      console.log(`${w.logTag} deleted ${fmtNo(d[NO])} (${d[ID]}) by admin ${req.admin.adminId}`);
+      console.log(`${w.logTag} deleted ${noOf(d)} (${d[ID]}) by admin ${req.admin.adminId}`);
       res.json({ ok: true });
     } catch (err) { fail(res, 'adminDelete')(err); }
   };

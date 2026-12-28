@@ -95,7 +95,7 @@ const EmployeePlansTab = ({ portalTarget, theme }) => {
           title: t.name, kind: 'برنامج تدريبي', section: data.header.section,
           startDate: t.phases[2]?.start, endDate: t.phases[2]?.end, days: 4, beneficiaries: 20,
           planId: id, planNo: PLAN_KIND.fmtNo(plan.number), targetId: t.id, targetName: t.name,
-          kitId: t.content.kitId, kitNo: t.content.kitNo || (kit ? fmtKitNo(kit.number) : ''), kitTitle: t.content.kitTitle
+          kitId: t.content.kitId, kitNo: t.content.kitNo || (kit ? fmtKitNo(kit) : ''), kitTitle: t.content.kitTitle
         });
         const { data: fr } = await employeeApi.post('/financial-requests/mine', { data: fd, completion: financeAnalyze(fd).pct });
         Object.assign(t.finance, { requestId: fr.id, requestNo: fmtFinanceNo(fr.number), requestTitle: fr.title || t.name });

@@ -103,7 +103,7 @@ const KitMediaScreen = ({ data, update, locked, api, kit, theme, focus, save, on
     <div ref={rootRef} className="tk tk-overlay" data-theme={theme} dir="rtl" lang="ar" role="dialog" aria-label="نموذج التصميم الإعلامي للحقيبة">
       <header className="tk-top">
         <button type="button" className="tk-btn ghost" onClick={onClose}>→ <span className="hide-sm">مرفقات الحقيبة</span></button>
-        <div className="tk-top-title"><b>📣 نموذج التصميم الإعلامي للحقيبة</b><span>{data.card.name || 'حقيبة تدريبية'} · <span className="mono">{fmtKitNo(kit.kitNumber)}</span></span></div>
+        <div className="tk-top-title"><b>📣 نموذج التصميم الإعلامي للحقيبة</b><span>{data.card.name || 'حقيبة تدريبية'} · <span className="mono">{fmtKitNo(kit)}</span></span></div>
         <span className="tk-sp" />
         <span className={`tk-save ${save.state === 'pending' ? 'pending' : save.state === 'error' ? 'err' : ''}`} role="status"><i aria-hidden="true" /><span className="hide-sm">{save.text}</span></span>
         <button type="button" className="tk-btn" onClick={onPrint}>🖨 <span className="hide-sm">معاينة وطباعة</span></button>

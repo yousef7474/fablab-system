@@ -4,6 +4,7 @@ import employeeApi from '../../config/employeeApi';
 import KitList, { KitFilters } from './KitList';
 import KitEditor from './KitEditor';
 import KitReview from './KitReview';
+import { AddLevelDialog } from './KitLevels';
 import { blankState, analyze } from './kitModel';
 import { exampleKitData, exampleImages } from './kitExample';
 import { errorText, uploadFile } from './kitApi';
@@ -22,6 +23,7 @@ const EmployeeKitsTab = ({ portalTarget, theme }) => {
   const [creating, setCreating] = useState(false);
   const [wrEditing, setWrEditing] = useState(null); // a workshop request started from an approved kit
   const [trash, setTrash] = useState([]);           // kits the employee deleted (restorable)
+  const [addLevelOf, setAddLevelOf] = useState(null); // «＋ مستوى»: a kit of the family
 
   const load = useCallback(async () => {
     try {
@@ -186,9 +188,15 @@ const EmployeeKitsTab = ({ portalTarget, theme }) => {
 
       {loading ? <div className="tk-doc-loading">جارٍ التحميل…</div> : (
         <KitList kits={shown} onOpen={filter === 'trash' ? restore : open}
+          onAddLevel={filter === 'trash' ? undefined : setAddLevelOf}
           cardAction={(k) => (filter === 'trash'
             ? <button type="button" className="tk-btn sm ok" onClick={() => restore(k)} title="استعادة الحقيبة">↩ استعادة</button>
-            : <button type="button" className="tk-btn sm ghost icon tk-card-del" onClick={() => remove(k)} aria-label={`حذف «${k.title || 'بلا اسم'}»`} title="حذف (تُنقل إلى المحذوفة)">🗑</button>)}
+            : (
+              <>
+                {!k.levelNo && <button type="button" className="tk-btn sm ghost" onClick={() => setAddLevelOf(k)} title="قسّم الحقيبة إلى مستويات (تصميم، تصنيع، برمجة…) — يُعتمد كل مستوى وحده">＋ مستوى</button>}
+                <button type="button" className="tk-btn sm ghost icon tk-card-del" onClick={() => remove(k)} aria-label={`حذف «${k.title || 'بلا اسم'}»`} title="حذف (تُنقل إلى المحذوفة)">🗑</button>
+              </>
+            ))}
           empty={{
           title: filter === 'trash' ? 'لا توجد حقائب محذوفة' : filter === 'all' ? 'لم تبدأ أي حقيبة بعد' : 'لا توجد حقائب في هذا التصنيف',
           text: filter === 'all' ? 'ابدأ حقيبة جديدة — تُحفظ تلقائيًا ويمكنك إكمالها لاحقًا. أو افتح حقيبة مثال مكتملة لترى طريقة التعبئة.' : '',
@@ -201,8 +209,14 @@ const EmployeeKitsTab = ({ portalTarget, theme }) => {
         }} />
       )}
 
+      {addLevelOf && (
+        <AddLevelDialog api={employeeApi} kit={addLevelOf} onClose={() => setAddLevelOf(null)}
+          onCreated={(full) => { setAddLevelOf(null); setViewing(null); setEditing(full); load(); }} />
+      )}
       {editing && (
-        <KitEditor api={employeeApi} kit={editing} portalTarget={portalTarget} theme={theme}
+        <KitEditor key={editing.kitId} api={employeeApi} kit={editing} portalTarget={portalTarget} theme={theme}
+          onOpenLevel={(l) => { setEditing(null); open({ ...l, kitId: l.kitId || l.id }); }}
+          onAddLevel={(k) => setAddLevelOf(k)}
           onClose={() => { setEditing(null); load(); }}
           onSubmitted={() => { setEditing(null); load(); }} />
       )}
@@ -210,8 +224,10 @@ const EmployeeKitsTab = ({ portalTarget, theme }) => {
         <KitReview api={employeeApi} scope="mine" kitId={viewing} portalTarget={portalTarget} theme={theme}
           onClose={() => { setViewing(null); load(); }}
           onEdit={(k) => openEditor(k.kitId)}
+          onOpenLevel={(l) => open({ ...l, kitId: l.kitId || l.id })}
           extraActions={(k) => (
             <>
+              <button type="button" className="tk-btn" onClick={() => setAddLevelOf(k)} title="أضف مستوى جديدًا لهذه الحقيبة (تصميم، تصنيع، برمجة…) — يُعتمد وحده">🧩 <span className="hide-sm">إضافة مستوى</span></button>
               <button type="button" className="tk-btn danger" onClick={() => remove(k)} title="تُنقل إلى «المحذوفة» ويمكن استعادتها">🗑 <span className="hide-sm">حذف</span></button>
               {k.approvedVersion > 0 && (
                 <button type="button" className="tk-btn primary" onClick={() => requestWorkshop(k)} disabled={creating} title="ورشة جديدة مبنية على هذه الحقيبة — تمر على مسؤول إدارة المشاريع ثم المدير">

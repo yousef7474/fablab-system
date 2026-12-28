@@ -3,8 +3,9 @@ import { toast } from 'react-toastify';
 import {
   OPT, OUT_TYPES, isTech, ATTACH_DESC, CHECKS, SECTIONS, MAKE,
   normalize, syncKit, analyze, derive, idOf, getPath, setPath, has, ar, fmt,
-  DAYS, HOURS, GROUPS, PEOPLE, NOTES, fmtKitNo, fmtDay, humanSize, statusOf, CATEGORY_LABEL
+  DAYS, HOURS, GROUPS, PEOPLE, NOTES, fmtKitNo, fmtDay, humanSize, statusOf, CATEGORY_LABEL, levelText, LEVEL_TOPICS
 } from './kitModel';
+import { LevelsStrip } from './KitLevels';
 import { checkKitObjectives } from './objectiveCheck';
 import { AutoArea, TagsInput, Seg, AuthedImage, Portal, useBodyLock, Modal, KitHistory, ActivityNote, WithdrawalNote } from './KitParts';
 import { KIT_ROUTES, uploadFile, compressImage, downloadFile, printDocument, errorText } from './kitApi';
@@ -28,7 +29,7 @@ const LEAD = ['يوم واحد', 'يومان', '3 أيام', '5 أيام', 'أس
  * Saves to the server as you type; "إرسال للمراجعة" freezes a version and
  * sends it to the project manager.
  */
-const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitted }) => {
+const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitted, onOpenLevel, onAddLevel }) => {
   useBodyLock();
   const [data, setData] = useState(() => normalize(kit.data));
   const [save, setSave] = useState({ state: 'idle', at: null });
@@ -36,6 +37,20 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
   const [active, setActive] = useState('s1');
   const [expanded, setExpanded] = useState(() => new Set());
   const [busy, setBusy] = useState({}); // uploads in progress: { key: [names] }
+  const [flexAdd, setFlexAdd] = useState(''); // «امتداد الأيام»: the day count being added
+  // This level's topic / name (مستويات الحقيبة), saved on its own route.
+  const [lvl, setLvl] = useState({ topic: kit.levelTopic || '', name: kit.levelName || '' });
+  const saveLevel = async (next) => {
+    const prev = lvl;
+    setLvl(next);
+    if (!next.topic || (next.topic === 'other' && !next.name.trim())) return;
+    try {
+      await api.patch(`/training-kits/mine/${kit.kitId}/level`, { levelTopic: next.topic, levelName: next.name.trim() });
+    } catch (err) {
+      setLvl(prev);
+      toast.error(errorText(err, 'تعذّر حفظ مجال المستوى'));
+    }
+  };
   const [submitOpen, setSubmitOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [note, setNote] = useState('');
@@ -53,6 +68,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
   const dirty = useRef(false);
   const latest = useRef(data);
   const imgInput = useRef(null);
+  const designInput = useRef(null);
 
   const A = useMemo(() => analyze(data), [data]);
   const D = useMemo(() => derive(data), [data]);
@@ -535,6 +551,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
             calc: D.gs && D.pmax ? `= ${ar(D.groups(D.pmax), GROUPS)} عند الحد الأعلى${D.pmin ? ` · ${ar(D.groups(D.pmin), GROUPS)} عند الحد الأدنى` : ''}` : '', idle: 'يُحسب عدد المجموعات من عدد المشاركين وحجم المجموعة.' })}
           {field({ key: 'dur', label: 'المدة', req: 1, for: idOf(`${p}days`), hint: 'عدد الأيام × الساعات اليومية، مع إجمالي الساعات.', control: <div className="tk-pair">{numIn(`${p}days`, { sfx: 'أيام', min: 1, ph: '4' })}<span className="sep">×</span>{numIn(`${p}hours`, { sfx: 'ساعات يوميًا', sfxW: 86, step: '0.5', ph: '3', label: 'الساعات اليومية' })}</div>,
             calc: D.d && D.h ? `= ${ar(D.d * D.h, HOURS)} تدريبية إجمالًا` : '', idle: 'يُحسب إجمالي الساعات من عدد الأيام والساعات اليومية.' })}
+          {field({ key: 'flex', label: 'امتداد الأيام (اختياري)', wide: 1, hint: 'إن أمكن تقديم الحقيبة على عدد أيام مختلف عن المدة أعلاه — أكثر أو أقل — مع السبب.', control: renderFlexDays() })}
           {field({ key: 'prereq', label: 'شروط الالتحاق', req: 1, wide: 1, for: idOf(`${p}prereq`), hint: 'المعرفة أو البرامج السابقة المطلوبة، أو لا يوجد.', control: text(`${p}prereq`) })}
         </div>
       </div>
@@ -570,6 +587,107 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
       </div>
     </section>
   );
+
+  // «امتداد الأيام»: the other day counts (chips) and why / how to convert.
+  const renderFlexDays = () => {
+    const f = data.card.flexDays || { enabled: false, options: [], note: '' };
+    const addDay = () => {
+      const n = Number(flexAdd);
+      if (!Number.isInteger(n) || n < 1 || n > 60) { toast.error('اكتب عدد أيام صحيحًا (1 إلى 60)'); return; }
+      if (!(f.options || []).includes(n)) update(x => { x.card.flexDays.options = [...(x.card.flexDays.options || []), n].sort((a, b) => a - b); });
+      setFlexAdd('');
+    };
+    return (
+      <div className="tk-opt">
+        <label className="tk-opt-toggle">
+          <input type="checkbox" checked={!!f.enabled} disabled={locked} onChange={(e) => update(x => { x.card.flexDays.enabled = e.target.checked; })} />
+          <span>يمكن تقديم هذه الحقيبة على عدد أيام مختلف<small>مثال: تُقدَّم على 3 أيام أو على 5 أيام بدل المدة المحددة.</small></span>
+        </label>
+        {f.enabled && (
+          <>
+            <div className="tk-day-chips" aria-label="الأيام الممكنة">
+              {(f.options || []).map(n => (
+                <span className="chip" key={n}>{ar(n, DAYS)}{!locked && <button type="button" aria-label={`إزالة ${n} أيام`} onClick={() => update(x => { x.card.flexDays.options = x.card.flexDays.options.filter(v => v !== n); })}>✕</button>}</span>
+              ))}
+              {!locked && (
+                <span className="add">
+                  <input className="tk-in num" type="number" min={1} max={60} value={flexAdd} placeholder="مثال: 5" aria-label="عدد أيام آخر"
+                    onChange={(e) => setFlexAdd(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addDay(); } }} />
+                  <button type="button" className="tk-btn sm" onClick={addDay}>＋ أيام</button>
+                </span>
+              )}
+            </div>
+            <AutoArea id={idOf('card.flexDays.note')} value={f.note || ''} rows={2} disabled={locked} aria-label="سبب امتداد الأيام"
+              placeholder="السبب وكيف تُحوَّل — مثال: على 5 أيام يُقسَّم اليوم الثالث إلى يومين للبرمجة، وعلى يومين يُدمج التصميم والتصنيع"
+              onChange={(v) => update(x => { x.card.flexDays.note = v; })} />
+          </>
+        )}
+      </div>
+    );
+  };
+
+  // «منتج نهائي بأشكال مختلفة»: same content, the final product's look
+  // (shape / colours) differs — a design of each possible look (2 or more).
+  const addDesigns = async (files) => {
+    const list = Array.from(files || []).filter(f => /^image\//.test(f.type));
+    if (!list.length) { toast.error('اختر صورة بصيغة PNG أو JPG أو SVG'); return; }
+    for (const f of list) {
+      markBusy('designs', f.name, true);
+      try {
+        const small = await compressImage(f);
+        const up = await uploadFile(api, kit.kitId, small, 'image');
+        update(n => { n.variants.designs.push({ id: up.fileId.slice(0, 8), fileId: up.fileId, name: up.name, caption: '' }); });
+      } catch (err) {
+        toast.error(errorText(err, `تعذّر رفع التصميم ${f.name}`));
+      } finally {
+        markBusy('designs', f.name, false);
+      }
+    }
+  };
+  const renderVariants = () => {
+    const v = data.variants || { enabled: false, note: '', designs: [] };
+    return (
+      <div className="tk-panel">
+        {panelHead('أشكال المنتج النهائي (اختياري)', 'عندما تُنفَّذ الحقيبة بالمحتوى نفسه ويختلف المنتج النهائي في شكله أو ألوانه فقط.')}
+        <div className="tk-opt">
+          <label className="tk-opt-toggle">
+            <input type="checkbox" checked={!!v.enabled} disabled={locked} onChange={(e) => update(x => { x.variants.enabled = e.target.checked; })} />
+            <span>يمكن تنفيذ هذه الحقيبة بالمحتوى نفسه بمنتج نهائي مختلف الشكل<small>الاختلاف في الشكل الخارجي أو الألوان فقط. ارفع تصميمًا لكل شكل ممكن (تصميمان على الأقل) ليتضح للمدير وإدارة المشاريع.</small></span>
+          </label>
+          {v.enabled && (
+            <>
+              <div className="tk-igrid" id="tk-list-designs">
+                {v.designs.map((im, i) => (
+                  <figure className="tk-itile" key={im.id || im.fileId}>
+                    <div className="ph"><AuthedImage api={api} url={KIT_ROUTES.mine.file(im.fileId)} alt={im.caption || `شكل ${i + 1}`} /></div>
+                    <figcaption className="meta">
+                      <span className="tk-mini">شكل {i + 1}</span>
+                      {text(`variants.designs.${i}.caption`, { ph: 'وصف الشكل — مثال: هيكل دائري باللون الأزرق', label: `وصف الشكل ${i + 1}` })}
+                    </figcaption>
+                    {!locked && <button type="button" className="tk-ibtn danger over" aria-label={`حذف الشكل ${i + 1}`} title="حذف التصميم" onClick={() => { dropFile(im.fileId); removeItem('variants.designs', i); }}>🗑</button>}
+                  </figure>
+                ))}
+                {(busy.designs || []).map(n => <div key={n} className="tk-drop" aria-busy="true"><span className="big">⏳</span><b>جارٍ رفع التصميم…</b><span>{n}</span></div>)}
+                {!locked && (
+                  <button type="button" className="tk-drop" onClick={() => designInput.current?.click()}
+                    onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('over'); }}
+                    onDragLeave={(e) => e.currentTarget.classList.remove('over')}
+                    onDrop={(e) => { e.preventDefault(); e.currentTarget.classList.remove('over'); addDesigns(e.dataTransfer.files); }}>
+                    <span className="big">🎨</span><b>أضف تصميم شكل نهائي</b><span>صورة لكل شكل أو لون ممكن للمنتج.</span>
+                  </button>
+                )}
+                <input ref={designInput} type="file" accept="image/*" multiple hidden onChange={(e) => { addDesigns(e.target.files); e.target.value = ''; }} />
+              </div>
+              {v.designs.length < 2 && <p className="tk-hint" style={{ color: 'var(--tk-amber)' }}>⚠️ ارفع تصميمين على الأقل — لا تُرسل الحقيبة بهذا الخيار قبل ذلك.</p>}
+              <AutoArea id={idOf('variants.note')} value={v.note || ''} rows={2} disabled={locked} aria-label="ملاحظات الأشكال"
+                placeholder="ما الذي يختلف بين الأشكال (اختياري) — مثال: يختار المشارك لون الهيكل وشكل الغطاء، والقطع الداخلية واحدة"
+                onChange={(val2) => update(x => { x.variants.note = val2; })} />
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   // ── 2. outputs ──
   const renderOutputs = () => (
@@ -661,6 +779,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
           <input ref={imgInput} type="file" accept="image/*" multiple hidden onChange={(e) => { addImages(e.target.files); e.target.value = ''; }} />
         </div>
       </div>
+      {renderVariants()}
     </section>
   );
 
@@ -930,7 +1049,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
       <div ref={scrollRef} className={`tk tk-overlay ${hints ? '' : 'no-hints'}`} data-theme={theme} dir="rtl" lang="ar">
         <header className="tk-top">
           <button type="button" className="tk-btn ghost" onClick={close}>→ <span className="hide-sm">الحقائب</span></button>
-          <div className="tk-top-title"><b>{c.name || 'حقيبة تدريبية جديدة'}</b><span className="mono">{fmtKitNo(kit.kitNumber)}</span></div>
+          <div className="tk-top-title"><b>{c.name || 'حقيبة تدريبية جديدة'}</b><span className="mono">{fmtKitNo(kit)}</span></div>
           <span className="tk-sp" />
           <span className={`tk-save ${save.state === 'pending' ? 'pending' : save.state === 'error' ? 'err' : ''}`} role="status"><i aria-hidden="true" /><span className="hide-sm">{saveText}</span></span>
           {(kit.versions || []).length > 0 && <button type="button" className="tk-btn" onClick={() => setHistoryOpen(true)}>🕘 <span className="hide-sm">السجل</span></button>}
@@ -943,7 +1062,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
         <section className="tk-band" aria-label="ملخص الحقيبة">
           <div className="tk-band-in">
             <div>
-              <p className="tk-eyebrow"><span>{CATEGORY_LABEL[c.category] || 'الحقيبة التدريبية'} · {fmtKitNo(kit.kitNumber)}</span></p>
+              <p className="tk-eyebrow"><span>{CATEGORY_LABEL[c.category] || 'الحقيبة التدريبية'} · {fmtKitNo(kit)}{kit.levelNo ? ` · 🧩 ${levelText(kit)}` : ''}</span></p>
               <h1 className={c.name ? '' : 'empty'}>{c.name || 'برنامج تدريبي بلا اسم'}</h1>
               {has(c.marketingName) && <p className="tk-band-desc">المسمى التسويقي: <b>{c.marketingName}</b></p>}
               {has(c.description) && <p className="tk-band-desc">{c.description}</p>}
@@ -957,6 +1076,26 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
             </dl>
           </div>
         </section>
+
+        {Array.isArray(kit.levels) && kit.levels.length > 0 && (
+          <div className="tk-wrap" style={{ paddingTop: 12 }}>
+            <LevelsStrip levels={kit.levels.map(l => (l.current ? { ...l, levelTopic: lvl.topic, levelName: lvl.name } : l))}
+              onOpen={onOpenLevel ? (l) => { persist().catch(() => {}).finally(() => onOpenLevel(l)); } : undefined}
+              onAdd={onAddLevel ? () => { persist().catch(() => {}).finally(() => onAddLevel(kit)); } : undefined} />
+            {!locked && kit.levelNo > 0 && (
+              <div className="tk-lvl-edit">
+                <label htmlFor="tk-lvl-topic">مجال المستوى {kit.levelNo}</label>
+                <select id="tk-lvl-topic" className="tk-in" value={lvl.topic} onChange={(e) => saveLevel({ ...lvl, topic: e.target.value })}>
+                  {LEVEL_TOPICS.map(t => <option key={t.v} value={t.v}>{t.icon} {t.l}</option>)}
+                </select>
+                <input className="tk-in" value={lvl.name} maxLength={150} aria-label="اسم المستوى"
+                  placeholder={lvl.topic === 'other' ? 'اسم المستوى (مطلوب)' : 'اسم مختصر (اختياري)'}
+                  onChange={(e) => setLvl({ ...lvl, name: e.target.value })}
+                  onBlur={() => { if (lvl.name !== (kit.levelName || '')) saveLevel(lvl); }} />
+              </div>
+            )}
+          </div>
+        )}
 
         {(returnedFrom || withdrawn || locked || liveEdit || kit.activityNote || data.example || (aiOn && A.pct < 25)) && (
           <div className="tk-wrap" style={{ display: 'grid', gap: 10 }}>

@@ -22,7 +22,7 @@ const SECTION_NAMES = ['الإلكترونيات والبرمجة', 'الليز�
 const guessSection = (s) => SECTIONS.find(x => x !== 'عام / أخرى' && String(s || '').includes(x.split(' ')[0])) || '';
 const rs = (n) => <>{money(n)}<small> ر.س</small></>;
 const docNo = (d) => fmtReqNo(d.number != null ? d.number : d.requestNumber);
-const kitNo = (k) => fmtKitNo(k.number != null ? k.number : k.kitNumber);
+const kitNo = (k) => fmtKitNo(k);
 const planNo = (p) => `EP-${String(p.number != null ? p.number : p.planNumber).padStart(3, '0')}`;
 
 /**
@@ -742,7 +742,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   const saveText = embedded ? embed.save?.text : save.state === 'pending' ? 'جارٍ الحفظ…' : save.state === 'error' ? (save.msg || 'تعذّر الحفظ') : save.state === 'ok' ? `محفوظ · ${save.at?.toLocaleTimeString('ar-SA-u-nu-latn', { hour: 'numeric', minute: '2-digit' })}` : 'التعديلات تُحفظ تلقائيًا';
   const saveState = embedded ? embed.save?.state : save.state;
   const chips = [h.kind, h.section, C.days ? ar(C.days, ['يوم واحد', 'يومان', 'أيام', 'يومًا']) : '', C.ben ? `${C.ben} مستفيد` : '', has(h.targetId) ? `🗓 ${h.planNo}` : '', has(h.kitId) ? `🎒 ${h.kitNo}` : ''].filter(Boolean);
-  const kitNoText = embedded ? fmtKitNo(embed.kit.kitNumber) : kitReview ? fmtKitNo(kitReview.number) : '';
+  const kitNoText = embedded ? fmtKitNo(embed.kit) : kitReview ? fmtKitNo(kitReview) : '';
   const noText = inKit ? kitNoText : docNo(doc);
 
   const shell = (

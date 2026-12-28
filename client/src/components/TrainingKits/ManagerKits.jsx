@@ -149,7 +149,7 @@ export const ManagerKitsTab = () => {
   const q = search.trim().toLowerCase();
   const measuring = filter === 'objectives';
   const shown = measuring ? [] : kits.filter(k => MATCH[filter](k)
-    && (!q || `${k.title || ''} ${k.author?.name || ''} TK-${String(k.kitNumber).padStart(3, '0')}`.toLowerCase().includes(q)));
+    && (!q || `${k.title || ''} ${k.author?.name || ''} ${k.label || ''} TK-${String(k.groupNumber || k.kitNumber).padStart(3, '0')}`.toLowerCase().includes(q)));
 
   return (
     <div className="tk" data-theme={theme} dir="rtl">

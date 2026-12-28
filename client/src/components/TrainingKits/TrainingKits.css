@@ -758,3 +758,41 @@ select.tk-in option { background: var(--tk-panel); color: var(--tk-ink); }
 }
 .tk-mcheck-list { margin: 6px 0 0; padding-inline-start: 18px; display: grid; gap: 3px; font-size: 13px; }
 .tk-mcheck-list b { font-weight: 800; margin-inline-end: 4px; }
+
+/* ── Levels (مستويات الحقيبة): one kit's levels in one box ── */
+.tk-level { display: inline-flex; align-items: center; gap: 4px; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--tk-cyan-soft); color: var(--tk-cyan); }
+.tk-family { display: grid; gap: 10px; padding: 12px; border-radius: 20px; border: 1px dashed color-mix(in srgb, var(--tk-cyan) 45%, var(--tk-line)); background: color-mix(in srgb, var(--tk-cyan) 5%, transparent); }
+.tk-family-head { display: flex; align-items: center; gap: 12px; padding: 2px 4px; }
+.tk-family-ic { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 12px; background: var(--tk-cyan-soft); font-size: 17px; }
+.tk-family-t { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.tk-family-t b { font-size: 15px; font-weight: 700; }
+.tk-family-t small { font-size: 12.5px; color: var(--tk-muted); }
+.tk-family-levels { display: grid; gap: 10px; padding-inline-start: 18px; border-inline-start: 3px solid color-mix(in srgb, var(--tk-cyan) 35%, transparent); }
+.tk-card.is-level .no { min-width: 72px; }
+/* Levels strip (editor / review): the kit's other levels */
+.tk-levels { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--tk-line); background: var(--tk-panel); font-size: 13px; }
+.tk-levels > b { color: var(--tk-ink-2); font-weight: 600; }
+.tk-levels .lv { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--tk-line); background: transparent; color: inherit; font: inherit; font-size: 12.5px; cursor: default; }
+.tk-levels button.lv { cursor: pointer; }
+.tk-levels .lv.on { border-color: var(--tk-cyan); background: var(--tk-cyan-soft); color: var(--tk-cyan); font-weight: 700; }
+.tk-levels .lv .mono { font-family: var(--tk-mono); font-size: 11.5px; }
+.tk-levels .lv .st { font-size: 11px; color: var(--tk-muted); }
+/* Add-level dialog */
+.tk-lvl-topics { display: flex; flex-wrap: wrap; gap: 6px; }
+.tk-lvl-topics button { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--tk-field-line); background: var(--tk-field); color: var(--tk-ink); font: inherit; font-size: 13px; cursor: pointer; }
+.tk-lvl-topics button[aria-pressed="true"] { border-color: var(--tk-cyan); background: var(--tk-cyan-soft); color: var(--tk-cyan); font-weight: 700; }
+/* Optional extras in the editor: «امتداد الأيام» / «منتج نهائي بأشكال مختلفة» */
+.tk-opt { display: grid; gap: 10px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--tk-line); background: var(--tk-panel-3, transparent); }
+.tk-opt-toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 14px; }
+.tk-opt-toggle input { margin-top: 4px; width: 17px; height: 17px; accent-color: var(--tk-red); flex: none; }
+.tk-opt-toggle small { display: block; color: var(--tk-muted); font-size: 12.5px; margin-top: 2px; }
+.tk-day-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tk-day-chips .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--tk-cyan-soft); color: var(--tk-cyan); font-weight: 700; font-size: 13px; }
+.tk-day-chips .chip button { border: 0; background: none; color: inherit; cursor: pointer; padding: 0; font-size: 13px; }
+.tk-day-chips .add { display: inline-flex; align-items: center; gap: 6px; }
+.tk-day-chips .add input { width: 84px; }
+.tk-card-act { gap: 6px; align-items: center; }
+.tk-levels .lv.closed { opacity: .55; border-style: dashed; }
+.tk-lvl-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--tk-ink-2); }
+.tk-lvl-edit select { width: auto; min-width: 150px; }
+.tk-lvl-edit input { flex: 1; min-width: 180px; max-width: 360px; }

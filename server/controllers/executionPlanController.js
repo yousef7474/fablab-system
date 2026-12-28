@@ -73,8 +73,9 @@ const prepare = async (data) => {
   const mediaIds = ids('media', 'requestId');
   const kits = {}; const finance = {}; const media = {};
   if (kitIds.length) {
-    (await TrainingKit.findAll({ where: { kitId: kitIds }, attributes: ['kitId', 'kitNumber', 'title', 'status', 'approvedAt'] }))
-      .forEach(k => { kits[k.kitId] = { number: k.kitNumber, title: k.title, status: k.status, approvedAt: k.approvedAt }; });
+    const { fmtKitNo } = require('../utils/kitNo');
+    (await TrainingKit.findAll({ where: { kitId: kitIds }, attributes: ['kitId', 'kitNumber', 'levelNo', 'groupNumber', 'title', 'status', 'approvedAt'] }))
+      .forEach(k => { kits[k.kitId] = { number: k.kitNumber, label: fmtKitNo(k), title: k.title, status: k.status, approvedAt: k.approvedAt }; });
   }
   // FinancialRequest comes with the financial-requests module.
   const FR = models.FinancialRequest;

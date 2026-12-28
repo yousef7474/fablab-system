@@ -187,7 +187,7 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
   const linkKit = (i, k) => update(n => {
     const c = n.targets[i].content;
     c.kitId = k ? (k.id || k.kitId) : '';
-    c.kitNo = k ? fmtKitNo(docNo(k)) : '';
+    c.kitNo = k ? fmtKitNo(k) : '';
     c.kitTitle = k ? (k.title || '') : '';
     if (k && c.status === NA) c.status = '';
   });
@@ -211,7 +211,7 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
       loadLinks();
       const { data: full } = await api.get(`/training-kits/mine/${k.id || k.kitId}`);
       setNested({ type: 'kit', doc: full });
-      toast.success(`أُنشئت الحقيبة ${fmtKitNo(docNo(k))} وربطت بالمستهدف — تجدها أيضًا في «الحقائب التدريبية»`);
+      toast.success(`أُنشئت الحقيبة ${fmtKitNo(k)} وربطت بالمستهدف — تجدها أيضًا في «الحقائب التدريبية»`);
     } catch (err) {
       toast.error(errorText(err, 'تعذّر إنشاء الحقيبة'));
     }
@@ -249,7 +249,7 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
         targetId: t.id,
         targetName: t.name || '',
         kitId: t.content.kitId || '',
-        kitNo: t.content.kitNo || (kit ? fmtKitNo(docNo(kit)) : ''),
+        kitNo: t.content.kitNo || (kit ? fmtKitNo(kit) : ''),
         kitTitle: t.content.kitTitle || kit?.title || '',
         kind: t.content.kitId ? 'برنامج تدريبي' : ''
       });
@@ -630,7 +630,7 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
           <div className="ep-linkrow">
             <select className="tk-in" value="" aria-label="ربط حقيبة تدريبية" disabled={!kits?.length} onChange={(e) => linkKit(i, (kits || []).find(k => (k.id || k.kitId) === e.target.value))}>
               <option value="">{kits == null ? 'جارٍ تحميل حقائبك…' : kits.length ? '🎒 اربط حقيبة من حقائبك…' : 'لا توجد لديك حقائب بعد'}</option>
-              {(kits || []).map(k => <option key={k.id || k.kitId} value={k.id || k.kitId}>{fmtKitNo(docNo(k))} — {k.title || 'بلا اسم'} · {statusOf(k).label}</option>)}
+              {(kits || []).map(k => <option key={k.id || k.kitId} value={k.id || k.kitId}>{fmtKitNo(k)} — {k.title || 'بلا اسم'} · {statusOf(k).label}</option>)}
             </select>
             <button type="button" className="tk-btn sm primary" onClick={() => createKit(i)}>＋ حقيبة جديدة لهذا المستهدف</button>
             {naBtn(i, 'content')}
@@ -1031,7 +1031,7 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
         )}
 
         {nested?.type === 'kit' && (
-          <KitEditor api={api} kit={nested.doc} portalTarget={portalTarget} theme={theme} onClose={closeNested} onSubmitted={closeNested} />
+          <KitEditor key={nested.doc.kitId || nested.doc.id} api={api} kit={nested.doc} portalTarget={portalTarget} theme={theme} onClose={closeNested} onSubmitted={closeNested} />
         )}
         {nested?.type === 'kitView' && (
           <KitReview api={api} scope="mine" kitId={nested.doc.id || nested.doc.kitId} portalTarget={portalTarget} theme={theme} onClose={closeNested} />

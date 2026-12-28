@@ -1024,6 +1024,14 @@ const syncDatabase = async () => {
       await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "reviewLockVia" VARCHAR(200)`);
       // «سحب الاعتماد» (withdrawn approvals)
       await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "withdrawal" JSON`);
+      // Levels (مستويات الحقيبة) and the kit's chosen reviewer.
+      await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "parentKitId" UUID`);
+      await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "levelNo" INTEGER`);
+      await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "levelTopic" VARCHAR(30)`);
+      await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "levelName" VARCHAR(150)`);
+      await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "groupNumber" INTEGER`);
+      await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "groupReviewBy" VARCHAR(10)`);
+      await sequelize.query(`ALTER TABLE training_kits ADD COLUMN IF NOT EXISTS "groupReviewName" VARCHAR(200)`);
       await sequelize.query(`ALTER TABLE training_kit_versions ADD COLUMN IF NOT EXISTS "withdrawnAt" TIMESTAMP WITH TIME ZONE`);
       await sequelize.query(`ALTER TABLE training_kit_versions ADD COLUMN IF NOT EXISTS "withdrawnBy" VARCHAR(255)`);
       await sequelize.query(`ALTER TABLE training_kit_versions ADD COLUMN IF NOT EXISTS "withdrawComment" TEXT`);

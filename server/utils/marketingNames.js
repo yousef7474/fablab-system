@@ -86,20 +86,22 @@ const compareNames = (a, b) => {
 const BLOCKING = ['same', 'similar'];
 const LEVEL_AR = { same: 'مطابق', similar: 'مشابه', close: 'قريب' };
 const STATUS_AR = { pm_review: 'قيد المراجعة', manager_review: 'لدى المدير', approved: 'معتمدة', returned: 'معادة للتعديل', draft: 'مسودة' };
-const fmtKitNo = (n) => (n == null ? 'TK-—' : `TK-${String(n).padStart(3, '0')}`);
+const { fmtKitNo } = require('./kitNo'); // TK-002 / TK-002.3 (a level)
 
-/** The marketing names of the sent kits (all but exceptKitId). */
+/** The marketing names of the sent kits (all but exceptKitId — an id, or the
+ *  ids of one kit's levels, which share their kit's name). */
 const takenNames = async (exceptKitId) => {
   const { TrainingKit } = require('../models');
+  const except = (Array.isArray(exceptKitId) ? exceptKitId : [exceptKitId]).filter(Boolean);
   const rows = await TrainingKit.findAll({
     where: {
-      ...(exceptKitId ? { kitId: { [Op.ne]: exceptKitId } } : {}),
+      ...(except.length ? { kitId: { [Op.notIn]: except } } : {}),
       [Op.or]: [{ status: { [Op.in]: ['pm_review', 'manager_review', 'approved', 'returned'] } }, { approvedVersion: { [Op.ne]: null } }]
     },
-    attributes: ['kitId', 'kitNumber', 'title', 'status', [literal('"data"#>>\'{card,marketingName}\''), 'mname']]
+    attributes: ['kitId', 'kitNumber', 'levelNo', 'groupNumber', 'title', 'status', [literal('"data"#>>\'{card,marketingName}\''), 'mname']]
   });
   return rows
-    .map(r => ({ kitId: r.kitId, kitNo: fmtKitNo(r.kitNumber), title: r.title || '', status: r.status, statusAr: STATUS_AR[r.status] || '', name: String(r.get('mname') || '').trim() }))
+    .map(r => ({ kitId: r.kitId, kitNo: fmtKitNo(r), title: r.title || '', status: r.status, statusAr: STATUS_AR[r.status] || '', name: String(r.get('mname') || '').trim() }))
     .filter(r => r.name);
 };
 

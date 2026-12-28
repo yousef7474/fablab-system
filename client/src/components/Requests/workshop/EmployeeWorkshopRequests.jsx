@@ -146,7 +146,7 @@ const EmployeeWorkshopRequests = ({ portalTarget, theme }) => {
               <div className="wr-kitlist">
                 {picker.map(k => (
                   <button type="button" key={k.id || k.kitId} className="wr-kitopt" disabled={creating} onClick={() => createFrom(k)}>
-                    <span className="no">{fmtKitNo(k.number != null ? k.number : k.kitNumber)}</span>
+                    <span className="no">{fmtKitNo(k)}</span>
                     <b>{k.title || 'حقيبة بلا اسم'}</b>
                     <small>اعتُمدت {fmtDay(k.approvedAt)}</small>
                   </button>

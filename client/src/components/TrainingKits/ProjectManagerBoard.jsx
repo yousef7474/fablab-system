@@ -169,7 +169,7 @@ const ProjectManagerBoard = () => {
   const docs = lists[type] || [];
   const q = search.trim().toLowerCase();
   const shown = docs.filter(k => inTab(k, tab)
-    && (!q || `${k.title || ''} ${k.author?.name || ''} ${T.kind.fmtNo(k.number)}`.toLowerCase().includes(q)));
+    && (!q || `${k.title || ''} ${k.author?.name || ''} ${k.label || ''} ${T.kind.fmtNo(k.number)}`.toLowerCase().includes(q)));
 
   return (
     <div ref={setDashRoot} className={`employee-dashboard fx pm-board ${navOpen ? 'nav-open' : ''}`} dir="rtl" data-page="employee" data-theme={theme}>

@@ -52,7 +52,7 @@ const spanDays = (a, b) => {
 };
 
 const fmtWrNo = (n) => (n == null ? 'WR-—' : `WR-${String(n).padStart(3, '0')}`);
-const fmtKitNo = (n) => (n == null ? 'TK-—' : `TK-${String(n).padStart(3, '0')}`);
+const { fmtKitNo } = require('./kitNo'); // TK-002 / TK-002.3 (a level)
 
 const STATUS_AR = {
   draft: 'مسودة',
@@ -131,7 +131,7 @@ const renderWorkshopRequestDocument = ({ request, version, data, author, images 
     : '';
   const sec2 = `
     <table class="kv">
-      ${row('الحقيبة التدريبية', has(k.kitId) ? `<b class="code">${esc(k.kitNo || (kit ? fmtKitNo(kit.number) : ''))}</b> ${esc(kit?.title || k.kitTitle || '')} ${kitState}` : '<span class="nil">لم تُختر حقيبة</span>')}
+      ${row('الحقيبة التدريبية', has(k.kitId) ? `<b class="code">${esc(k.kitNo || (kit ? fmtKitNo(kit) : ''))}</b> ${esc(kit?.title || k.kitTitle || '')} ${kitState}` : '<span class="nil">لم تُختر حقيبة</span>')}
       ${kit && kit.approvedVersion ? row('الإصدار المعتمد', `الإصدار ${esc(kit.approvedVersion)}`) : ''}
       ${kit && (has(kit.days) || has(kit.hours)) ? row('مدة البرنامج في الحقيبة', `${has(kit.days) ? ar(kit.days, DAYS) : '—'}${has(kit.hours) ? ` × ${ar(kit.hours, HOURS)} يوميًا` : ''}`) : ''}
       ${kit && (has(kit.partMin) || has(kit.partMax)) ? row('عدد المشاركين في الحقيبة', `${esc(kit.partMin || '—')} – ${esc(kit.partMax || '—')}`) : ''}

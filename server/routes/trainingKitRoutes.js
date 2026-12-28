@@ -22,6 +22,8 @@ router.post('/mine/:id/files',             employeeAuth, rawFile, ctrl.myUpload)
 router.delete('/mine/:id/files/:fileId',   employeeAuth, ctrl.myDeleteFile);
 router.post('/mine/:id/submit',            employeeAuth, ctrl.mySubmit);
 router.post('/mine/:id/marketing-check',   employeeAuth, ctrl.myMarketingCheck);
+// A level's topic / name (levels: models/TrainingKit.js).
+router.patch('/mine/:id/level',            employeeAuth, ctrl.myLevel);
 router.post('/mine/:id/activity-seen',     employeeAuth, ctrl.myActivitySeen);
 router.post('/mine/:id/withdrawal-seen',   employeeAuth, ctrl.myWithdrawalSeen);
 router.get('/mine/:id/document',           employeeAuth, ctrl.myDocument);

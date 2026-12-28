@@ -104,7 +104,7 @@ const KitFormScreen = ({ fkey, data, update, locked, api, kit, theme, focus, onC
     <div ref={rootRef} className="tk tk-overlay tkf" data-theme={theme} dir="rtl" lang="ar" role="dialog" aria-label={`نموذج ${meta.label}`}>
       <header className="tk-top">
         <button type="button" className="tk-btn ghost" onClick={onClose}>→ <span className="hide-sm">مرفقات الحقيبة</span></button>
-        <div className="tk-top-title"><b>{meta.icon} {meta.label}</b><span>{data.card.name || 'حقيبة تدريبية'} · <span className="mono">{fmtKitNo(kit.kitNumber)}</span></span></div>
+        <div className="tk-top-title"><b>{meta.icon} {meta.label}</b><span>{data.card.name || 'حقيبة تدريبية'} · <span className="mono">{fmtKitNo(kit)}</span></span></div>
         <span className="tk-sp" />
         <span className={`tk-save ${save.state === 'pending' ? 'pending' : save.state === 'error' ? 'err' : ''}`} role="status"><i aria-hidden="true" /><span className="hide-sm">{save.text}</span></span>
         {onAi && <button type="button" className="tk-btn ai" onClick={() => onAi(fkey)} title="يقترح محتوى للحقول الفارغة في هذا النموذج من بيانات الحقيبة">✨ <span className="hide-sm">إكمال بالذكاء الاصطناعي</span></button>}

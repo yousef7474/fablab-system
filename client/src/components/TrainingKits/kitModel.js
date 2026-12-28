@@ -105,8 +105,13 @@ export const blankState = () => ({
   card: {
     name: '', marketingName: '', category: 'training', description: '', type: '', level: '', sublevel: '', practical: '', delivery: '', language: '', primaryDomain: '', supportDomains: [], tools: [],
     goals: [{ id: FIRST_GOAL, text: '' }], objectives: [MAKE.objective(FIRST_GOAL), MAKE.objective(FIRST_GOAL)], target: '', ageMin: '', ageMax: '', partMin: '', partMax: '', partNote: '', groupSize: '', groupNote: '', prereq: '', days: '', hours: '',
-    author: '', version: '', versionDate: '', costPerson: '', costGroup: '', costNote: '', setup: '', other: ''
+    author: '', version: '', versionDate: '', costPerson: '', costGroup: '', costNote: '', setup: '', other: '',
+    // «امتداد الأيام» (optional): other day counts the kit can run over, and why.
+    flexDays: { enabled: false, options: [], note: '' }
   },
+  // «منتج نهائي بأشكال مختلفة» (optional): same content, the final product
+  // differs only in its look (shape / colours) — with a design of each look.
+  variants: { enabled: false, note: '', designs: [] },
   outputs: [MAKE.output()],
   measures: [],
   images: [],
@@ -126,6 +131,10 @@ export const normalize = (d) => {
   if (!d || typeof d !== 'object' || !d.card) return b;
   const s = { ...b, ...d };
   s.card = { ...b.card, ...d.card };
+  s.card.flexDays = { ...b.card.flexDays, ...(d.card.flexDays || {}) };
+  if (!Array.isArray(s.card.flexDays.options)) s.card.flexDays.options = [];
+  s.variants = { ...b.variants, ...(d.variants || {}) };
+  if (!Array.isArray(s.variants.designs)) s.variants.designs = [];
   s.cert = { ...b.cert, ...(d.cert || {}) };
   s.manual = { ...b.manual, ...(d.manual || {}) };
   ['supportDomains', 'tools'].forEach(k => { if (!Array.isArray(s.card[k])) s.card[k] = []; });
@@ -312,6 +321,9 @@ export const flatten = (raw) => {
     version: 'رقم الإصدار', versionDate: 'تاريخ التحديث', costPerson: 'التكلفة لكل مشارك', costGroup: 'التكلفة لكل مجموعة', costNote: 'تفاصيل التكلفة', setup: 'التكلفة التأسيسية', other: 'اعتبارات أخرى'
   };
   Object.entries(CARD).forEach(([k, l]) => put(`card.${k}`, `بطاقة البرنامج › ${l}`, k === 'category' ? (CATEGORY_LABEL[c[k]] || c[k]) : c[k]));
+  // The optional extras: «امتداد الأيام» and «منتج نهائي بأشكال مختلفة».
+  put('card.flexDays', 'بطاقة البرنامج › امتداد الأيام', c.flexDays?.enabled ? `${(c.flexDays.options || []).join(' أو ')} أيام${c.flexDays.note ? ` — ${c.flexDays.note}` : ''}` : '');
+  put('variants', 'المخرجات › الأشكال النهائية للمنتج', s.variants?.enabled ? `${(s.variants.designs || []).length} تصاميم${s.variants.note ? ` — ${s.variants.note}` : ''}${(s.variants.designs || []).map(x => x.caption).filter(Boolean).length ? ` (${(s.variants.designs || []).map(x => x.caption).filter(Boolean).join('، ')})` : ''}` : '');
   c.goals.forEach((g, i) => put(`goal.${g.id}`, `الأهداف › الهدف العام ${i + 1}`, g.text));
   c.objectives.forEach((o, i) => {
     const gi = c.goals.findIndex(g => g.id === o.goalId);
@@ -372,7 +384,32 @@ export const diffData = (prev, next) => {
 
 // ─────────────── Workflow labels ───────────────
 
-export const fmtKitNo = (n) => (n == null ? 'TK-—' : `TK-${String(n).padStart(3, '0')}`);
+// TK-002, or TK-002.3 for the third level of kit 2. Takes the kit (its
+// `label` from the server, or kitNumber / number + levelNo / groupNumber)
+// or just a number.
+const padKitNo = (n) => (n == null || n === '' ? 'TK-—' : `TK-${String(n).padStart(3, '0')}`);
+export const fmtKitNo = (x) => {
+  if (x && typeof x === 'object') {
+    if (x.label) return x.label;
+    const own = x.kitNumber != null ? x.kitNumber : x.number;
+    if (!x.levelNo) return padKitNo(own);
+    return `${padKitNo(x.groupNumber != null ? x.groupNumber : own)}.${x.levelNo}`;
+  }
+  return padKitNo(x);
+};
+
+// ── Levels (مستويات الحقيبة) — each level is a kit of its own under the first ──
+export const LEVEL_TOPICS = [
+  { v: 'design', l: 'التصميم', icon: '✏️' },
+  { v: 'fabrication', l: 'التصنيع', icon: '🛠' },
+  { v: 'programming', l: 'البرمجة', icon: '💻' },
+  { v: 'calculations', l: 'الحسابات', icon: '🧮' },
+  { v: 'soldering', l: 'التلحيم', icon: '🔥' },
+  { v: 'electronics', l: 'الإلكترونيات', icon: '🔌' },
+  { v: 'other', l: 'أخرى', icon: '•' }
+];
+export const levelTopicText = (k) => (k?.levelName || LEVEL_TOPICS.find(t => t.v === k?.levelTopic)?.l || '');
+export const levelText = (k) => (k?.levelNo ? `المستوى ${k.levelNo}${levelTopicText(k) ? ` · ${levelTopicText(k)}` : ''}` : '');
 
 // m = masculine noun (طلب) — the labels agree with it.
 export const statusOf = (kit, m = false) => {

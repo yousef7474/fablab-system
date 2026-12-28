@@ -108,6 +108,21 @@ const TrainingKit = sequelize.define('TrainingKit', {
     type: DataTypes.JSON,
     allowNull: true
   },
+  // ── Levels (مستويات الحقيبة) ──
+  // A kit can be split into levels (design, fabrication, programming…):
+  // each level is a kit of its own — content, versions and approval — under
+  // the first one (the root). Root: parentKitId null, levelNo 1 once it has
+  // levels. Level n: parentKitId = root, levelNo n, no kitNumber of its own
+  // (groupNumber = the root's). Shown as TK-002.1, TK-002.2 …
+  parentKitId: { type: DataTypes.UUID, allowNull: true },
+  levelNo: { type: DataTypes.INTEGER, allowNull: true },
+  levelTopic: { type: DataTypes.STRING(30), allowNull: true },
+  levelName: { type: DataTypes.STRING(150), allowNull: true },
+  groupNumber: { type: DataTypes.INTEGER, allowNull: true },
+  // The reviewer chosen for the kit (on the root): 'pm' | 'manager'. Every
+  // level and version sent later is held for them straight away.
+  groupReviewBy: { type: DataTypes.STRING(10), allowNull: true },
+  groupReviewName: { type: DataTypes.STRING(200), allowNull: true },
   // Who soft-deleted it: 'employee' (in their «المحذوفة» archive, they can
   // restore it) or 'manager'.
   deletedBy: {

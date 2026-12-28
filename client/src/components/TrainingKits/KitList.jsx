@@ -1,12 +1,27 @@
 import React, { useMemo, useState } from 'react';
-import { fmtDay } from './kitModel';
+import { fmtDay, fmtKitNo, levelText } from './kitModel';
 import { StatusPill } from './KitParts';
 import { KIT_KIND, idOfDoc, numberOfDoc, g } from './kinds';
 
+// Levels (مستويات الحقيبة): the cards of one kit's levels sit together in
+// a box under the kit, in level order — wherever the first one appears.
+const arrange = (kits) => {
+  const out = []; const fam = new Map();
+  kits.forEach(k => {
+    const key = k.levelNo && k.rootKitId ? k.rootKitId : null;
+    if (!key) { out.push({ k }); return; }
+    if (!fam.has(key)) { const f = { key, items: [] }; fam.set(key, f); out.push({ family: f }); }
+    fam.get(key).items.push(k);
+  });
+  fam.forEach(f => f.items.sort((a, b) => (a.levelNo || 0) - (b.levelNo || 0)));
+  return out;
+};
+
 // Cards — the employee's own kits / plans, the project manager's queue /
 // archive and the manager's approvals / approved archive.
-// `cardAction(k)` adds a small button beside a card (delete / restore).
-const KitList = ({ kits, onOpen, showAuthor = false, empty, kind = KIT_KIND, cardAction }) => {
+// `cardAction(k)` adds a small button beside a card (delete / restore);
+// `onAddLevel(k)` a «＋ مستوى» button on a kit's levels box (its author).
+const KitList = ({ kits, onOpen, showAuthor = false, empty, kind = KIT_KIND, cardAction, onAddLevel }) => {
   if (!kits.length) {
     return (
       <div className="tk-blank">
@@ -17,16 +32,15 @@ const KitList = ({ kits, onOpen, showAuthor = false, empty, kind = KIT_KIND, car
       </div>
     );
   }
-  return (
-    <div className="tk-list">
-      {kits.map(k => {
+  const renderCard = (k) => {
         const card = (
-        <button type="button" className="tk-card" key={idOfDoc(k)} onClick={() => onOpen(k)}>
-          <span className="no">{kind.fmtNo(numberOfDoc(k))}</span>
+        <button type="button" className={`tk-card${k.levelNo && k.rootKitId ? ' is-level' : ''}`} key={idOfDoc(k)} onClick={() => onOpen(k)}>
+          <span className="no">{k.label || kind.fmtNo(numberOfDoc(k))}</span>
           <div style={{ minWidth: 0 }}>
             <h4>{k.title || kind.untitled}</h4>
             <div className="meta">
               <StatusPill kit={k} m={kind.m} statusOf={kind.statusOf} />
+              {k.levelNo ? <span className="tk-level">🧩 {levelText(k)}</span> : null}
               {showAuthor && k.author?.name && <span>👤 {k.author.name}</span>}
               {k.category === 'activity' && <span className="tk-cat">🎯 حقيبة أنشطة{k.activityNote && !k.activityNote.seenAt && !showAuthor ? ' · جديد' : ''}</span>}
               {kind.cardMeta ? kind.cardMeta(k) : (k.currentVersion > 0 && <span>الإصدار {k.currentVersion}</span>)}
@@ -43,6 +57,27 @@ const KitList = ({ kits, onOpen, showAuthor = false, empty, kind = KIT_KIND, car
         </button>
         );
         return cardAction ? <div className="tk-card-row" key={idOfDoc(k)}>{card}<div className="tk-card-act">{cardAction(k)}</div></div> : card;
+  };
+  return (
+    <div className="tk-list">
+      {arrange(kits).map(x => {
+        if (x.k) return renderCard(x.k);
+        const { key, items } = x.family;
+        const first = items.find(k => k.levelNo === 1) || items[0];
+        const approved = items.filter(k => k.approvedVersion).length;
+        return (
+          <section className="tk-family" key={`fam-${key}`} aria-label={`مستويات الحقيبة ${fmtKitNo({ kitNumber: first.groupNumber })}`}>
+            <div className="tk-family-head">
+              <span className="tk-family-ic" aria-hidden="true">🧩</span>
+              <div className="tk-family-t">
+                <b>{first.title || kind.untitled}</b>
+                <small><span className="mono">{fmtKitNo({ kitNumber: first.groupNumber })}</span> · حقيبة بمستويات · {items.length === 1 ? 'مستوى واحد' : items.length === 2 ? 'مستويان' : `${items.length} مستويات`} هنا{approved ? ` · ${approved} ${approved === 1 ? 'معتمد' : 'معتمدة'}` : ''}</small>
+              </div>
+              {onAddLevel && <button type="button" className="tk-btn sm ghost" onClick={() => onAddLevel(first)}>＋ مستوى</button>}
+            </div>
+            <div className="tk-family-levels">{items.map(renderCard)}</div>
+          </section>
+        );
       })}
     </div>
   );

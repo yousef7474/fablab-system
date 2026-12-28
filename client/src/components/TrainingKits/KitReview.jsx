@@ -4,6 +4,7 @@ import { fmtDateTime, fmtDay, humanSize } from './kitModel';
 import { AutoArea, AuthedImage, Portal, useBodyLock, KitHistory, StatusPill, Modal, ActivityNote, WithdrawalNote } from './KitParts';
 import { downloadFile, fetchDocument, printDocument, errorText } from './kitApi';
 import { KIT_KIND, numberOfDoc, g } from './kinds';
+import { LevelsStrip } from './KitLevels';
 import './TrainingKits.css';
 
 /**
@@ -52,8 +53,12 @@ const MarketingNameCheck = ({ api, url, stamp }) => {
   );
 };
 
-const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, onChanged, onEdit, extraActions, kind = KIT_KIND, managerPart }) => {
+const KitReview = ({ api, scope, kitId: openedId, portalTarget, theme = 'dark', onClose, onChanged, onEdit, extraActions, kind = KIT_KIND, managerPart, onOpenLevel }) => {
   useBodyLock();
+  // Levels (مستويات الحقيبة): the strip switches to another level in place.
+  const [levelId, setLevelId] = useState(null);
+  useEffect(() => { setLevelId(null); }, [openedId]);
+  const kitId = levelId || openedId;
   const R = kind.routes[scope];
   const [kit, setKit] = useState(null);
   const [version, setVersion] = useState(null);
@@ -88,6 +93,7 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
       closeRef.current?.();
     }
   }, [api, R, kitId, kind.the]);
+  useEffect(() => { setKit(null); setVersion(null); }, [kitId]);
   useEffect(() => { load(); }, [load]);
 
   // Document of the selected version (or the draft for an unsent one).
@@ -108,7 +114,14 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
     return v ? kind.normalize(v.data) : kind.normalize(kit.data);
   }, [kit, version, kind]);
 
-  const no = kit ? kind.fmtNo(numberOfDoc(kit)) : '';
+  const no = kit ? (kit.label || kind.fmtNo(numberOfDoc(kit))) : '';
+  // Reviewers open only levels sent at least once; the author opens any
+  // (drafts in the editor, through onOpenLevel).
+  const levels = (kit?.levels || []).map(l => ({ ...l, current: l.id === kitId, closed: scope !== 'mine' && !l.currentVersion }));
+  const openLevel = (l) => {
+    if (l.closed) { toast.info(`${l.label} مسودة لم يرسلها معدّها بعد`); return; }
+    if (scope === 'mine' && onOpenLevel) onOpenLevel(l); else setLevelId(l.id);
+  };
   // Kits (kind.direct) reach the PM and the manager together: whoever
   // opens it chooses who reviews it (themselves or the other); the other
   // sees who has it, and only the holder decides.
@@ -272,7 +285,7 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
           <div className="tk-review">
             <div className="tk-rv-head">
               <div className="ttl">
-                <div className="sub"><span className="mono">{no}</span><StatusPill kit={kit} m={kind.m} statusOf={kind.statusOf} />{kind.activity && kit.category === 'activity' && <span className="tk-cat">🎯 حقيبة أنشطة</span>}{kit.author?.name && <span>إعداد: <b>{kit.author.name}</b></span>}{kit.submittedAt && <span>آخر إرسال: {fmtDateTime(kit.submittedAt)}</span>}</div>
+                <div className="sub"><span className="mono">{no}</span><StatusPill kit={kit} m={kind.m} statusOf={kind.statusOf} />{kit.levelNo ? <span className="tk-level">🧩 المستوى {kit.levelNo}{kit.levelName || kit.levelTopicAr ? ` · ${kit.levelName || kit.levelTopicAr}` : ''}</span> : null}{kind.activity && kit.category === 'activity' && <span className="tk-cat">🎯 حقيبة أنشطة</span>}{kit.author?.name && <span>إعداد: <b>{kit.author.name}</b></span>}{kit.submittedAt && <span>آخر إرسال: {fmtDateTime(kit.submittedAt)}</span>}</div>
                 <h2>{kit.title || kind.untitled}</h2>
               </div>
               {(kit.versions || []).length > 0 && (
@@ -286,6 +299,8 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
               <button type="button" className="tk-btn" onClick={() => printDocument(api, R.doc(kitId), docParams).catch(err => toast.error(errorText(err, 'تعذّر تجهيز الطباعة')))}>🖨 <span className="hide-sm">طباعة / PDF</span></button>
               <button type="button" className="tk-btn" onClick={zip} disabled={zipping}>{zipping ? '⏳' : '⬇'} <span className="hide-sm">{zipping ? 'جارٍ التجهيز…' : 'تنزيل الكل (ZIP)'}</span></button>
             </div>
+
+            {levels.length > 0 && <LevelsStrip levels={levels} onOpen={openLevel} />}
 
             {heldByOther && (
               <div className="tk-note amber" role="status">
@@ -304,6 +319,13 @@ const KitReview = ({ api, scope, kitId, portalTarget, theme = 'dark', onClose, o
                 <p className="tk-muted-s" style={{ margin: 0 }}>
                   {g(kind, 'وصلت', 'وصل')} {kind.the} إليك وإلى {otherName} معًا. اختر من {g(kind, 'يراجعها', 'يراجعه')}، {g(kind, 'فتُحجز', 'فيُحجز')} له ويرى الطرف الآخر أنها قيد المراجعة عنده، فلا تتداخل المراجعتان. يمكنك الاطلاع على {kind.the} أدناه قبل الاختيار.
                 </p>
+                {kind === KIT_KIND && (
+                  <p className="tk-muted-s" style={{ margin: 0 }}>
+                    🧩 {levels.length > 1
+                      ? `الاختيار للحقيبة كاملة: كل مستوياتها (${levels.length}) — ما أُرسل منها وما يُرسل لاحقًا — تصل إلى المراجع نفسه.`
+                      : 'الاختيار للحقيبة كاملة: إعادة إرسالها وأي مستوى يُضاف إليها لاحقًا تصل إلى المراجع نفسه.'}
+                  </p>
+                )}
                 <div className="tk-decision-actions">
                   <button type="button" className="tk-btn ok" disabled={!!claiming} onClick={() => claim('me')}>{claiming === 'me' ? '…' : '🙋'} {g(kind, 'أراجعها', 'أراجعه')} أنا</button>
                   <button type="button" className="tk-btn" disabled={!!claiming} onClick={() => claim('other')}>{claiming === 'other' ? '…' : '↪'} {g(kind, 'أحوّلها', 'أحوّله')} إلى {otherName}</button>
