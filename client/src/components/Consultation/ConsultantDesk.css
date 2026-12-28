@@ -112,3 +112,9 @@
 .cd-type { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; border: 1.5px solid var(--tk-line); cursor: pointer; font-size: 13.5px; }
 .cd-type.on { border-color: var(--tk-red); background: color-mix(in srgb, var(--tk-red) 8%, transparent); }
 .cd-type input { accent-color: var(--tk-red); }
+.cd .cd-convert-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0 12px 12px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, #f59e0b 10%, var(--tk-panel-3)); border: 1px dashed color-mix(in srgb, #f59e0b 55%, var(--tk-line)); }
+.cd .cd-convert-bar > span { font-weight: 700; font-size: 13.5px; }
+.cd .cd-convert-bar small { color: var(--tk-ink-2); font-size: 12.5px; }
+.cd .cd-kpis .cd-kpi-btn { display: grid; gap: 2px; padding: 12px 14px; border-radius: 14px; background: var(--tk-panel); border: 1px solid color-mix(in srgb, #f59e0b 55%, var(--tk-line)); text-align: start; font: inherit; color: inherit; cursor: pointer; }
+.cd .cd-kpis .cd-kpi-btn:hover { background: color-mix(in srgb, #f59e0b 8%, var(--tk-panel)); }
+.cd .cd-kpis .cd-kpi-btn b { color: #d97706; }

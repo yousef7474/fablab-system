@@ -111,7 +111,11 @@ const ConsultantDesk = ({ api, scope = 'desk', theme = 'dark', onChanged, suppor
           <div className="cd-kpis">
             <div className={groups.pending.length ? 'warn' : ''}><span>بانتظار القرار</span><b>{groups.pending.length}</b></div>
             <div><span>القادمة المقبولة</span><b>{groups.upcoming.length}</b></div>
-            {scope === 'desk' && groups.toConvert.length > 0 && <div className="warn"><span>انعقدت — هل تُحوَّل للتنفيذ؟</span><b>{groups.toConvert.length}</b><small>من «المقبولة»</small></div>}
+            {groups.toConvert.length > 0 && (
+              <button type="button" className="warn cd-kpi-btn" onClick={() => { setView('requests'); setFilter('accepted'); }}>
+                <span>انعقدت — هل تُحوَّل للتنفيذ؟</span><b>{groups.toConvert.length}</b><small>{scope === 'desk' ? 'اضغط لعرضها في «المقبولة»' : `يحوّلها ${who?.name || 'المهندس'} من صفحته`}</small>
+              </button>
+            )}
             <div><span>مواعيد متاحة للحجز</span><b>{data.freeSlots}</b><small>{data.nextFree ? `أقربها ${dayMid(data.nextFree.date)} ${timeAr(data.nextFree.start)}` : 'حدّث جدولك'}</small></div>
             {scope === 'desk' && <div className={supportN ? 'warn' : ''}><span>طلبات دعم بانتظار مراجعتك</span><b>{supportN}</b></div>}
           </div>
@@ -207,6 +211,14 @@ const Item = ({ c, open, onToggle, onDecide, onWa, onResend, onConvert, admin })
         </span>
         <span className="cd-chev" aria-hidden="true">⌄</span>
       </button>
+      {c.status === 'accepted' && c.started && !c.project && (
+        <div className="cd-convert-bar">
+          <span>✓ انعقدت الاستشارة — هل تُنفَّذ الفكرة؟</span>
+          {onConvert
+            ? <button type="button" className="tk-btn sm primary" onClick={onConvert}>🚀 تحويل الفكرة إلى التنفيذ</button>
+            : <small>يحوّلها {c.consultantName} إلى التنفيذ من صفحته (لوحة الموظف ← استشارات براءات الاختراع)</small>}
+        </div>
+      )}
       {open && (
         <div className="cd-detail">
           <dl className="cd-dl">
@@ -230,10 +242,12 @@ const Item = ({ c, open, onToggle, onDecide, onWa, onResend, onConvert, admin })
               {c.project.note && <p><small>ملاحظات للمدير: </small>{c.project.note}</p>}
             </div>
           )}
-          {onConvert && c.status === 'accepted' && !c.project && c.started && (
+          {c.status === 'accepted' && !c.project && (
             <div className="cd-box cd-proj-ask">
-              <b>هل تُنفَّذ هذه الفكرة؟</b>
-              <p>بعد الاستشارة يمكنك تحويل الفكرة إلى مشروع للتنفيذ مع ملاحظاتك: تصل للمدير ليؤكدها ويُسندها لموظف، ثم تمشي بخطوات دعم تنفيذ المشاريع (الخطة، المتابعة، الاستلام).</p>
+              <b>🚀 تحويل الفكرة إلى التنفيذ</b>
+              <p>{c.started
+                ? 'بعد الاستشارة تُحوَّل الفكرة إلى مشروع للتنفيذ مع ملاحظات المهندس: تصل للمدير ليؤكدها ويُسندها لموظف، ثم تمشي بخطوات دعم تنفيذ المشاريع (الخطة، المتابعة، الاستلام).'
+                : `يظهر زر «🚀 تحويل الفكرة إلى التنفيذ» على هذه البطاقة بعد انعقاد الاستشارة (${dayMid(c.date)} ${timeAr(c.startTime)}).`}</p>
             </div>
           )}
           <div className="cd-log">
