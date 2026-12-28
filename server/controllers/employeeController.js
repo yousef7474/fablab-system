@@ -531,6 +531,35 @@ exports.updateMyRegistrationStatus = async (req, res) => {
   }
 };
 
+// GET /employee/tab-counts — the numbers beside the dashboard's tabs:
+// what is still open (not finally closed) in each.
+exports.getMyTabCounts = async (req, res) => {
+  try {
+    const { Op } = require('sequelize');
+    const m = require('../models');
+    const me = req.employee.employeeId;
+    const sections = _employeeSections(req.employee);
+    const safe = (p) => p.catch(() => 0);
+    const notApproved = (Model) => (Model ? safe(Model.count({ where: { employeeId: me, status: { [Op.ne]: 'approved' } } })) : Promise.resolve(0));
+    const now = Date.now();
+    const [tasks, registrations, overtime, meetings, plans, products, workshopReq, financeReq, meetingReq, mediaReq] = await Promise.all([
+      safe(m.Task.count({ where: { employeeId: me, status: { [Op.in]: ['pending', 'in_progress', 'overdue', 'pending_review'] }, acceptance: { [Op.ne]: 'rejected' } } })),
+      sections.length ? safe(m.Registration.count({ where: { fablabSection: { [Op.in]: sections }, status: { [Op.in]: ['pending', 'on-hold'] } } })) : 0,
+      safe(m.OvertimeRequest.count({ where: { createdByEmployeeId: me, approvalStatus: { [Op.in]: ['draft', 'pending'] } } })),
+      safe(m.OnlineMeeting.findAll({
+        where: { [Op.or]: [{ hostEmployeeId: me }, { createdByType: 'employee', createdById: me }], status: { [Op.ne]: 'cancelled' }, endedAt: null, startsAt: { [Op.gt]: new Date(now - 24 * 3600e3) } },
+        attributes: ['startsAt', 'durationMin']
+      }).then(rows => rows.filter(x => new Date(x.startsAt).getTime() + (x.durationMin || 60) * 60e3 > now).length)),
+      notApproved(m.ExecutionPlan), notApproved(m.ProductRequest),
+      notApproved(m.WorkshopRequest), notApproved(m.FinancialRequest), notApproved(m.MeetingRequest), notApproved(m.MediaRequest)
+    ]);
+    res.json({ tasks, registrations, overtime, meetings, plans, products, requests: workshopReq + financeReq + meetingReq + mediaReq });
+  } catch (error) {
+    console.error('getMyTabCounts:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
 // ─────────────── Overtime — employee-owned rows ───────────────
 //
 // Employees create their own overtime requests from the dashboard.

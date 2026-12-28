@@ -271,6 +271,17 @@ const EmployeeDashboard = () => {
     return () => { live = false; clearInterval(t); };
   }, []);
   const onBorrowCount = useCallback((n) => setBorrow(b => (b.open === n ? b : { ...b, open: n })), []);
+  // The numbers beside the other tabs: what is still open in each
+  // (GET /employee/tab-counts). Refreshed on a tab change and every 90 s.
+  const [tabCounts, setTabCounts] = useState({});
+  const loadTabCounts = useCallback(() => {
+    if (document.visibilityState === 'hidden') return;
+    employeeApi.get('/employee/tab-counts').then(({ data }) => setTabCounts(data || {})).catch(() => {});
+  }, []);
+  useEffect(() => {
+    const t = setInterval(loadTabCounts, 90000);
+    return () => clearInterval(t);
+  }, [loadTabCounts]);
   // «الحقائب التدريبية» badge: kits a reviewer turned into activity kits
   // (حقيبة أنشطة) and kits whose approval the manager withdrew («سحب
   // الاعتماد») that I haven't read yet.
@@ -365,6 +376,8 @@ const EmployeeDashboard = () => {
 
   // Section-scoped registration requests
   const [registrations, setRegistrations] = useState([]);
+  // The tab numbers follow the lists as they change (a decision, a new task…).
+  useEffect(() => { loadTabCounts(); }, [loadTabCounts, activeTab, tasks, registrations, myOvertime]);
   const [regStatusFilter, setRegStatusFilter] = useState('pending');
   const [regDecideModal, setRegDecideModal] = useState(null); // { id, mode: 'approve'|'reject', name, section }
   const [regDecideBusy, setRegDecideBusy] = useState(false);
@@ -1077,26 +1090,27 @@ const EmployeeDashboard = () => {
   }
 
 
+  const openWorkshops = myWorkshops.filter(w => w.status === 'upcoming' || w.status === 'in_progress').length;
   const allTabs = [
     { key: 'overview',      label: isRTL ? 'نظرة عامة' : 'Overview',       icon: '◈' },
-    { key: 'tasks',         label: isRTL ? 'المهام' : 'Tasks',              icon: '⬢' },
+    { key: 'tasks',         label: isRTL ? 'المهام' : 'Tasks',              icon: '⬢', badge: tabCounts.tasks, badgeLabel: 'مهام مفتوحة' },
     { key: 'chat',          label: isRTL ? 'المحادثات' : 'Chat',            icon: '💬', badge: chatUnread },
-    { key: 'registrations', label: isRTL ? 'طلبات التسجيل' : 'Registrations', icon: '✎' },
+    { key: 'registrations', label: isRTL ? 'طلبات التسجيل' : 'Registrations', icon: '✎', badge: tabCounts.registrations, badgeLabel: 'طلبات بانتظار القرار' },
     ...(borrow.has ? [{ key: 'borrowings', label: isRTL ? 'طلبات الاستعارة' : 'Borrowing', icon: '📦', badge: borrow.open, badgeLabel: 'طلبات استعارة مفتوحة' }] : []),
-    { key: 'overtime',      label: isRTL ? 'ساعات إضافية' : 'Overtime',      icon: '🕓' },
+    { key: 'overtime',      label: isRTL ? 'ساعات إضافية' : 'Overtime',      icon: '🕓', badge: tabCounts.overtime, badgeLabel: 'طلبات لم تُعتمد بعد' },
     { key: 'attendance',    label: isRTL ? 'الحضور' : 'Attendance',          icon: '✅' },
     { key: 'schedule',      label: isRTL ? 'الجدول' : 'Schedule',           icon: '◱' },
     { key: 'year-calendar', label: isRTL ? 'التقويم السنوي' : 'Year Calendar', icon: '▦' },
     { key: 'ratings',       label: isRTL ? 'التقييمات' : 'Ratings',         icon: '★' },
-    { key: 'workshops',     label: isRTL ? 'الورش' : 'Workshops',           icon: '⬡' },
+    { key: 'workshops',     label: isRTL ? 'الورش' : 'Workshops',           icon: '⬡', badge: openWorkshops, badgeLabel: 'ورش قادمة أو جارية' },
     { key: 'training-kits', label: isRTL ? 'الحقائب التدريبية' : 'Training Kits', icon: '🎒', badge: kitNotes.unseen, badgeLabel: kitNotes.withdrawn ? 'سحب المدير اعتماد حقيبة للتعديل' : 'حُوّلت إلى حقيبة أنشطة' },
-    { key: 'execution-plan', label: isRTL ? 'الخطة التنفيذية' : 'Execution Plan', icon: '🗓' },
-    { key: 'products',      label: isRTL ? 'إنشاء منتج' : 'Products',       icon: '🧩' },
-    { key: 'online-meetings', label: isRTL ? 'الاجتماعات الأونلاين' : 'Online Meetings', icon: '🎥' },
+    { key: 'execution-plan', label: isRTL ? 'الخطة التنفيذية' : 'Execution Plan', icon: '🗓', badge: tabCounts.plans, badgeLabel: 'خطط لم تُعتمد بعد' },
+    { key: 'products',      label: isRTL ? 'إنشاء منتج' : 'Products',       icon: '🧩', badge: tabCounts.products, badgeLabel: 'طلبات لم تُعتمد بعد' },
+    { key: 'online-meetings', label: isRTL ? 'الاجتماعات الأونلاين' : 'Online Meetings', icon: '🎥', badge: tabCounts.meetings, badgeLabel: 'اجتماعات قادمة' },
     ...(svc.total > 0 ? [{ key: 'service-tasks', label: isRTL ? 'طلبات المتجر والطباعة' : 'Store & 3D Requests', icon: '🛒', badge: svc.todo, badgeLabel: 'بانتظارك' }] : []),
     ...(followUps.total > 0 ? [{ key: 'project-followups', label: isRTL ? 'متابعة المشاريع' : 'Project Follow-up', icon: '🧭', badge: followUps.active, badgeLabel: 'قيد المتابعة' }] : []),
     ...(consultDesk.isConsultant ? [{ key: 'consultations', label: isRTL ? 'استشارات براءات الاختراع' : 'Patent Consultations', icon: '💡', badge: consultDesk.pending + consultDesk.supportPending, badgeLabel: 'بانتظار القرار' }] : []),
-    { key: 'requests',      label: isRTL ? 'الطلبات' : 'Requests',          icon: '📨' },
+    { key: 'requests',      label: isRTL ? 'الطلبات' : 'Requests',          icon: '📨', badge: tabCounts.requests, badgeLabel: 'طلبات لم تُعتمد بعد' },
     ...(isPrint3dStaff ? [{ key: 'print3d', label: isRTL ? 'الطباعة ثلاثية الأبعاد' : '3D Printing', icon: '🖨' }] : []),
     { key: 'profile',       label: isRTL ? 'الملف الشخصي' : 'Profile',      icon: '◉' },
   ];

@@ -31,6 +31,7 @@ router.get('/colleagues',                  employeeAuth, taskCtrl.colleagues);
 // panel, filtered to the employee's own sections. Employee actions
 // update the shared row so admin sees the outcome.
 router.get('/my-registrations',              employeeAuth, employeeController.getMyRegistrations);
+router.get('/tab-counts',                    employeeAuth, employeeController.getMyTabCounts);
 router.patch('/my-registrations/:id/status', employeeAuth, employeeController.updateMyRegistrationStatus);
 
 // Employee-owned overtime requests. Row lives in the shared
