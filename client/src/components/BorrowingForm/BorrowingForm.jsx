@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-toastify';
 import api from '../../config/api';
 import UserStep from './steps/UserStep';
-import BorrowingDetails from './steps/BorrowingDetails';
+import BorrowingDetails, { SectionStep } from './steps/BorrowingDetails';
 import ReturnDate from './steps/ReturnDate';
 import BorrowingTerms from './steps/BorrowingTerms';
 // The registration "studio" frame (rail stepper, top bar, shared form
@@ -24,8 +24,9 @@ const defaultFormData = {
   email: '',
   section: '',
   purpose: '',
+  items: [{ name: '', quantity: 1, notes: '' }],
   componentDescription: '',
-  componentPhotoBefore: '',
+  photos: [],
   borrowDate: '',
   expectedReturnDate: '',
   signature: '',
@@ -36,13 +37,14 @@ const BOX = ['M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a
 const STEP_ICONS = {
   user: ['M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2', 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'],
   details: BOX,
+  section: ['M3 9l9-6 9 6v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M9 22V12h6v10'],
   date: ['M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'M16 2v4', 'M8 2v4', 'M3 10h18'],
   terms: ['M12 20h9', 'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z']
 };
 const FEATURES = [
   { ar: 'مكونات إلكترونية وأدوات لمشروعك', en: 'Electronic parts and tools for your project', d: BOX },
   { ar: 'استعارة حتى 30 يومًا', en: 'Borrow for up to 30 days', d: STEP_ICONS.date },
-  { ar: 'مراجعة الطلب وإشعار بالبريد', en: 'Reviewed and answered by email', d: ['M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z', 'M22 6l-10 7L2 6'] }
+  { ar: 'يراجعه مسؤول القسم ثم يعتمده المدير', en: 'Reviewed by the section, approved by the manager', d: ['M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z', 'M22 6l-10 7L2 6'] }
 ];
 
 const BorrowingForm = () => {
@@ -58,7 +60,8 @@ const BorrowingForm = () => {
 
   const steps = [
     { key: 'user', label: isRTL ? 'المستخدم' : 'User Info', icon: STEP_ICONS.user },
-    { key: 'details', label: isRTL ? 'التفاصيل' : 'Details', icon: STEP_ICONS.details },
+    { key: 'details', label: isRTL ? 'القطع' : 'Parts', icon: STEP_ICONS.details },
+    { key: 'section', label: isRTL ? 'القسم' : 'Section', icon: STEP_ICONS.section },
     { key: 'date', label: isRTL ? 'تاريخ الإرجاع' : 'Return Date', icon: STEP_ICONS.date },
     { key: 'terms', label: isRTL ? 'الشروط' : 'Terms', icon: STEP_ICONS.terms }
   ];
@@ -70,7 +73,10 @@ const BorrowingForm = () => {
   const handleSubmit = async () => {
     setLoading(true);
     try {
-      const response = await api.post('/borrowing/create', formData);
+      const response = await api.post('/borrowing/create', {
+        ...formData,
+        items: (formData.items || []).filter(i => i.name.trim()).map(i => ({ ...i, name: i.name.trim() }))
+      });
       setResult(response.data.borrowing);
       toast.success(isRTL ? 'تم إنشاء طلب الاستعارة بنجاح' : 'Borrowing request created successfully');
     } catch (error) {
@@ -94,8 +100,9 @@ const BorrowingForm = () => {
     switch (step) {
       case 0: return <UserStep {...stepProps} />;
       case 1: return <BorrowingDetails {...stepProps} />;
-      case 2: return <ReturnDate {...stepProps} />;
-      case 3: return <BorrowingTerms {...stepProps} onSubmit={handleSubmit} loading={loading} />;
+      case 2: return <SectionStep {...stepProps} />;
+      case 3: return <ReturnDate {...stepProps} />;
+      case 4: return <BorrowingTerms {...stepProps} onSubmit={handleSubmit} loading={loading} />;
       default: return null;
     }
   };
@@ -130,7 +137,7 @@ const BorrowingForm = () => {
             <small>{isRTL ? 'رقم الاستعارة' : 'Borrowing ID'}</small>
             <b dir="ltr">{result.borrowingId}</b>
           </div>
-          <p>{isRTL ? 'سيتم مراجعة طلبك من قبل الإدارة، وتصلك النتيجة عبر البريد الإلكتروني.' : 'The administration will review your request and email you the result.'}</p>
+          <p>{isRTL ? 'يراجع مسؤول القسم طلبك ثم يعتمده مدير فاب لاب، وتصلك النتيجة على بريدك. عند الاعتماد احضر لاستلام القطع وتوقيع نموذج الاستعارة.' : 'The section lead reviews your request, then the FabLab manager approves it; you will get the result by email. Once approved, come to collect the parts and sign the borrowing form.'}</p>
           <div className="bfx-done-actions">
             <button className="btn btn-primary" onClick={() => { setResult(null); setFormData(defaultFormData); setActiveStep(0); }}>
               <Icon d={['M12 5v14', 'M5 12h14']} />

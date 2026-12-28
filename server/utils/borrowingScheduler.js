@@ -21,7 +21,8 @@ const startBorrowingScheduler = () => {
       // 1. Send reminders for borrowings due in 2 days
       const dueSoon = await Borrowing.findAll({
         where: {
-          status: { [Op.in]: ['approved', 'borrowed'] },
+          // Handed over (approved = still waiting to be collected).
+          status: 'borrowed',
           expectedReturnDate: twoDaysStr,
           actualReturnDate: null
         },
@@ -40,7 +41,7 @@ const startBorrowingScheduler = () => {
       // 2. Find overdue borrowings (past due date, not returned)
       const overdue = await Borrowing.findAll({
         where: {
-          status: { [Op.in]: ['approved', 'borrowed', 'overdue'] },
+          status: { [Op.in]: ['borrowed', 'overdue'] },
           expectedReturnDate: { [Op.lt]: todayStr },
           actualReturnDate: null,
           warningCount: { [Op.lt]: 3 }

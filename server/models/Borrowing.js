@@ -27,9 +27,11 @@ const Borrowing = sequelize.define('Borrowing', {
     type: DataTypes.TEXT,
     allowNull: false
   },
+  // Legacy single photo (base64) of the first version; new requests keep
+  // their photos in borrowing_files.
   componentPhotoBefore: {
     type: DataTypes.TEXT('long'),
-    allowNull: false
+    allowNull: true
   },
   componentPhotoAfter: {
     type: DataTypes.TEXT('long'),
@@ -91,10 +93,35 @@ const Borrowing = sequelize.define('Borrowing', {
   lastWarningAt: {
     type: DataTypes.DATE,
     allowNull: true
-  }
+  },
+  // ── The review chain ──────────────────────────────────────────
+  // stage: section (the section's employee reviews; may forward it to
+  // another section) → manager (final approval) → admin (hand-over: print,
+  // sign) → out (with the beneficiary) → closed (returned, or rejected).
+  stage: { type: DataTypes.STRING(12), allowNull: true },
+  // [{ key, name, quantity, notes, returned, returnCondition, returnNote }]
+  items: { type: DataTypes.JSON, allowNull: true },
+  photoCount: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+  sectionDecidedBy: { type: DataTypes.STRING(200), allowNull: true },
+  sectionDecidedAt: { type: DataTypes.DATE, allowNull: true },
+  sectionNote: { type: DataTypes.TEXT, allowNull: true },
+  managerDecidedBy: { type: DataTypes.STRING(200), allowNull: true },
+  managerDecidedAt: { type: DataTypes.DATE, allowNull: true },
+  managerNote: { type: DataTypes.TEXT, allowNull: true },
+  handedOverBy: { type: DataTypes.STRING(200), allowNull: true },
+  handedOverAt: { type: DataTypes.DATE, allowNull: true },
+  handoverNote: { type: DataTypes.TEXT, allowNull: true },
+  returnedByName: { type: DataTypes.STRING(200), allowNull: true },
+  returnedAt: { type: DataTypes.DATE, allowNull: true },
+  returnNote: { type: DataTypes.TEXT, allowNull: true },
+  rejectedStage: { type: DataTypes.STRING(12), allowNull: true },
+  rejectionReason: { type: DataTypes.TEXT, allowNull: true },
+  // [{ type, at, by, role, note, from, to }]
+  events: { type: DataTypes.JSON, allowNull: true }
 }, {
   tableName: 'borrowings',
   timestamps: true,
+  indexes: [{ fields: ['stage'] }, { fields: ['section'] }, { fields: ['status'] }],
   hooks: {
     beforeCreate: (borrowing) => {
       const nullableFields = [

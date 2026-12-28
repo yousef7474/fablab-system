@@ -108,7 +108,7 @@ export const KitFilters = ({ options, value, onChange }) => (
   <div className="tk-filters" role="group">
     {options.map(o => (
       <button key={o.key} type="button" aria-pressed={value === o.key} onClick={() => onChange(o.key)}>
-        {o.label} <span className="c">{o.count}</span>
+        {o.label}{o.count != null && <> <span className="c">{o.count}</span></>}
       </button>
     ))}
   </div>

@@ -10,6 +10,7 @@ import FollowUpBoard from '../ProjectSupport/FollowUpBoard';
 import WorkspaceRequests from '../shared/WorkspaceRequests';
 import RequestDecisionLog from '../shared/RequestDecisionLog';
 import CustodyBoard from '../Custody/CustodyBoard';
+import BorrowBoard from '../Borrowing/BorrowBoard';
 import ServiceAssignBoard from '../Services/ServiceAssignBoard';
 import { useHostTheme } from '../TrainingKits/KitParts';
 import { TrainingKitApprovals } from '../TrainingKits/ManagerKits';
@@ -40,6 +41,8 @@ const TABS = [
   // Store orders + 3D printing requests: the manager assigns each to an employee.
   { id: 'services',  ar: 'المتجر والطباعة',  en: 'Store & 3D Printing', icon: '🛒', color: '#0284c7', solid: '#0369a1', endpoint: { url: '/service-assignments/admin/counts', pick: (d) => d?.waiting || 0 } },
   { id: 'custody',   ar: 'العهد',             en: 'Custody',            icon: '🔐', color: '#a16207', solid: '#854d0e', endpoint: { url: '/custody', pick: (d) => (Array.isArray(d?.records) ? d.records.filter(r => r.status === 'entry_pending' || r.status === 'exit_pending').length : 0) } },
+  // الاستعارة: after the section's preliminary approval, the manager's final one.
+  { id: 'borrowing', ar: 'الاستعارات',        en: 'Borrowing',          icon: '📦', color: '#0d9488', solid: '#115e59', endpoint: { url: '/borrowing/counts', pick: (d) => d?.open || 0 } },
   { id: 'kits',      ar: 'الحقائب التدريبية', en: 'Training Kits',      icon: '🎒', color: '#EE2329', solid: '#c81e24', endpoint: '/training-kits/admin/kits?scope=pending' },
   { id: 'plans',     ar: 'الخطط التنفيذية',  en: 'Execution Plans',    icon: '🗓', color: '#0d9488', solid: '#0f766e', endpoint: '/execution-plans/admin/plans?scope=pending' },
   // Every request type (workshops, finance — issued from a kit when its
@@ -140,6 +143,7 @@ const ApprovalsHub = ({ sub, onTotal }) => {
   const onRequests = useMemo(() => setOne('requests'), [setOne]);
   const onCustody = useMemo(() => setOne('custody'), [setOne]);
   const onServices = useMemo(() => setOne('services'), [setOne]);
+  const onBorrowing = useMemo(() => setOne('borrowing'), [setOne]);
 
   return (
     <div>
@@ -194,6 +198,7 @@ const ApprovalsHub = ({ sub, onTotal }) => {
         {active === 'workspaces' && <WorkspaceRequests isRTL={isRTL} />}
         {active === 'services'  && <ServiceAssignBoard api={api} mode="manager" theme={theme} onCount={onServices} />}
         {active === 'custody'   && <CustodyBoard api={api} base="/custody" theme={theme} onWaiting={onCustody} />}
+        {active === 'borrowing' && <BorrowBoard api={api} mode="manager" theme={theme} onCount={onBorrowing} />}
         {active === 'kits'      && <TrainingKitApprovals />}
         {active === 'plans'     && <PlanApprovals />}
         {active === 'requests'  && <ManagerRequestsTab onCount={onRequests} />}

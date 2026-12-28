@@ -43,6 +43,7 @@ const EliteQuizAttempt = require('./EliteQuizAttempt');
 const Settings = require('./Settings');
 const WorkingHoursOverride = require('./WorkingHoursOverride');
 const Borrowing = require('./Borrowing');
+const BorrowingFile = require('./BorrowingFile');
 const Education = require('./Education');
 const EducationRating = require('./EducationRating');
 const EducationStudent = require('./EducationStudent');
@@ -390,6 +391,8 @@ Admin.hasMany(Borrowing, { foreignKey: 'approvedById', as: 'approvedBorrowings' 
 
 Borrowing.belongsTo(Admin, { foreignKey: 'returnedById', as: 'returnProcessor' });
 Admin.hasMany(Borrowing, { foreignKey: 'returnedById', as: 'processedReturns' });
+Borrowing.hasMany(BorrowingFile, { foreignKey: 'borrowingId', as: 'files', onDelete: 'CASCADE' });
+BorrowingFile.belongsTo(Borrowing, { foreignKey: 'borrowingId', as: 'borrowing' });
 
 // Education relationships
 Education.belongsTo(User, { foreignKey: 'userId', as: 'user' });
@@ -1104,6 +1107,32 @@ const syncDatabase = async () => {
       }
     }
 
+    // Borrowing: the review chain (section → manager → admin) and its photos.
+    try {
+      await sequelize.query(`ALTER TABLE borrowings ALTER COLUMN "componentPhotoBefore" DROP NOT NULL`);
+      for (const [col, type] of [['stage', 'VARCHAR(12)'], ['items', 'JSON'], ['photoCount', 'INTEGER NOT NULL DEFAULT 0'],
+        ['sectionDecidedBy', 'VARCHAR(200)'], ['sectionDecidedAt', 'TIMESTAMP WITH TIME ZONE'], ['sectionNote', 'TEXT'],
+        ['managerDecidedBy', 'VARCHAR(200)'], ['managerDecidedAt', 'TIMESTAMP WITH TIME ZONE'], ['managerNote', 'TEXT'],
+        ['handedOverBy', 'VARCHAR(200)'], ['handedOverAt', 'TIMESTAMP WITH TIME ZONE'], ['handoverNote', 'TEXT'],
+        ['returnedByName', 'VARCHAR(200)'], ['returnedAt', 'TIMESTAMP WITH TIME ZONE'], ['returnNote', 'TEXT'],
+        ['rejectedStage', 'VARCHAR(12)'], ['rejectionReason', 'TEXT'], ['events', 'JSON']]) {
+        // eslint-disable-next-line no-await-in-loop
+        await sequelize.query(`ALTER TABLE borrowings ADD COLUMN IF NOT EXISTS "${col}" ${type}`);
+      }
+      // Requests of the first version (no stage): waiting ones start at
+      // the section; «approved» then meant handed over.
+      await sequelize.query(`UPDATE borrowings SET stage = CASE
+          WHEN status = 'pending' THEN 'section'
+          WHEN status IN ('approved', 'borrowed', 'overdue') THEN 'out'
+          ELSE 'closed' END,
+        status = CASE WHEN status = 'approved' THEN 'borrowed' ELSE status END
+        WHERE stage IS NULL`);
+    } catch (migrationError) {
+      if (!/does not exist/i.test(migrationError.message)) {
+        console.log('borrowings review-chain migration note:', migrationError.message);
+      }
+    }
+
     // Per-member «كتم الإشعارات» of a chat conversation.
     try {
       await sequelize.query(`ALTER TABLE chat_members ADD COLUMN IF NOT EXISTS "muted" BOOLEAN NOT NULL DEFAULT false`);
@@ -1719,6 +1748,7 @@ module.exports = {
   Settings,
   WorkingHoursOverride,
   Borrowing,
+  BorrowingFile,
   Education,
   EducationRating,
   EducationStudent,

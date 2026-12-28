@@ -24,158 +24,185 @@ const sections = [
     icon: <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="12" rx="2" ry="2"/><path d="M7 16v4h10v-4"/><line x1="7" y1="8" x2="17" y2="8"/><line x1="7" y1="12" x2="13" y2="12"/></svg> }
 ];
 
+const MAX_PHOTOS = 6;
+const blankItem = () => ({ name: '', quantity: 1, notes: '' });
+
+// Phone camera photos are several MB: shrink to 1600px JPEG before sending.
+const shrink = (file) => new Promise((resolve, reject) => {
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.width * k));
+    c.height = Math.max(1, Math.round(img.height * k));
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    resolve(c.toDataURL('image/jpeg', 0.82));
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('decode')); };
+  img.src = url;
+});
+
+const Nav = ({ isRTL, onBack, onNext, canProceed }) => (
+  <div className="form-navigation">
+    <button className="btn btn-secondary" onClick={onBack}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ transform: isRTL ? 'rotate(180deg)' : 'none' }} aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      {isRTL ? 'السابق' : 'Previous'}
+    </button>
+    <button className="btn btn-primary" onClick={onNext} disabled={!canProceed}>
+      {isRTL ? 'التالي' : 'Next'}
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ transform: isRTL ? 'rotate(180deg)' : 'none' }} aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+    </button>
+  </div>
+);
+
+// Step «القطع»: every part needed (name, count, notes), the purpose, and
+// photos if there are any.
 const BorrowingDetails = ({ formData, onChange, onNext, onBack }) => {
   const { i18n } = useTranslation();
   const isRTL = i18n.language === 'ar';
   const fileInputRef = useRef(null);
+  const items = formData.items && formData.items.length ? formData.items : [blankItem()];
+  const photos = formData.photos || [];
+  const setItem = (i, patch) => onChange({ items: items.map((x, k) => (k === i ? { ...x, ...patch } : x)) });
 
-  const handlePhotoUpload = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-      toast.error(isRTL ? 'يرجى اختيار صورة صالحة' : 'Please select a valid image file');
-      return;
+  const handlePhotos = async (e) => {
+    const files = [...(e.target.files || [])];
+    e.target.value = '';
+    const room = MAX_PHOTOS - photos.length;
+    if (files.length > room) toast.info(isRTL ? `الحد الأقصى ${MAX_PHOTOS} صور` : `Up to ${MAX_PHOTOS} photos`);
+    const out = [];
+    for (const file of files.slice(0, Math.max(0, room))) {
+      if (!file.type.startsWith('image/')) { toast.error(isRTL ? 'يرجى اختيار صورة صالحة' : 'Please select a valid image'); continue; }
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        out.push(await shrink(file));
+      } catch {
+        toast.error(isRTL ? 'تعذّرت قراءة الصورة، التقطها بصيغة JPG' : 'Could not read the photo — use JPG');
+      }
     }
-    if (file.size > 25 * 1024 * 1024) {
-      toast.error(isRTL ? 'حجم الصورة كبير جدًا' : 'Image is too large');
-      return;
-    }
-
-    // Phone camera photos are several MB: shrink to 1600px JPEG before
-    // sending (keeps the request small on mobile data).
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const k = Math.min(1, 1600 / Math.max(img.width, img.height));
-      const c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(img.width * k));
-      c.height = Math.max(1, Math.round(img.height * k));
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, c.width, c.height);
-      ctx.drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      onChange({ componentPhotoBefore: c.toDataURL('image/jpeg', 0.82) });
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      // Not decodable here (e.g. HEIC on some browsers): send as is if small.
-      if (file.size > 8 * 1024 * 1024) { toast.error(isRTL ? 'تعذّرت قراءة الصورة، التقطها بصيغة JPG' : 'Could not read the photo — use JPG'); return; }
-      const reader = new FileReader();
-      reader.onload = (event) => onChange({ componentPhotoBefore: event.target.result });
-      reader.readAsDataURL(file);
-    };
-    img.src = url;
+    if (out.length) onChange({ photos: [...photos, ...out] });
   };
 
-  const canProceed = formData.section && formData.purpose && formData.componentDescription && formData.componentPhotoBefore;
+  const named = items.filter(i => i.name.trim());
+  const canProceed = named.length > 0 && (formData.purpose || '').trim().length >= 5;
 
   return (
     <div>
-      <h2 className="step-title">
-        {isRTL ? 'تفاصيل الاستعارة' : 'Borrowing Details'}
-      </h2>
+      <h2 className="step-title">{isRTL ? 'ما الذي تحتاج استعارته؟' : 'What do you need to borrow?'}</h2>
       <p className="step-description">
-        {isRTL ? 'اختر القسم وأدخل تفاصيل المكونات المطلوبة' : 'Select the section and enter component details'}
+        {isRTL ? 'اكتب كل قطعة تحتاجها وعددها، ثم الغرض من الاستعارة. يمكنك إرفاق صور للقطع إن وجدت.' : 'List every part you need with its quantity, then the purpose. Photos are optional.'}
       </p>
 
-      {/* Section Selection */}
+      <div className="bfx-items" role="list">
+        {items.map((it, i) => (
+          <div className="bfx-item" role="listitem" key={i}>
+            <span className="bfx-item-n">{i + 1}</span>
+            <input className="form-input bfx-item-name" value={it.name} maxLength={200}
+              placeholder={isRTL ? 'اسم القطعة (مثال: Arduino Uno، حساس حرارة، مفك براغي)' : 'Part name'}
+              aria-label={isRTL ? `اسم القطعة ${i + 1}` : `Part ${i + 1} name`}
+              onChange={(e) => setItem(i, { name: e.target.value })} />
+            <input className="form-input bfx-item-q" type="number" min="1" max="999" value={it.quantity}
+              aria-label={isRTL ? 'العدد' : 'Quantity'}
+              onChange={(e) => setItem(i, { quantity: Math.max(1, Math.min(999, parseInt(e.target.value, 10) || 1)) })} />
+            <input className="form-input bfx-item-notes" value={it.notes} maxLength={500}
+              placeholder={isRTL ? 'مواصفات أو ملاحظات (اختياري)' : 'Specs / notes (optional)'}
+              aria-label={isRTL ? 'ملاحظات' : 'Notes'}
+              onChange={(e) => setItem(i, { notes: e.target.value })} />
+            {items.length > 1 && (
+              <button type="button" className="bfx-item-x" aria-label={isRTL ? 'حذف القطعة' : 'Remove'} onClick={() => onChange({ items: items.filter((_, k) => k !== i) })}>×</button>
+            )}
+          </div>
+        ))}
+        {items.length < 30 && (
+          <button type="button" className="btn btn-secondary bfx-item-add" onClick={() => onChange({ items: [...items, blankItem()] })}>
+            ＋ {isRTL ? 'إضافة قطعة أخرى' : 'Add another part'}
+          </button>
+        )}
+      </div>
+
+      <div className="form-grid bfx-details">
+        <div className="form-group">
+          <label className="form-label">{isRTL ? 'الغرض من الاستعارة' : 'Purpose of Borrowing'} <span className="required">*</span></label>
+          <textarea className="form-textarea" rows="3" maxLength={3000}
+            placeholder={isRTL ? 'اشرح المشروع أو العمل الذي تحتاج القطع له' : 'Explain what you need the parts for'}
+            value={formData.purpose} onChange={(e) => onChange({ purpose: e.target.value })} />
+        </div>
+        <div className="form-group">
+          <label className="form-label">{isRTL ? 'تفاصيل إضافية (اختياري)' : 'More details (optional)'}</label>
+          <textarea className="form-textarea" rows="3" maxLength={3000}
+            placeholder={isRTL ? 'أي تفاصيل تساعد مسؤول القسم في تجهيز طلبك' : 'Anything that helps prepare your request'}
+            value={formData.componentDescription} onChange={(e) => onChange({ componentDescription: e.target.value })} />
+        </div>
+      </div>
+
+      <div className="form-group bfx-photo-group">
+        <label className="form-label">{isRTL ? 'صور القطع (اختياري)' : 'Photos of the parts (optional)'}</label>
+        <div className="bfx-photos">
+          {photos.map((p, i) => (
+            <span className="bfx-photo" key={i}>
+              <img src={p} alt="" />
+              <button type="button" aria-label={isRTL ? 'حذف الصورة' : 'Remove photo'} onClick={() => onChange({ photos: photos.filter((_, k) => k !== i) })}>×</button>
+            </span>
+          ))}
+          {photos.length < MAX_PHOTOS && (
+            <div className="bfx-drop" role="button" tabIndex={0}
+              onClick={() => fileInputRef.current?.click()}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInputRef.current?.click(); } }}>
+              <span className="bfx-drop-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>
+              </span>
+              <span className="bfx-drop-text">
+                <b>{isRTL ? 'أضف صورًا للقطع' : 'Add photos'}</b>
+                <small>{isRTL ? `حتى ${MAX_PHOTOS} صور — تظهر في الصفحة الثانية من نموذج الاستعارة` : `Up to ${MAX_PHOTOS} photos`}</small>
+              </span>
+              <input ref={fileInputRef} type="file" accept="image/*" multiple onChange={handlePhotos} style={{ display: 'none' }} />
+            </div>
+          )}
+        </div>
+      </div>
+
+      <Nav isRTL={isRTL} onBack={onBack} onNext={onNext} canProceed={canProceed} />
+    </div>
+  );
+};
+
+// Step «القسم»: where the parts are expected to be. Its employee reviews
+// the request and forwards it to the right section if the parts are not
+// theirs.
+export const SectionStep = ({ formData, onChange, onNext, onBack }) => {
+  const { i18n } = useTranslation();
+  const isRTL = i18n.language === 'ar';
+  return (
+    <div>
+      <h2 className="step-title">{isRTL ? 'اختر القسم' : 'Pick the section'}</h2>
+      <p className="step-description">
+        {isRTL ? 'اختر قسم فاب لاب الذي تتوقع وجود القطع فيه. يراجع مسؤول القسم طلبك، وإن لم تكن القطع لديه يحوّله للقسم المناسب، ثم يعتمده المدير.' : 'Pick the FabLab section you expect the parts in. Its lead reviews your request (and forwards it if needed), then the manager approves it.'}
+      </p>
       <div className="selection-grid bfx-sections">
         {sections.map((section, index) => (
           <motion.div
             key={section.value}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.05 }}
+            transition={{ delay: index * 0.04 }}
             className={`selection-card ${formData.section === section.value ? 'selected' : ''}`}
+            role="radio"
+            aria-checked={formData.section === section.value}
+            tabIndex={0}
             onClick={() => onChange({ section: section.value })}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onChange({ section: section.value }); } }}
           >
             <div className="selection-card-icon">{section.icon}</div>
             <div className="selection-card-title">{isRTL ? section.labelAr : section.labelEn}</div>
           </motion.div>
         ))}
       </div>
-
-      <div className="form-grid bfx-details">
-        {/* Purpose */}
-        <div className="form-group">
-          <label className="form-label">{isRTL ? 'الغرض من الاستعارة' : 'Purpose of Borrowing'} <span className="required">*</span></label>
-          <textarea
-            className="form-textarea"
-            rows="3"
-            placeholder={isRTL ? 'اشرح سبب حاجتك للمكونات' : 'Explain why you need the components'}
-            value={formData.purpose}
-            onChange={(e) => onChange({ purpose: e.target.value })}
-          />
-        </div>
-
-        {/* Component Description */}
-        <div className="form-group">
-          <label className="form-label">{isRTL ? 'وصف المكونات' : 'Component Description'} <span className="required">*</span></label>
-          <textarea
-            className="form-textarea"
-            rows="3"
-            placeholder={isRTL ? 'قم بوصف المكونات التي تريد استعارتها (النوع، الكمية، إلخ)' : 'Describe the components you want to borrow (type, quantity, etc.)'}
-            value={formData.componentDescription}
-            onChange={(e) => onChange({ componentDescription: e.target.value })}
-          />
-        </div>
-      </div>
-
-      {/* Photo Upload */}
-      <div className="form-group bfx-photo-group">
-        <label className="form-label">{isRTL ? 'صورة المكونات' : 'Component Photo'} <span className="required">*</span></label>
-        <div
-          className={`bfx-drop${formData.componentPhotoBefore ? ' has-photo' : ''}`}
-          role="button"
-          tabIndex={0}
-          onClick={() => fileInputRef.current?.click()}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInputRef.current?.click(); } }}
-        >
-          {formData.componentPhotoBefore ? (
-            <>
-              <img src={formData.componentPhotoBefore} alt="Component" />
-              <span className="bfx-drop-text">
-                <b>{isRTL ? 'تم رفع الصورة' : 'Photo uploaded'}</b>
-                <small>{isRTL ? 'اضغط لتغييرها' : 'Click to change'}</small>
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="bfx-drop-ico" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>
-              </span>
-              <span className="bfx-drop-text">
-                <b>{isRTL ? 'اضغط لرفع صورة المكونات' : 'Click to upload a component photo'}</b>
-                <small>{isRTL ? 'الحد الأقصى: 5 ميجابايت' : 'Max size: 5MB'}</small>
-              </span>
-            </>
-          )}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            onChange={handlePhotoUpload}
-            style={{ display: 'none' }}
-          />
-        </div>
-      </div>
-
-      <div className="form-navigation">
-        <button className="btn btn-secondary" onClick={onBack}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ transform: isRTL ? 'rotate(180deg)' : 'none' }} aria-hidden="true">
-            <path d="m15 18-6-6 6-6"/>
-          </svg>
-          {isRTL ? 'السابق' : 'Previous'}
-        </button>
-        <button className="btn btn-primary" onClick={onNext} disabled={!canProceed}>
-          {isRTL ? 'التالي' : 'Next'}
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ transform: isRTL ? 'rotate(180deg)' : 'none' }} aria-hidden="true">
-            <path d="m9 18 6-6-6-6"/>
-          </svg>
-        </button>
-      </div>
+      <Nav isRTL={isRTL} onBack={onBack} onNext={onNext} canProceed={!!formData.section} />
     </div>
   );
 };

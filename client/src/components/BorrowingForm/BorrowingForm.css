@@ -198,3 +198,22 @@
   .rgx[data-theme] .bfx-period { flex-direction: column; align-items: stretch; text-align: center; }
   .rgx[data-theme] .bfx-done-actions .btn { width: 100%; }
 }
+
+/* Step «القطع»: the parts list and the photos */
+.rgx[data-theme] .bfx-items { display: grid; gap: 8px; margin-top: 6px; }
+.rgx[data-theme] .bfx-item { display: grid; grid-template-columns: 30px minmax(0, 1.6fr) 84px minmax(0, 1.4fr) 34px; gap: 8px; align-items: center; }
+.rgx[data-theme] .bfx-item-n { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--r-surface-2, rgba(148, 163, 184, .18)); color: var(--r-ink-2); font-size: 12.5px; font-weight: 700; }
+.rgx[data-theme] .bfx-item .form-input { min-height: 44px; }
+.rgx[data-theme] .bfx-item-x { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--r-line); background: var(--r-surface); color: var(--r-ink-2); font-size: 18px; line-height: 1; cursor: pointer; }
+.rgx[data-theme] .bfx-item-x:hover { color: var(--r-red-ink); border-color: var(--r-red); }
+.rgx[data-theme] .bfx-item-add { justify-self: start; min-height: 40px; }
+.rgx[data-theme] .bfx-photos { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
+.rgx[data-theme] .bfx-photos .bfx-drop { flex: 1 1 260px; }
+.rgx[data-theme] .bfx-photo { position: relative; width: 104px; height: 82px; border-radius: 12px; overflow: hidden; box-shadow: var(--r-shadow-sm); }
+.rgx[data-theme] .bfx-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rgx[data-theme] .bfx-photo button { position: absolute; top: 4px; inset-inline-end: 4px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .65); color: #fff; font-size: 16px; line-height: 1; cursor: pointer; }
+@media (max-width: 640px) {
+  .rgx[data-theme] .bfx-item { grid-template-columns: 28px minmax(0, 1fr) 72px 34px; }
+  .rgx[data-theme] .bfx-item-notes { grid-column: 2 / -1; }
+  .rgx[data-theme] .bfx-item-x { grid-column: 4; grid-row: 1; }
+}

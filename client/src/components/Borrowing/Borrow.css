@@ -1,0 +1,36 @@
+/* «الاستعارات» — built on .tk tokens (TrainingKits.css) and the custody
+   board's .cu parts (Custody.css). */
+
+.tk.cu .bw-mine { margin: 4px 0 0; font-size: 12.5px; color: var(--tk-muted); }
+.tk.cu .bw-card { border-inline-start-color: var(--tk-muted); }
+.tk.cu .bw-card.st-section { border-inline-start-color: var(--tk-amber); }
+.tk.cu .bw-card.st-manager { border-inline-start-color: var(--tk-violet); }
+.tk.cu .bw-card.st-admin, .tk.cu .bw-card.st-out { border-inline-start-color: var(--tk-cyan); }
+.tk.cu .bw-card.st-closed { border-inline-start-color: var(--tk-line); opacity: .92; }
+.tk.cu .bw-age { color: var(--tk-ink-2); }
+
+/* the chain, step by step */
+.tk.cu .bw-flow { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.tk.cu .bw-flow li { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 12px; border: 1px solid var(--tk-line); background: var(--tk-panel-3); font-size: 12.5px; color: var(--tk-muted); }
+.tk.cu .bw-flow .n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--tk-panel-2); font-size: 11px; font-family: var(--tk-mono, monospace); flex: none; }
+.tk.cu .bw-flow li.done { color: var(--tk-ink-2); border-color: color-mix(in srgb, var(--tk-mint) 35%, var(--tk-line)); }
+.tk.cu .bw-flow li.done .n { background: var(--tk-mint); color: #fff; }
+.tk.cu .bw-flow li.now { color: var(--tk-ink); font-weight: 600; border-color: var(--tk-amber); background: var(--tk-amber-soft); }
+.tk.cu .bw-flow li.now .n { background: var(--tk-amber); color: #fff; }
+
+.tk.cu .bw-steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; font-size: 13px; color: var(--tk-ink-2); }
+.tk.cu .bw-steps span { color: var(--tk-muted); font-size: 12.5px; }
+.tk.cu .bw-two { grid-template-columns: minmax(0, 220px) minmax(0, 1fr); }
+.tk.cu .bw-hint { margin: 0; font-size: 12.5px; color: var(--tk-ink-2); }
+.tk.cu .bw-ret { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; cursor: pointer; }
+.tk.cu .bw-ret input { width: 18px; height: 18px; accent-color: var(--tk-mint); }
+.tk.cu .bw-items { margin: 0; padding-inline-start: 22px; display: grid; gap: 6px; }
+.tk.cu .bw-items li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.tk.cu .bw-inote { color: var(--tk-ink-2); font-size: 13px; }
+.tk.cu .bw-stage { min-width: 92px; }
+.tk.cu .bw-none { color: var(--tk-muted); }
+
+@media (max-width: 820px) {
+  .tk.cu .bw-flow { grid-template-columns: 1fr 1fr; }
+  .tk.cu .bw-two { grid-template-columns: 1fr; }
+}

@@ -28,6 +28,7 @@ import './Employee.fx.css';
 // Dashboard theme — imported last so it sits on top of the CSS above.
 import '../../styles/fx.css';
 import { useActiveYear } from '../../config/activeYear';
+import BorrowBoard from '../Borrowing/BorrowBoard';
 
 const SECTION_COLORS = {
   'Electronics and Programming': '#6366f1',
@@ -259,6 +260,17 @@ const EmployeeDashboard = () => {
     return () => { live = false; clearInterval(t); };
   }, []);
   const onSvcCount = useCallback((n) => setSvc(s => (s.todo === n ? s : { ...s, todo: n })), []);
+  // «طلبات الاستعارة»: the borrowing requests of my sections (the badge
+  // counts the ones not closed yet).
+  const [borrow, setBorrow] = useState({ has: false, open: 0 });
+  useEffect(() => {
+    let live = true;
+    const tick = () => employeeApi.get('/borrowing/section/counts').then(({ data }) => { if (live) setBorrow({ has: !!data?.hasSection, open: data?.open || 0 }); }).catch(() => {});
+    tick();
+    const t = setInterval(tick, 90000);
+    return () => { live = false; clearInterval(t); };
+  }, []);
+  const onBorrowCount = useCallback((n) => setBorrow(b => (b.open === n ? b : { ...b, open: n })), []);
   // «الحقائب التدريبية» badge: kits a reviewer turned into activity kits
   // (حقيبة أنشطة) and kits whose approval the manager withdrew («سحب
   // الاعتماد») that I haven't read yet.
@@ -1070,6 +1082,7 @@ const EmployeeDashboard = () => {
     { key: 'tasks',         label: isRTL ? 'المهام' : 'Tasks',              icon: '⬢' },
     { key: 'chat',          label: isRTL ? 'المحادثات' : 'Chat',            icon: '💬', badge: chatUnread },
     { key: 'registrations', label: isRTL ? 'طلبات التسجيل' : 'Registrations', icon: '✎' },
+    ...(borrow.has ? [{ key: 'borrowings', label: isRTL ? 'طلبات الاستعارة' : 'Borrowing', icon: '📦', badge: borrow.open, badgeLabel: 'طلبات استعارة مفتوحة' }] : []),
     { key: 'overtime',      label: isRTL ? 'ساعات إضافية' : 'Overtime',      icon: '🕓' },
     { key: 'attendance',    label: isRTL ? 'الحضور' : 'Attendance',          icon: '✅' },
     { key: 'schedule',      label: isRTL ? 'الجدول' : 'Schedule',           icon: '◱' },
@@ -2995,6 +3008,18 @@ const EmployeeDashboard = () => {
               transition={{ type: 'spring', stiffness: 260, damping: 24 }}
             >
               <ConsultantDesk api={employeeApi} scope="desk" theme={theme} onChanged={loadConsultDesk} supportPending={consultDesk.supportPending} />
+            </motion.div>
+          )}
+
+          {activeTab === 'borrowings' && borrow.has && (
+            <motion.div
+              key="borrowings"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+            >
+              <BorrowBoard api={employeeApi} mode="section" theme={theme} target={dashRoot} onCount={onBorrowCount} />
             </motion.div>
           )}
 

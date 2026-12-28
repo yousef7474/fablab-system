@@ -18,8 +18,11 @@ const ReturnDate = ({ formData, onChange, onNext, onBack }) => {
     return d.toISOString().split('T')[0];
   }, []);
 
+  // Today on the visitor's own calendar (toISOString alone is UTC: before
+  // 3am in Riyadh it would still say yesterday).
   const borrowDate = useMemo(() => {
-    return new Date().toISOString().split('T')[0];
+    const d = new Date();
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().split('T')[0];
   }, []);
 
   // Auto-set borrowDate to today if not set
