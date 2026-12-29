@@ -104,6 +104,7 @@ app.use('/api/mawhba', mawhbaRoutes);
 app.use('/api/fablab-staff', fablabStaffRoutes);
 app.use('/api/overtime', overtimeRoutes);
 app.use('/api/fablab-visits', fablabVisitRoutes);
+app.use('/api/visit-schedule', require('./routes/visitScheduleRoutes'));
 // Public website (replaces main.fablabsahsa.com) + its admin.
 app.use('/api/site', siteRoutes);
 app.use('/api/feedback', require('./routes/feedbackRoutes'));

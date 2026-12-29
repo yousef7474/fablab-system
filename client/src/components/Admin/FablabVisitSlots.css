@@ -212,7 +212,7 @@
 .fvs-field.span2 { grid-column: 1 / -1; }
 .fvs-field > span { font-size: 0.78rem; font-weight: 700; color: var(--text-secondary, #475569); }
 .fvs-field small { font-size: 0.74rem; color: var(--text-tertiary, #64748b); line-height: 1.5; }
-.fvs-field input, .fvs-field textarea {
+.fvs-field input, .fvs-field textarea, .fvs-field select {
   width: 100%;
   box-sizing: border-box;
   padding: 9px 11px;
@@ -224,7 +224,7 @@
   font-family: inherit;
   min-width: 0;
 }
-.fvs-field input:focus, .fvs-field textarea:focus { outline: none; border-color: var(--fvs-accent); }
+.fvs-field input:focus, .fvs-field textarea:focus, .fvs-field select:focus { outline: none; border-color: var(--fvs-accent); }
 .fvs-field input:disabled { opacity: 0.55; }
 [data-theme="dark"] .fvs-field input[type="date"], [data-theme="dark"] .fvs-field input[type="time"] { color-scheme: dark; }
 
@@ -288,3 +288,10 @@ span.fvs-pill { cursor: default; }
    both the light and the dark admin surfaces. */
 .fvt { --fvt-sky: #0369a1; --fvt-amber: #b45309; --fvt-green: #15803d; --fvt-red: #b91c1c; }
 [data-theme="dark"] .fvt { --fvt-sky: #38bdf8; --fvt-amber: #fbbf24; --fvt-green: #4ade80; --fvt-red: #f87171; }
+
+/* ---- the employee responsible for the visit ---- */
+.fvs-kv.span2 { grid-column: 1 / -1; }
+.fvs-chip-owner { font-size: 0.66rem; font-weight: 700; color: var(--text-secondary, #475569); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fvs-chip.full .fvs-chip-owner { font-size: 0.78rem; white-space: normal; }
+.fvs-chip-owner.none { color: #b45309; }
+.fvs-legend-item.noowner { color: #b45309; }

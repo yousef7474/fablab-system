@@ -24,6 +24,7 @@ import { EVALUATION_CATEGORIES, MAX_PER_CRITERION, calculateWeightedTotal, calcu
 import VolunteerManagement from '../Volunteer/VolunteerManagement';
 import ApprovalsHub, { loadHubCounts } from './ApprovalsHub';
 import SuccessStories from './SuccessStories';
+import VisitSchedule from '../Visits/VisitSchedule';
 import AdminFeedback from '../Feedback/AdminFeedback';
 import { ManagerKitsTab } from '../TrainingKits/ManagerKits';
 import { ManagerPlansTab } from '../ExecutionPlans/ManagerPlans';
@@ -118,7 +119,7 @@ const ManagerDashboard = () => {
 
   // Valid tabs for URL persistence
   const [unreadNotifications, , setUnreadNotifications] = useUnreadNotifications(api, 'manager');
-  const validTabs = ['review', 'schedule', 'tasks', 'notifications', 'chat', 'staff-messages', 'executive', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'success-stories', 'feedback', 'year-calendar', 'years', 'api', 'settings'];
+  const validTabs = ['review', 'schedule', 'tasks', 'notifications', 'chat', 'staff-messages', 'executive', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'success-stories', 'feedback', 'visit-schedule', 'year-calendar', 'years', 'api', 'settings'];
 
   // Get initial tab from URL, localStorage, or default to 'schedule'
   const getInitialTab = () => {
@@ -2960,6 +2961,17 @@ const ManagerDashboard = () => {
             )}
           </button>
           <button
+            className={`nav-item ${activeTab === 'visit-schedule' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('visit-schedule'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
+            title={isRTL ? 'مواعيد زيارات فاب لاب ومن المسؤول عن كل زيارة' : 'FabLab visit slots and who is responsible'}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="4" width="18" height="18" rx="2"/>
+              <path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"/>
+            </svg>
+            {sidebarOpen && <span>{isRTL ? 'جدول الزيارات' : 'Visit Schedule'}</span>}
+          </button>
+          <button
             className={`nav-item ${activeTab === 'workspaces' ? 'active' : ''}`}
             onClick={() => { setActiveTab('workspaces'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
           >
@@ -3133,6 +3145,8 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'قصص النجاح' : 'Success Stories')
               : activeTab === 'feedback'
               ? (isRTL ? 'الشكاوى والاقتراحات' : 'Complaints & Suggestions')
+              : activeTab === 'visit-schedule'
+              ? (isRTL ? 'جدول الزيارات' : 'Visit Schedule')
               : activeTab === 'requests'
               ? (isRTL ? 'الطلبات' : 'Requests')
               : activeTab === 'workspaces'
@@ -3181,6 +3195,8 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'متابعة المشاريع المدعومة خطوة بخطوة واعتماد قصص النجاح' : 'Supported projects follow-up and success stories')
               : activeTab === 'feedback'
               ? (isRTL ? 'رسائل المستفيدين: متابعتها والرد عليها' : 'Follow up and reply to beneficiaries')
+              : activeTab === 'visit-schedule'
+              ? (isRTL ? 'زيارات الشهر أو الربع أو السنة: المسؤول عن كل زيارة وهل حُجزت' : 'Visits by month, quarter or year: who is responsible and whether booked')
               : activeTab === 'requests'
               ? (isRTL ? 'طلبات الورش من الحقائب المعتمدة، وطلبات الصرف المالي، وطلبات تصميم الإعلانات' : 'Workshop, financial and design requests')
               : activeTab === 'workspaces'
@@ -4006,6 +4022,7 @@ const ManagerDashboard = () => {
         {activeTab === 'execution-plans' && <ManagerPlansTab />}
         {activeTab === 'success-stories' && <SuccessStories onCount={setStoriesBadge} />}
         {activeTab === 'feedback' && <ManagerFeedback onCount={setFeedbackOpen} />}
+        {activeTab === 'visit-schedule' && <ManagerVisitSchedule />}
 
         {/* Interns (University Training) Content */}
         {activeTab === 'interns' && (
@@ -6784,6 +6801,12 @@ const ManagerDashboard = () => {
 const ManagerFeedback = ({ onCount }) => {
   const theme = useHostTheme();
   return <AdminFeedback api={api} theme={theme} onCount={onCount} />;
+};
+
+// «جدول الزيارات» in the host page's theme.
+const ManagerVisitSchedule = () => {
+  const theme = useHostTheme();
+  return <VisitSchedule api={api} url="/fablab-visits/slots" theme={theme} />;
 };
 
 // «العهد» in the host page's theme.

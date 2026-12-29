@@ -26,6 +26,7 @@ import '../ExecutionPlans/Plans.css';
 import '../Employee/Employee.fx.css';
 import EmployeeChat from '../Chat/EmployeeChat';
 import PushButton from '../shared/PushButton';
+import VisitSchedule from '../Visits/VisitSchedule';
 // Dashboard theme — imported last so it sits on top of the CSS above.
 import '../../styles/fx.css';
 
@@ -59,6 +60,7 @@ const TYPE_ICON_PATHS = {
 const EXTRA = [
   { key: 'objectives', label: 'قياس أهداف الورش' },
   { key: 'progress', label: 'سير الخطط والتقارير الشهرية' },
+  { key: 'visits', label: 'جدول الزيارات' },
   { key: 'custody', label: 'العهد' },
   { key: 'tasks', label: 'المهام المسندة' },
   { key: 'support', label: 'طلبات دعم المشاريع' },
@@ -67,6 +69,7 @@ const EXTRA = [
   { key: 'chat', label: 'المحادثات' }
 ];
 TYPE_ICON_PATHS.progress = ['M3 3v18h18', 'M7 15l4-4 3 3 5-6'];
+TYPE_ICON_PATHS.visits = ['M8 2v4', 'M16 2v4', 'M3 10h18', 'M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'M9 16l2 2 4-4'];
 TYPE_ICON_PATHS.objectives = ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M12 12h.01'];
 TYPE_ICON_PATHS.decisions = ['M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2', 'M9 3h6v4H9z', 'M9 12h6', 'M9 16h4'];
 TYPE_ICON_PATHS.support = ['M4 12a4 4 0 0 1 4-4h1l3-3 3 3h1a4 4 0 0 1 4 4v2H4z', 'M4 14h16v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M12 3v5'];
@@ -276,6 +279,8 @@ const ProjectManagerBoard = () => {
             ? <div className="tk" data-theme={theme}><WorkshopObjectivesBoard api={employeeApi} listUrl="/workshops/pm/objectives-board" itemBase="/workshops/pm" onCount={setObjWaiting} /></div>
             : type === 'progress'
             ? <PlanProgress api={employeeApi} scope="pm" theme={theme} />
+            : type === 'visits'
+            ? <VisitSchedule api={employeeApi} url="/visit-schedule/pm" theme={theme} />
             : type === 'custody'
             ? <CustodyBoard api={employeeApi} base="/custody/pm" theme={theme} target={dashRoot} onWaiting={setCustodyWaiting} />
             : type === 'chat'

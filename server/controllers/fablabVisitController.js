@@ -1,4 +1,4 @@
-const { FablabVisit, FablabVisitSlot, Settings, RegistrationClosure } = require('../models');
+const { FablabVisit, FablabVisitSlot, Settings, RegistrationClosure, Employee } = require('../models');
 const { Op } = require('sequelize');
 const { sequelize } = require('../config/database');
 const crypto = require('crypto');
@@ -178,6 +178,78 @@ const _slotOut = (slot) => ({
   capacity: slot.capacity
 });
 
+// ── The employee responsible for a visit slot ──
+// The id given when assigning: null = nobody, undefined = not an active employee.
+const _responsibleOf = async (id) => {
+  if (id === null || id === undefined || id === '') return null;
+  if (!_UUID_RE.test(String(id))) return undefined;
+  const e = await Employee.findByPk(String(id), { attributes: ['employeeId', 'name', 'email', 'section', 'isActive'] });
+  return e && e.isActive ? e : undefined;
+};
+// employeeId → { employeeId, name, section } for the slots' responsible.
+const _responsibleNames = async (slots) => {
+  const ids = [...new Set(slots.map(s => s.responsibleEmployeeId).filter(Boolean))];
+  if (!ids.length) return {};
+  const rows = await Employee.findAll({ where: { employeeId: ids }, attributes: ['employeeId', 'name', 'section'] });
+  return Object.fromEntries(rows.map(e => [e.employeeId, { employeeId: e.employeeId, name: e.name, section: e.section }]));
+};
+const _dayAr = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+// Where the visit stands, in words (also on the employee's schedule).
+const _stageAr = (b) => (!b ? '' : b.visitorDecision === 'accepted' ? 'تم إشعار الزائر بالقبول'
+  : b.approvalStatus === 'approved' ? 'معتمدة من المدير' : b.approvalStatus === 'pending' ? 'بانتظار اعتماد المدير' : 'طلب جديد');
+// An email to the responsible employee (the shared review-flow template).
+const _tellResponsible = (emp, subject, bodyHtml) => {
+  if (!emp || !emp.email) return;
+  try {
+    const { sendMail } = require('./reviewFlow');
+    sendMail('زيارات فاب لاب', emp.email, subject, `<p>مرحباً ${_esc(emp.name)}،</p>${bodyHtml}<p>تظهر الزيارة في «التقويم» بلوحة الموظف.</p>`);
+  } catch (e) { console.error('visit responsible email:', e.message); }
+};
+const _slotLine = (s) => `<li>${_esc(_dayAr(s.date))} — <span dir="ltr">${_hhmm(s.startTime)}–${_hhmm(s.endTime)}</span></li>`;
+
+// The slots an employee is responsible for, as schedule items (their
+// «التقويم»): booked ones always, open ones while active.
+exports.responsibleVisitItems = async ({ employeeId, from, to } = {}) => {
+  if (!employeeId) return [];
+  const where = { responsibleEmployeeId: employeeId };
+  if (from || to) {
+    where.date = {};
+    if (from) where.date[Op.gte] = from;
+    if (to) where.date[Op.lte] = to;
+  }
+  const slots = await FablabVisitSlot.findAll({ where, order: [['date', 'ASC'], ['startTime', 'ASC']] });
+  const booked = await _bookingsBySlot(slots.map(s => s.slotId));
+  const now = _riyadhNow();
+  return slots.filter(s => booked.has(s.slotId) || s.isActive).map(s => {
+    const b = booked.get(s.slotId);
+    const start = _hhmm(s.startTime); const end = _hhmm(s.endTime);
+    const [sh, sm] = start.split(':').map(Number); const [eh, em] = end.split(':').map(Number);
+    return {
+      id: `visit-${s.slotId}`,
+      type: 'visit',
+      slotId: s.slotId,
+      title: b ? `زيارة: ${b.entityName}` : 'موعد زيارة متاح — لم يُحجز بعد',
+      date: s.date,
+      endDate: s.date,
+      startTime: start,
+      endTime: end,
+      duration: (eh * 60 + em) - (sh * 60 + sm),
+      capacity: s.capacity,
+      booked: !!b,
+      isPast: !_isFutureSlot(s, now),
+      visitNumber: b ? formatVisitNumber(b.visitNumber) : null,
+      entityName: b ? b.entityName : null,
+      personInCharge: b ? b.personInCharge : null,
+      phone: b ? b.phone : null,
+      visitorsCount: b ? b.visitorsCount : null,
+      stage: _stageAr(b),
+      description: b
+        ? `${b.visitorsCount || 0} زائر · ${formatVisitNumber(b.visitNumber)} · المشرف: ${b.personInCharge || '—'} · ${_stageAr(b)}`
+        : `أنت المسؤول عن هذه الزيارة — تتسع لـ ${s.capacity} زائر، وتظهر للزوار في صفحة طلب الزيارة.`
+    };
+  });
+};
+
 // GET /public/fablab-visit/slots — open, future, unbooked slots.
 exports.publicSlots = async (req, res) => {
   try {
@@ -216,7 +288,7 @@ exports.listSlots = async (req, res) => {
       if (iso.test(String(req.query.to || ''))) where.date[Op.lte] = req.query.to;
     }
     const slots = await FablabVisitSlot.findAll({ where, order: [['date', 'ASC'], ['startTime', 'ASC']] });
-    const booked = await _bookingsBySlot(slots.map(sl => sl.slotId));
+    const [booked, names] = await Promise.all([_bookingsBySlot(slots.map(sl => sl.slotId)), _responsibleNames(slots)]);
     const now = _riyadhNow();
     res.json(slots.map(sl => {
       const b = booked.get(sl.slotId);
@@ -224,6 +296,7 @@ exports.listSlots = async (req, res) => {
         ..._slotOut(sl),
         isActive: sl.isActive,
         notes: sl.notes,
+        responsible: sl.responsibleEmployeeId ? (names[sl.responsibleEmployeeId] || { employeeId: sl.responsibleEmployeeId, name: '—' }) : null,
         isPast: !_isFutureSlot(sl, now),
         booking: b ? {
           visitId: b.visitId,
@@ -267,6 +340,10 @@ exports.createSlots = async (req, res) => {
     if (!Number.isInteger(capacity) || capacity < 1 || capacity > 1000) {
       return res.status(400).json({ message: 'Capacity must be between 1 and 1000', messageAr: 'العدد المسموح يجب أن يكون بين 1 و 1000' });
     }
+    const responsible = await _responsibleOf(req.body?.responsibleEmployeeId);
+    if (responsible === undefined) {
+      return res.status(400).json({ message: 'Choose an active employee as the responsible person', messageAr: 'المسؤول المختار غير موجود أو غير نشط' });
+    }
     const existing = await FablabVisitSlot.findAll({ where: { date: { [Op.in]: dates } } });
     const created = [];
     const skipped = [];
@@ -278,8 +355,13 @@ exports.createSlots = async (req, res) => {
       created.push(await FablabVisitSlot.create({
         date, startTime, endTime, capacity,
         notes: notes ? String(notes).trim().slice(0, 500) : null,
-        createdBy: req.admin?.fullName || req.admin?.username || null
+        createdBy: req.admin?.fullName || req.admin?.username || null,
+        responsibleEmployeeId: responsible ? responsible.employeeId : null
       }));
+    }
+    if (responsible && created.length) {
+      _tellResponsible(responsible, `كُلّفت بمسؤولية ${created.length === 1 ? 'زيارة' : `${created.length} مواعيد زيارات`} في فاب لاب`,
+        `<p>حُددت مسؤولًا عن مواعيد الزيارات التالية، وتُتاح للزوار في صفحة طلب الزيارة:</p><ul>${created.map(_slotLine).join('')}</ul><p>يصلك بريد عند حجز أي منها.</p>`);
     }
     res.status(201).json({
       created: created.map(_slotOut),
@@ -328,7 +410,22 @@ exports.updateSlot = async (req, res) => {
     }
     if (b.isActive !== undefined) patch.isActive = !!b.isActive;
     if (b.notes !== undefined) patch.notes = b.notes ? String(b.notes).trim().slice(0, 500) : null;
+    let newResponsible = null;
+    if (b.responsibleEmployeeId !== undefined) {
+      const r = await _responsibleOf(b.responsibleEmployeeId);
+      if (r === undefined) {
+        return res.status(400).json({ message: 'Choose an active employee as the responsible person', messageAr: 'المسؤول المختار غير موجود أو غير نشط' });
+      }
+      patch.responsibleEmployeeId = r ? r.employeeId : null;
+      if (r && r.employeeId !== slot.responsibleEmployeeId) newResponsible = r;
+    }
     await slot.update(patch);
+    if (newResponsible) {
+      _tellResponsible(newResponsible, 'كُلّفت بمسؤولية زيارة في فاب لاب',
+        `<p>حُددت مسؤولًا عن موعد الزيارة:</p><ul>${_slotLine(slot)}</ul>${booking
+          ? `<p>الموعد محجوز لـ <b>${_esc(booking.entityName)}</b> (${_esc(formatVisitNumber(booking.visitNumber))}) — ${booking.visitorsCount || 0} زائر، المشرف: ${_esc(booking.personInCharge || '—')}. الحالة: ${_esc(_stageAr(booking))}.</p>`
+          : '<p>لم يُحجز بعد — يصلك بريد عند حجزه.</p>'}`);
+    }
     res.json(_slotOut(slot));
   } catch (err) {
     console.error('updateSlot:', err);
@@ -572,6 +669,15 @@ exports.publicCreate = async (req, res) => {
         const visitorMail = _buildVisitorReceivedEmail(row);
         await _sendMail(row.email, visitorMail.subject, visitorMail.html, visitorMail.text);
       } catch (e) { console.error('visit visitor-confirm email:', e); }
+      // The employee responsible for the slot hears that it is booked.
+      try {
+        const slot = row.slotId && await FablabVisitSlot.findByPk(row.slotId);
+        const emp = slot && slot.responsibleEmployeeId && await Employee.findByPk(slot.responsibleEmployeeId, { attributes: ['name', 'email'] });
+        if (emp) {
+          _tellResponsible(emp, `حُجزت زيارة أنت مسؤول عنها — ${row.entityName}`,
+            `<p>حُجز موعد الزيارة الذي أنت مسؤول عنه:</p><ul>${_slotLine(slot)}</ul><p><b>${_esc(row.entityName)}</b> (${_esc(formatVisitNumber(row.visitNumber))}) — ${row.visitorsCount || 0} زائر، المشرف: ${_esc(row.personInCharge || '—')}.</p><p>الطلب بانتظار مراجعة الإدارة واعتماد المدير.</p>`);
+        }
+      } catch (e) { console.error('visit responsible-notify email:', e); }
     });
 
     res.status(201).json({

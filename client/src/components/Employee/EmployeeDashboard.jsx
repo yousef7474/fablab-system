@@ -2413,7 +2413,7 @@ const EmployeeDashboard = () => {
                     ) : getEventsForDay(selectedDay).map((event, i) => (
                       <motion.div
                         key={event.id}
-                        className={`emp-event-card ${event.type === 'task' ? `priority-${event.priority}` : event.type === 'plan' ? `plan-item${event.displaced ? ' displaced' : ''}${event.planKind === 'extra' ? ' extra' : ''}` : 'appointment is-clickable'}`}
+                        className={`emp-event-card ${event.type === 'task' ? `priority-${event.priority}` : event.type === 'plan' ? `plan-item${event.displaced ? ' displaced' : ''}${event.planKind === 'extra' ? ' extra' : ''}` : event.type === 'visit' ? `visit-item${event.booked ? ' booked' : ''}` : 'appointment is-clickable'}`}
                         initial={{ opacity: 0, x: isRTL ? -12 : 12 }}
                         animate={{ opacity: 1, x: 0 }}
                         transition={{ delay: i * 0.04 }}
@@ -2429,6 +2429,7 @@ const EmployeeDashboard = () => {
                           <span className="emp-event-title">
                             {event.type === 'appointment' && <span style={{ color: '#4ade80', marginInlineEnd: 6 }}>●</span>}
                             {event.type === 'plan' && <span style={{ marginInlineEnd: 6 }} aria-hidden="true">🗓</span>}
+                            {event.type === 'visit' && <span style={{ marginInlineEnd: 6 }} aria-hidden="true">🏫</span>}
                             {event.type === 'plan' && event.displaced ? <s>{event.title}</s> : event.title}
                           </span>
                           {event.type === 'task' ? (
@@ -2451,6 +2452,10 @@ const EmployeeDashboard = () => {
                                 <option value="completed">{statusLabels.completed}</option>
                               </select>
                             )
+                          ) : event.type === 'visit' ? (
+                            <span className={`emp-status-badge ${event.booked ? 'completed' : event.isPast ? 'cancelled' : 'pending'}`} title={isRTL ? 'أنت المسؤول عن هذه الزيارة' : 'You are responsible for this visit'}>
+                              {event.booked ? (isRTL ? 'زيارة محجوزة' : 'Booked visit') : event.isPast ? (isRTL ? 'انتهت دون حجز' : 'Ended unbooked') : (isRTL ? 'لم تُحجز بعد' : 'Not booked yet')}
+                            </span>
                           ) : event.type === 'plan' ? (
                             <span className={`emp-status-badge ${event.displaced ? 'overdue' : event.planKind === 'extra' ? 'pending' : 'in_progress'}`}>
                               {event.displaced ? (isRTL ? 'مؤجلة' : 'Postponed') : event.planKind === 'extra' ? (isRTL ? 'عمل مُضاف' : 'Added work') : event.planKind === 'phase' ? (isRTL ? 'مرحلة من الخطة' : 'Plan phase') : (isRTL ? 'جلسة من الخطة' : 'Plan session')}
@@ -2470,6 +2475,8 @@ const EmployeeDashboard = () => {
                             </span>
                           )}
                           {event.type === 'appointment' && event.phone && <span>☎ {event.phone}</span>}
+                          {event.type === 'visit' && <span>👤 {isRTL ? 'أنت المسؤول' : 'You are responsible'}</span>}
+                          {event.type === 'visit' && event.booked && event.phone && <span>☎ <bdi dir="ltr">{event.phone}</bdi></span>}
                           {event.type === 'appointment' && (
                             <span className="emp-event-more">{isRTL ? 'التفاصيل ›' : 'Details ›'}</span>
                           )}

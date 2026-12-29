@@ -7,7 +7,9 @@ import './FablabVisitSlots.css';
 
 // Admin calendar of the visit slots offered on the public /fablab-visit
 // form. One group books a whole slot; capacity = the most visitors that
-// group may bring (instructors come on top: 2 per 15 visitors).
+// group may bring (instructors come on top: 2 per 15 visitors). Each slot
+// may name the employee responsible for the visit: it shows on their
+// «التقويم», and the PM / manager «جدول الزيارات» names them.
 
 const riyadhToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
 const pad = (n) => String(n).padStart(2, '0');
@@ -64,6 +66,18 @@ const Modal = ({ children, onClose, wide }) => createPortal(
   document.body
 );
 
+// «المسؤول عن الزيارة» — the active employees.
+const ResponsibleSelect = ({ isRTL, employees, value, onChange }) => (
+  <label className="fvs-field span2">
+    <span>{isRTL ? 'المسؤول عن الزيارة' : 'Responsible for the visit'}</span>
+    <select value={value || ''} onChange={e => onChange(e.target.value)}>
+      <option value="">{isRTL ? '— لم يُحدد بعد —' : '— Not set —'}</option>
+      {(employees || []).map(e => <option key={e.employeeId} value={e.employeeId}>{e.name}</option>)}
+    </select>
+    <small>{isRTL ? 'تظهر الزيارة في تقويم المسؤول ويصله بريد بالتكليف وعند الحجز، ويراه مسؤول إدارة المشاريع والمدير في «جدول الزيارات».' : 'The visit shows on their calendar; they get an email when assigned and when it is booked.'}</small>
+  </label>
+);
+
 const errMsg = (err, isRTL, fallbackAr, fallbackEn) => {
   const d = err?.response?.data;
   return (isRTL ? d?.messageAr : d?.message) || d?.messageAr || d?.message || (isRTL ? fallbackAr : fallbackEn);
@@ -82,6 +96,13 @@ const FablabVisitSlots = ({ isRTL, onOpenVisit }) => {
   const [edit, setEdit] = useState(null);       // { slot, form }
   const [savingEdit, setSavingEdit] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [employees, setEmployees] = useState([]);
+
+  useEffect(() => {
+    api.get('/admin/employees')
+      .then(({ data }) => setEmployees((Array.isArray(data) ? data : []).filter(e => e.isActive !== false).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'))))
+      .catch(() => {});
+  }, []);
 
   const fetchSlots = useCallback(async (ym = month) => {
     setLoading(true);
@@ -117,8 +138,11 @@ const FablabVisitSlots = ({ isRTL, onOpenVisit }) => {
   }, [slots]);
 
   const counts = useMemo(() => {
-    const c = { open: 0, booked: 0, inactive: 0, past: 0 };
-    for (const sl of slots) c[slotStatus(sl)]++;
+    const c = { open: 0, booked: 0, inactive: 0, past: 0, noOwner: 0 };
+    for (const sl of slots) {
+      c[slotStatus(sl)]++;
+      if (!sl.responsible && !sl.isPast) c.noOwner++;
+    }
     return c;
   }, [slots]);
 
@@ -157,7 +181,7 @@ const FablabVisitSlots = ({ isRTL, onOpenVisit }) => {
 
   const openEdit = (sl) => {
     setDetail(null);
-    setEdit({ slot: sl, form: { date: sl.date, startTime: sl.startTime, endTime: sl.endTime, capacity: String(sl.capacity), notes: sl.notes || '' } });
+    setEdit({ slot: sl, form: { date: sl.date, startTime: sl.startTime, endTime: sl.endTime, capacity: String(sl.capacity), notes: sl.notes || '', responsibleEmployeeId: sl.responsible?.employeeId || '' } });
   };
 
   const saveEdit = async () => {
@@ -171,7 +195,7 @@ const FablabVisitSlots = ({ isRTL, onOpenVisit }) => {
       toast.error(isRTL ? 'العدد المسموح بين 1 و 1000' : 'Capacity must be 1–1000');
       return;
     }
-    const body = { capacity: cap, notes: form.notes.trim() };
+    const body = { capacity: cap, notes: form.notes.trim(), responsibleEmployeeId: form.responsibleEmployeeId || null };
     if (!slot.booking) Object.assign(body, { date: form.date, startTime: form.startTime, endTime: form.endTime });
     setSavingEdit(true);
     try {
@@ -194,9 +218,10 @@ const FablabVisitSlots = ({ isRTL, onOpenVisit }) => {
         type="button"
         className={`fvs-chip ${st} ${full ? 'full' : ''}`}
         onClick={(e) => { e.stopPropagation(); setDetail(sl); }}
-        title={`${sl.startTime}–${sl.endTime} · ${STATUS[st][lang]}`}
+        title={`${sl.startTime}–${sl.endTime} · ${STATUS[st][lang]} · ${isRTL ? 'المسؤول' : 'Responsible'}: ${sl.responsible?.name || (isRTL ? 'لم يُحدد' : 'not set')}`}
       >
         <span className="fvs-chip-time"><bdi dir="ltr">{sl.startTime}–{sl.endTime}</bdi></span>
+        <span className={`fvs-chip-owner ${sl.responsible ? '' : 'none'}`}>👤 {sl.responsible?.name || (isRTL ? 'بدون مسؤول' : 'No one responsible')}</span>
         {sl.booking ? (
           <span className="fvs-chip-sub">
             <b dir="ltr">{sl.booking.visitNumberLabel}</b> · {sl.booking.entityName} · 👥 {sl.booking.visitorsCount}
@@ -238,6 +263,7 @@ const FablabVisitSlots = ({ isRTL, onOpenVisit }) => {
             <span className="fvs-dot" /> {STATUS[k][lang]} <b>{counts[k]}</b>
           </span>
         ))}
+        {counts.noOwner > 0 && <span className="fvs-legend-item noowner">👤 {isRTL ? 'بدون مسؤول' : 'No one responsible'} <b>{counts.noOwner}</b></span>}
         <span className="fvs-legend-note">
           {isRTL ? 'كل موعد لمجموعة واحدة · العدد = الحد الأقصى للزوار · مرافقان لكل 15 زائراً' : 'One group per slot · capacity = max visitors · 2 instructors per 15 visitors'}
         </span>
@@ -308,6 +334,7 @@ const FablabVisitSlots = ({ isRTL, onOpenVisit }) => {
                   </div>
                   <div className="fvs-modal-body">
                     <div className="fvs-kv-grid">
+                      <div className="fvs-kv span2"><span>{isRTL ? 'المسؤول عن الزيارة' : 'Responsible'}</span><b>{detail.responsible ? `👤 ${detail.responsible.name}` : <span className="fvs-muted">{isRTL ? 'لم يُحدد — من «تعديل»' : 'Not set — use Edit'}</span>}</b></div>
                       <div className="fvs-kv"><span>{isRTL ? 'العدد المسموح' : 'Capacity'}</span><b>👥 {detail.capacity}</b></div>
                       <div className="fvs-kv"><span>{isRTL ? 'المرافقون المطلوبون' : 'Instructors needed'}</span><b>{isRTL ? `حتى ${2 * Math.ceil(detail.capacity / 15)}` : `up to ${2 * Math.ceil(detail.capacity / 15)}`}</b></div>
                     </div>
@@ -352,7 +379,7 @@ const FablabVisitSlots = ({ isRTL, onOpenVisit }) => {
               <div>
                 <h3>{isRTL ? 'تعديل الموعد' : 'Edit slot'}</h3>
                 {edit.slot.booking && (
-                  <div className="fvs-modal-sub">{isRTL ? 'الموعد محجوز — يمكن تعديل العدد والملاحظات فقط' : 'This slot is booked — only capacity and notes can change'}</div>
+                  <div className="fvs-modal-sub">{isRTL ? 'الموعد محجوز — يمكن تعديل العدد والمسؤول والملاحظات فقط' : 'This slot is booked — only capacity, the responsible person and notes can change'}</div>
                 )}
               </div>
               <button type="button" className="fvs-x" onClick={() => setEdit(null)} aria-label={isRTL ? 'إغلاق' : 'Close'}>✕</button>
@@ -379,6 +406,8 @@ const FablabVisitSlots = ({ isRTL, onOpenVisit }) => {
                   <input type="number" min="1" max="1000" value={edit.form.capacity}
                     onChange={e => setEdit(s => ({ ...s, form: { ...s.form, capacity: e.target.value } }))} />
                 </label>
+                <ResponsibleSelect isRTL={isRTL} employees={employees} value={edit.form.responsibleEmployeeId}
+                  onChange={v => setEdit(s => ({ ...s, form: { ...s.form, responsibleEmployeeId: v } }))} />
                 <label className="fvs-field span2">
                   <span>{isRTL ? 'ملاحظات (داخلية)' : 'Notes (internal)'}</span>
                   <textarea rows={2} value={edit.form.notes}
@@ -405,6 +434,7 @@ const FablabVisitSlots = ({ isRTL, onOpenVisit }) => {
             startMonth={month < monthKey(today) ? monthKey(today) : month}
             workingDays={workingDays}
             defaultStart={workStart}
+            employees={employees}
             onClose={() => setCreating(false)}
             onCreated={() => fetchSlots()}
           />
@@ -415,7 +445,7 @@ const FablabVisitSlots = ({ isRTL, onOpenVisit }) => {
 };
 
 // Multi-date picker + one time window/capacity applied to every date.
-const CreateSlotsModal = ({ isRTL, today, startMonth, workingDays, defaultStart, onClose, onCreated }) => {
+const CreateSlotsModal = ({ isRTL, today, startMonth, workingDays, defaultStart, employees, onClose, onCreated }) => {
   const lang = isRTL ? 'ar' : 'en';
   const [month, setMonth] = useState(startMonth);
   const [selected, setSelected] = useState(() => new Set());
@@ -427,6 +457,7 @@ const CreateSlotsModal = ({ isRTL, today, startMonth, workingDays, defaultStart,
   });
   const [capacity, setCapacity] = useState('30');
   const [notes, setNotes] = useState('');
+  const [responsible, setResponsible] = useState('');
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState(null);
 
@@ -474,7 +505,7 @@ const CreateSlotsModal = ({ isRTL, today, startMonth, workingDays, defaultStart,
     if (!Number.isInteger(cap) || cap < 1 || cap > 1000) { toast.error(isRTL ? 'العدد المسموح بين 1 و 1000' : 'Capacity must be 1–1000'); return; }
     setSaving(true);
     try {
-      const { data } = await api.post('/fablab-visits/slots', { dates: sortedSelected, startTime, endTime, capacity: cap, notes: notes.trim() || undefined });
+      const { data } = await api.post('/fablab-visits/slots', { dates: sortedSelected, startTime, endTime, capacity: cap, notes: notes.trim() || undefined, responsibleEmployeeId: responsible || undefined });
       setResult(data);
       onCreated();
     } catch (err) {
@@ -499,7 +530,7 @@ const CreateSlotsModal = ({ isRTL, today, startMonth, workingDays, defaultStart,
       {result ? (
         <>
           <div className="fvs-modal-body">
-            <div className="fvs-result ok">✓ {isRTL ? `تم فتح ${result.created?.length || 0} موعد` : `${result.created?.length || 0} slot(s) opened`}</div>
+            <div className="fvs-result ok">✓ {isRTL ? `تم فتح ${result.created?.length || 0} موعد` : `${result.created?.length || 0} slot(s) opened`}{responsible && (result.created?.length || 0) > 0 ? (isRTL ? ` — المسؤول: ${(employees || []).find(e => e.employeeId === responsible)?.name || ''}` : '') : ''}</div>
             {Array.isArray(result.skipped) && result.skipped.length > 0 && (
               <div className="fvs-result warn">
                 <div>{isRTL ? `تم تجاوز ${result.skipped.length} يوم لوجود موعد متداخل في نفس الوقت:` : `${result.skipped.length} day(s) skipped — an overlapping slot already exists:`}</div>
@@ -580,6 +611,7 @@ const CreateSlotsModal = ({ isRTL, today, startMonth, workingDays, defaultStart,
                     : `A group this size needs at least ${2 * Math.ceil(parseInt(capacity, 10) / 15)} instructors (2 per 15 visitors)`}</small>
                 )}
               </label>
+              <ResponsibleSelect isRTL={isRTL} employees={employees} value={responsible} onChange={setResponsible} />
               <label className="fvs-field span2">
                 <span>{isRTL ? 'ملاحظات (داخلية، اختيارية)' : 'Notes (internal, optional)'}</span>
                 <textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} />

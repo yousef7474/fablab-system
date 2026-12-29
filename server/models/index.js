@@ -677,6 +677,15 @@ const syncDatabase = async () => {
       }
     }
 
+    // FabLab visit slots: the employee responsible for the visit.
+    try {
+      await sequelize.query(`ALTER TABLE fablab_visit_slots ADD COLUMN IF NOT EXISTS "responsibleEmployeeId" UUID`);
+    } catch (migrationError) {
+      if (!/does not exist/i.test(migrationError.message)) {
+        console.log('fablab_visit_slots.responsibleEmployeeId migration note:', migrationError.message);
+      }
+    }
+
     // FabLab visits: ensure the sequential visitNumber column exists and
     // backfill any pre-existing rows so every visit has a number.
     try {

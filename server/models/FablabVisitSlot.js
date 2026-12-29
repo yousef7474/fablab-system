@@ -18,7 +18,10 @@ const FablabVisitSlot = sequelize.define('FablabVisitSlot', {
   // Off = hidden from the public form without deleting it.
   isActive:  { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
   notes:     { type: DataTypes.TEXT, allowNull: true },
-  createdBy: { type: DataTypes.STRING, allowNull: true }
+  createdBy: { type: DataTypes.STRING, allowNull: true },
+  // The employee (section head) responsible for the visit: it shows on
+  // their schedule, and the PM / manager visit schedule names them.
+  responsibleEmployeeId: { type: DataTypes.UUID, allowNull: true }
 }, {
   tableName: 'fablab_visit_slots',
   timestamps: true,

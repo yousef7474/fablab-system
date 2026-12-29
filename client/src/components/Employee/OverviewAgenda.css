@@ -72,6 +72,7 @@
 .employee-dashboard .emp-up-row.k-appointment { --k: var(--ag-green); }
 .employee-dashboard .emp-up-row.k-plan { --k: var(--ag-navy); }
 .employee-dashboard .emp-up-row.k-workshop { --k: var(--ag-red); }
+.employee-dashboard .emp-up-row.k-visit { --k: #8b5cf6; }
 .employee-dashboard .emp-up-row.live { background: color-mix(in srgb, var(--ag-green) 10%, var(--ag-soft)); border-color: color-mix(in srgb, var(--ag-green) 40%, transparent); }
 .employee-dashboard .emp-rt-row.priority-high { --k: var(--ag-red); }
 .employee-dashboard .emp-rt-row.priority-medium { --k: var(--ag-amber); }
@@ -88,6 +89,7 @@
 .employee-dashboard .emp-up-kind.k-appointment { --k: var(--ag-green); }
 .employee-dashboard .emp-up-kind.k-plan { --k: var(--ag-navy); }
 .employee-dashboard .emp-up-kind.k-workshop { --k: var(--ag-red); }
+.employee-dashboard .emp-up-kind.k-visit { --k: #8b5cf6; }
 .employee-dashboard[data-theme="dark"] .emp-up-kind.k-plan,
 .employee-dashboard[data-theme="dark"] .emp-up-row.k-plan { --k: #7ea6d8; }
 .employee-dashboard .emp-up-sec {

@@ -1507,6 +1507,9 @@
 .emp-event-card.plan-item.extra::before { background: #fbbf24; }
 .emp-event-card.plan-item.displaced     { opacity: .7; }
 .emp-event-card.plan-item.displaced::before { background: repeating-linear-gradient(45deg, #fbbf24 0 4px, transparent 4px 8px); }
+/* FabLab visits the employee is responsible for */
+.emp-event-card.visit-item::before        { background: repeating-linear-gradient(45deg, #a78bfa 0 4px, transparent 4px 8px); }
+.emp-event-card.visit-item.booked::before { background: #a78bfa; }
 
 /* Appointments open a summary pop-up on click */
 .emp-event-card.is-clickable { cursor: pointer; transition: border-color 0.18s ease, transform 0.18s ease; }

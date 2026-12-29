@@ -270,6 +270,11 @@ const employeeBusy = async ({ employeeId, from, to }) => {
     })
   ]);
   const out = plan.map(r => ({ date: r.date, startTime: r.timeFrom, endTime: r.timeTo, label: r.phaseTask || 'الخطة التنفيذية' }));
+  // FabLab visits they are responsible for (booked, or open for booking).
+  try {
+    const visits = await require('../controllers/fablabVisitController').responsibleVisitItems({ employeeId, from, to });
+    visits.forEach(v => out.push({ date: v.date, startTime: v.startTime, endTime: v.endTime, label: v.booked ? v.title : 'موعد زيارة أنت مسؤول عنه' }));
+  } catch (e) { /* visits module unavailable */ }
   tasks.forEach(t => days(t.dueDate < from ? from : t.dueDate, (t.dueDateEnd || t.dueDate) > to ? to : (t.dueDateEnd || t.dueDate))
     .forEach(date => out.push({ date, startTime: hhmm(t.dueTime), endTime: hhmm(t.dueTimeEnd), label: `مهمة: ${t.title}` })));
   return out;

@@ -338,7 +338,13 @@ exports.getMySchedule = async (req, res) => {
       planEvents = await require('../utils/planSchedule').planScheduleItems({ mode: 'daily', employeeId: employee.employeeId });
     } catch (e) { console.error('plan schedule items failed:', e.message); }
 
-    res.json([...taskEvents, ...appointmentEvents, ...planEvents]);
+    // 4. FabLab visits the employee is responsible for (set by the admin on the visit slot).
+    let visitEvents = [];
+    try {
+      visitEvents = await require('./fablabVisitController').responsibleVisitItems({ employeeId: employee.employeeId });
+    } catch (e) { console.error('visit schedule items failed:', e.message); }
+
+    res.json([...taskEvents, ...appointmentEvents, ...planEvents, ...visitEvents]);
   } catch (error) {
     console.error('Get my schedule error:', error);
     res.status(500).json({ message: 'Server error' });

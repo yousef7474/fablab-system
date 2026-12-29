@@ -71,6 +71,8 @@ export const UpcomingAppointments = ({
     (schedule || []).forEach(e => {
       if (e.type === 'appointment') {
         add({ key: `a-${e.id}`, kind: 'appointment', title: e.title, start: s10(e.date), end: s10(e.endDate || e.date), startTime: e.startTime, endTime: e.endTime, duration: e.duration, section: e.section, ev: e });
+      } else if (e.type === 'visit') {
+        add({ key: `v-${e.id}`, kind: 'visit', title: e.title, start: s10(e.date), end: s10(e.date), startTime: e.startTime, endTime: e.endTime, duration: e.duration, booked: e.booked, count: e.visitorsCount, ev: e });
       } else if (e.type === 'plan' && e.planKind !== 'phase' && !e.displaced) {
         add({ key: `p-${e.id || `${e.date}-${e.startTime}-${e.title}`}`, kind: 'plan', title: e.title, start: s10(e.date), end: s10(e.endDate || e.date), startTime: e.startTime, endTime: e.endTime, place: e.place, extra: e.planKind === 'extra', ev: e });
       }
@@ -91,7 +93,8 @@ export const UpcomingAppointments = ({
     { k: 'all', l: T('الكل', 'All'), n: scoped.length },
     { k: 'appointment', l: T('مواعيد المعمل', 'Lab appointments'), n: scoped.filter(x => x.kind === 'appointment').length },
     { k: 'plan', l: T('جلسات خطتي', 'My plan'), n: scoped.filter(x => x.kind === 'plan').length },
-    { k: 'workshop', l: T('ورشي', 'My workshops'), n: scoped.filter(x => x.kind === 'workshop').length }
+    { k: 'workshop', l: T('ورشي', 'My workshops'), n: scoped.filter(x => x.kind === 'workshop').length },
+    { k: 'visit', l: T('زياراتي', 'My visits'), n: scoped.filter(x => x.kind === 'visit').length }
   ].filter(x => x.k === 'all' || x.n > 0);
   const kindNow = kinds.some(x => x.k === kind) ? kind : 'all';
   const list = scoped.filter(x => kindNow === 'all' || x.kind === kindNow);
@@ -118,7 +121,8 @@ export const UpcomingAppointments = ({
   const KIND = {
     appointment: T('موعد', 'Appointment'),
     plan: T('جلسة من خطتي', 'Plan session'),
-    workshop: T('ورشتي', 'My workshop')
+    workshop: T('ورشتي', 'My workshop'),
+    visit: T('زيارة أنا مسؤول عنها', 'Visit I am responsible for')
   };
   const open = (x) => {
     if (x.kind === 'appointment') onOpenAppointment(x.ev);
@@ -174,6 +178,7 @@ export const UpcomingAppointments = ({
                           <span className="emp-up-title">{x.title || '—'}</span>
                           <span className="emp-up-meta">
                             <span className={`emp-up-kind k-${x.kind}`}>{x.extra ? T('عمل مُضاف', 'Added work') : KIND[x.kind]}</span>
+                            {x.kind === 'visit' && <span>{x.booked ? T(`محجوزة · 👥 ${x.count || 0}`, `Booked · 👥 ${x.count || 0}`) : T('لم تُحجز بعد', 'Not booked yet')}</span>}
                             {x.section && (
                               <span className="emp-up-sec" style={{ '--sec': sectionColors[x.section] || '#64748b' }}>{sectionLabels[x.section] || x.section}</span>
                             )}
