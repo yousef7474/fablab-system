@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import api from '../../config/api';
-import KitList, { KitFilters } from '../TrainingKits/KitList';
+import KitList, { KitFilters, ApprovalStages } from '../TrainingKits/KitList';
 import KitReview from '../TrainingKits/KitReview';
 import { useHostTheme } from '../TrainingKits/KitParts';
 import { errorText } from '../TrainingKits/kitApi';
@@ -23,7 +23,8 @@ export const PlanApprovals = () => {
   const [open, setOpen] = useState(null);
   const load = useCallback(async () => {
     try {
-      const { data } = await api.get(R.list, { params: { scope: 'pending' } });
+      // Every plan sent and not approved yet — the hub badge counts the same.
+      const { data } = await api.get(R.list);
       setPlans(Array.isArray(data) ? data : []);
     } catch (err) {
       toast.error(errorText(err, 'تعذّر تحميل الخطط'));
@@ -35,10 +36,10 @@ export const PlanApprovals = () => {
       <div className="tk-tab-head">
         <div>
           <h3>🗓 الخطط التنفيذية بانتظار الاعتماد</h3>
-          <p>خطط راجعها مسؤول إدارة المشاريع واعتمدها. افتح الخطة لمراجعة مستهدفاتها وسجل تعديلاتها، ثم اعتمدها نهائيًا أو أعدها للموظف مع ملاحظاتك.</p>
+          <p>خطط راجعها مسؤول إدارة المشاريع واعتمدها. افتح الخطة لمراجعة مستهدفاتها وسجل تعديلاتها، ثم اعتمدها نهائيًا أو أعدها للموظف مع ملاحظاتك. وتحتها الخطط التي ما زالت لدى إدارة المشاريع أو أُعيدت للموظف، للاطلاع.</p>
         </div>
       </div>
-      <KitList kits={plans} kind={PLAN_KIND} showAuthor onOpen={(p) => setOpen(p.id)} empty={{ title: 'لا توجد خطط بانتظار الاعتماد' }} />
+      <ApprovalStages docs={plans} isMine={(p) => p.status === 'manager_review'} kind={PLAN_KIND} onOpen={(p) => setOpen(p.id)} emptyTitle="لا توجد خطط بانتظار الاعتماد" />
       {open && <KitReview api={api} scope="admin" kind={PLAN_KIND} kitId={open} theme={theme} onClose={() => { setOpen(null); load(); }} onChanged={load} />}
     </div>
   );

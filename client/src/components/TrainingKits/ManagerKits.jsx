@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import api from '../../config/api';
-import { KitFilters, KitGroups } from './KitList';
+import { KitFilters, KitGroups, ApprovalStages } from './KitList';
 import KitReview from './KitReview';
 import { useHostTheme } from './KitParts';
 import { errorText } from './kitApi';
@@ -22,7 +22,8 @@ export const TrainingKitApprovals = () => {
   const [open, setOpen] = useState(null);
   const load = useCallback(async () => {
     try {
-      const { data } = await api.get('/training-kits/admin/kits', { params: { scope: 'pending' } });
+      // Every kit sent and not approved yet — the hub badge counts the same.
+      const { data } = await api.get('/training-kits/admin/kits');
       setKits(Array.isArray(data) ? data : []);
     } catch (err) {
       toast.error(errorText(err, 'تعذّر تحميل الحقائب'));
@@ -37,7 +38,7 @@ export const TrainingKitApprovals = () => {
           <p>تصلك الحقائب فور إرسالها مع إدارة المشاريع، وتصلك أيضًا الحقائب التي اعتمدتها إدارة المشاريع. عند فتح حقيبة جديدة تختار: تراجعها بنفسك، أو تحوّلها لإدارة المشاريع. اعتمادك نهائي مباشرةً.</p>
         </div>
       </div>
-      <KitGroups kits={kits} waiting={MATCH.pending} onOpen={(k) => setOpen(k.kitId)} empty={{ title: 'لا توجد حقائب بانتظار الاعتماد' }} />
+      <ApprovalStages docs={kits} isMine={MATCH.pending} grouped onOpen={(k) => setOpen(k.kitId)} emptyTitle="لا توجد حقائب بانتظار الاعتماد" />
       {open && <KitReview api={api} scope="admin" kitId={open} theme={theme} onClose={() => { setOpen(null); load(); }} onChanged={load} />}
     </div>
   );

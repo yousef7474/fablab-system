@@ -149,4 +149,44 @@ export const KitFilters = ({ options, value, onChange }) => (
   </div>
 );
 
+/**
+ * The manager's approvals queue (kits / plans) split by stage, so the
+ * Approvals-hub badge — every document sent and not approved yet — is
+ * exactly what the tab shows: what waits for the manager first, then
+ * what is still with the project manager or back with its author (for
+ * reference). `isMine(d)` = waits for the manager; `grouped` lists each
+ * stage by employee (KitGroups).
+ */
+export const OPEN_STATUS = (d) => !['approved', 'draft'].includes(d.status);
+export const ApprovalStages = ({ docs, isMine, kind = KIT_KIND, grouped = false, onOpen, emptyTitle }) => {
+  const open = docs.filter(OPEN_STATUS);
+  const mine = open.filter(isMine);
+  const rest = open.filter(d => !isMine(d));
+  const stages = [
+    { key: 'pm', title: 'لدى مسؤول إدارة المشاريع', note: `${g(kind, 'تصل', 'يصل')} إليك بعد مراجعة إدارة المشاريع واعتمادها — للاطلاع فقط.`, items: rest.filter(d => d.status !== 'returned') },
+    { key: 'returned', title: 'معادة للموظف للتعديل', note: `${g(kind, 'يعدّلها', 'يعدّله')} الموظف ثم ${g(kind, 'يرسلها', 'يرسله')} للمراجعة من جديد — للاطلاع فقط.`, items: rest.filter(d => d.status === 'returned') }
+  ].filter(x => x.items.length);
+  const List = (props) => (grouped
+    ? <KitGroups kind={kind} waiting={isMine} onOpen={onOpen} {...props} />
+    : <KitList kind={kind} showAuthor onOpen={onOpen} {...props} />);
+  if (!open.length) return <KitList kits={[]} kind={kind} empty={{ title: emptyTitle }} />;
+  return (
+    <div className="tk-stages">
+      <section className="tk-stage mine">
+        <h4 className="tk-stage-head"><span>بانتظار اعتمادك</span><b>{mine.length}</b></h4>
+        {mine.length
+          ? <List kits={mine} />
+          : <div className="tk-stage-none">لا يوجد شيء بانتظار اعتمادك الآن.</div>}
+      </section>
+      {stages.map(x => (
+        <section key={x.key} className={`tk-stage ${x.key}`}>
+          <h4 className="tk-stage-head"><span>{x.title}</span><b>{x.items.length}</b></h4>
+          <p className="tk-stage-note">{x.note}</p>
+          <List kits={x.items} />
+        </section>
+      ))}
+    </div>
+  );
+};
+
 export default KitList;

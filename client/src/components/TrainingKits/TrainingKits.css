@@ -645,6 +645,17 @@ select.tk-in option { background: var(--tk-panel); color: var(--tk-ink); }
 .tk-tab-head h3 { margin: 0; font-family: var(--tk-display); font-weight: 600; font-size: 20px; letter-spacing: -.01em; }
 .tk-tab-head p { margin: 6px 0 0; color: var(--tk-ink-2); font-size: 13.5px; max-width: 70ch; line-height: 1.7; }
 
+/* Manager approvals split by stage (ApprovalStages in KitList.jsx) */
+.tk-stages { display: grid; gap: 22px; }
+.tk-stage { display: grid; gap: 10px; }
+.tk-stage-head { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 15px; font-weight: 700; color: var(--tk-ink); }
+.tk-stage-head b { min-width: 24px; padding: 1px 8px; border-radius: 999px; background: var(--tk-panel-2); color: var(--tk-ink-2); font-size: 12px; text-align: center; }
+.tk-stage.mine .tk-stage-head b { background: var(--tk-grad-navy); color: #fff; }
+.tk-stage-head::after { content: ''; flex: 1; height: 1px; background: var(--tk-line); }
+.tk-stage-note { margin: -4px 0 0; font-size: 12.5px; color: var(--tk-ink-2); }
+.tk-stage-none { padding: 14px 16px; border-radius: 14px; border: 1px dashed var(--tk-line); color: var(--tk-ink-2); font-size: 13.5px; }
+.tk-stage.pm .tk-list, .tk-stage.returned .tk-list, .tk-stage.pm .tk-groups, .tk-stage.returned .tk-groups { opacity: .92; }
+
 @media print {
   .tk-top, .tk-nav, .tk-add, .tk-ibtn, .tk-drop, .tk-list-foot { display: none !important; }
 }
