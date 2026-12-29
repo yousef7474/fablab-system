@@ -52,6 +52,15 @@
 //                          document and send it again — a new version that
 //                          goes back to review (the approved version stays
 //                          the approved one until the new one is approved).
+//   editInReview         — optional true (execution plans): the author may
+//                          edit a document under review (pm_review /
+//                          manager_review — never an approved one) and send
+//                          it again: a new version, back to the PM. The
+//                          reviewers keep seeing the sent version until
+//                          then (a decision names the version it read —
+//                          body.version — so a newer one is never decided
+//                          unseen); on approval, edits not sent are dropped
+//                          (the data goes back to the approved version).
 //   withdraw             — optional (training kits; the Doc has a `withdrawal`
 //                          JSON column and the Version withdrawnAt /
 //                          withdrawnBy / withdrawComment): the manager may
@@ -281,7 +290,15 @@ const createReviewFlow = (cfg) => {
   const mine = (req) => Doc.findOne({ where: { [ID]: req.params.id, employeeId: req.employee.employeeId } });
   // cfg.editWindow: the author may edit a sent / approved document too.
   const editOpen = async () => (cfg.editWindow ? !!(await cfg.editWindow()) : false);
-  const canEdit = async (d) => EDITABLE.includes(d.status) || (d.status !== 'draft' && await editOpen());
+  const inReviewEdit = (d) => !!cfg.editInReview && ['pm_review', 'manager_review'].includes(d.status);
+  const canEdit = async (d) => EDITABLE.includes(d.status) || inReviewEdit(d) || (d.status !== 'draft' && await editOpen());
+  const editFlag = (d, open) => (cfg.editWindow ? { editOpen: open } : cfg.editInReview ? { editOpen: inReviewEdit(d) } : {});
+  // cfg.editInReview: edits made since the version under review, not sent yet.
+  const unsentOf = async (d) => {
+    if (!inReviewEdit(d)) return {};
+    const last = await Version.findOne({ where: { [ID]: d[ID], versionNumber: d.currentVersion }, attributes: ['data'] });
+    return { unsent: !!last && JSON.stringify(last.data) !== JSON.stringify(d.data) };
+  };
   const extra = (data) => (cfg.extraCols && data ? cfg.extraCols(data) : {});
 
   const myList = async (req, res) => {
@@ -298,7 +315,7 @@ const createReviewFlow = (cfg) => {
       res.json(docs.map(d => {
         const v = latest.find(x => x[ID] === d[ID]);
         const withdrawn = cfg.withdraw && d.status === 'returned' && d.withdrawal && !d.withdrawal.resentAt;
-        return { ...summary(d), lastComment: withdrawn ? d.withdrawal.comment : v ? (v.managerDecision === 'returned' ? v.managerComment : v.pmComment) : null, ...(cfg.editWindow ? { editOpen: open } : {}) };
+        return { ...summary(d), lastComment: withdrawn ? d.withdrawal.comment : v ? (v.managerDecision === 'returned' ? v.managerComment : v.pmComment) : null, ...editFlag(d, open) };
       }));
     } catch (err) { fail(res, 'myList')(err); }
   };
@@ -332,7 +349,7 @@ const createReviewFlow = (cfg) => {
     try {
       const d = await mine(req);
       if (!d) return notFound(res);
-      res.json({ ...(await full(d)), pm: (await pmEmployee())?.name || null, ...(cfg.editWindow ? { editOpen: await editOpen() } : {}) });
+      res.json({ ...(await full(d)), pm: (await pmEmployee())?.name || null, ...editFlag(d, cfg.editWindow ? await editOpen() : false), ...(await unsentOf(d)) });
     } catch (err) { fail(res, 'myGet')(err); }
   };
 
@@ -341,7 +358,9 @@ const createReviewFlow = (cfg) => {
       const d = await mine(req);
       if (!d) return notFound(res);
       if (!(await canEdit(d))) {
-        return bad(res, 409, 'Under review — cannot be edited', `${w.the} قيد المراجعة ولا يمكن ${g('تعديلها', 'تعديله')} الآن`, { code: 'LOCKED' });
+        return bad(res, 409, 'Under review — cannot be edited', d.status === 'approved'
+          ? `${g('اعتُمدت', 'اعتُمد')} ${w.the} ولا يمكن ${g('تعديلها', 'تعديله')} — أغلقها وافتحها من جديد`
+          : `${w.the} قيد المراجعة ولا يمكن ${g('تعديلها', 'تعديله')} الآن`, { code: 'LOCKED' });
       }
       const data = req.body?.data;
       if (!data || typeof data !== 'object' || !cfg.validData(data)) return bad(res, 400, 'Invalid data', `بيانات ${w.the} غير صحيحة`);
@@ -477,6 +496,7 @@ const createReviewFlow = (cfg) => {
       if (d.currentVersion > 0 && !note) {
         return bad(res, 400, 'Describe what you changed', 'اكتب ما الذي عدّلته في هذا الإصدار قبل إعادة الإرسال');
       }
+      const wasAt = d.status;
       const pm = mgrOnly ? null : await pmEmployee();
       if (!pm && !mgrOnly) {
         return bad(res, 409, 'No project manager is set', 'لم يُحدَّد مسؤول إدارة المشاريع بعد — تواصل مع المدير', { code: 'NO_PM' });
@@ -493,6 +513,14 @@ const createReviewFlow = (cfg) => {
         if (cfg.onSubmitted) await cfg.onSubmitted({ doc: d, versionNumber, employee: req.employee, transaction });
       });
       if (cfg.onEvent) cfg.onEvent('submitted', { doc: d, version: versionNumber, actor: req.employee.name });
+      // Sent again while it waited for the manager: it goes back to the PM first.
+      if (cfg.editInReview && wasAt === 'manager_review' && !mgrOnly) {
+        Notification.create({
+          audience: 'manager', type: cfg.resentType || `${w.logTag}_resent`, tone: 'info', actorName: req.employee.name, employeeId: d.employeeId,
+          title: `${g('عُدّلت', 'عُدّل')} ${w.the_} قبل ${g('اعتمادها', 'اعتماده')} — ${d.title || w.a} (${req.employee.name})`.slice(0, 300),
+          body: `${noOf(d)} — الإصدار ${versionNumber} حلّ محل الإصدار ${versionNumber - 1} الذي كان بانتظار اعتمادك، ${g('وتعود', 'ويعود')} إلى مسؤول إدارة المشاريع أولًا.${note ? ` ما تغيّر: ${note}` : ''}`.slice(0, 2000)
+        }).catch(() => {});
+      }
       if (mgrOnly) {
         tellManager(d, { versionNumber, actorName: req.employee.name, note });
         return res.json(await full(d));
@@ -601,7 +629,7 @@ const createReviewFlow = (cfg) => {
     try {
       const d = await reviewDoc(req.params.id);
       if (!d) return notFound(res);
-      res.json({ ...(await full(d, { withDraft: false })), ...holdFor(d, stage) });
+      res.json({ ...(await full(d, { withDraft: false })), ...holdFor(d, stage), ...(await unsentOf(d)) });
     } catch (err) { fail(res, 'reviewGet')(err); }
   };
   const reviewGet = reviewGetFor(null);
@@ -672,11 +700,20 @@ const createReviewFlow = (cfg) => {
 
   // stage 'pm' | 'manager' | 'direct' (the manager on a pm_review document).
   // `guard(fresh)` re-checks the status / hold on the locked row.
-  const decideOn = async ({ d, stage, decision, comment, reviewer, guard }) => {
+  // `seen` — the version the reviewer read (body.version): a newer one sent
+  // meanwhile is refused (NEW_VERSION) rather than decided unseen.
+  const decideOn = async ({ d, stage, decision, comment, reviewer, guard, seen }) => {
     const version = await Version.findOne({ where: { [ID]: d[ID], versionNumber: d.currentVersion } });
     const now = new Date();
+    let dropped = false;
     await sequelize.transaction(async (transaction) => {
-      if (guard) guard(await Doc.findByPk(d[ID], { transaction, lock: transaction.LOCK.UPDATE }));
+      const fresh = await Doc.findByPk(d[ID], { transaction, lock: transaction.LOCK.UPDATE });
+      if (guard) guard(fresh);
+      if (seen && fresh && fresh.currentVersion !== seen) {
+        throw refuse(409, 'A newer version was sent', `${g('وصلت', 'وصل')} ${w.the} بإصدار جديد (الإصدار ${fresh.currentVersion}) بعد أن ${g('فتحتها', 'فتحته')} — ${g('راجِعها', 'راجِعه')} من جديد قبل القرار`, 'NEW_VERSION');
+      }
+      // Approved with edits the author did not send: the approved version wins.
+      if (cfg.editInReview && stage !== 'pm' && decision === 'approved' && fresh && JSON.stringify(fresh.data) !== JSON.stringify(version.data)) dropped = true;
       if (stage === 'pm') {
         await version.update({ pmDecision: decision, pmComment: comment || null, pmName: reviewer.name, pmEmployeeId: reviewer.id, pmAt: now }, { transaction });
         await d.update(decision === 'approved'
@@ -686,11 +723,13 @@ const createReviewFlow = (cfg) => {
         await version.update({ managerDecision: decision, managerComment: comment || null, managerName: reviewer.name, managerAdminId: reviewer.id, managerAt: now }, { transaction });
         await d.update(decision === 'approved'
           ? { status: 'approved', returnedBy: null, approvedAt: now, approvedVersion: d.currentVersion, ...unlock,
+            ...(dropped ? { data: version.data, completion: version.completion } : {}),
             ...(cfg.withdraw && d.withdrawal && !d.withdrawal.reapprovedAt ? { withdrawal: { ...d.withdrawal, reapprovedAt: now.toISOString(), reapprovedVersion: d.currentVersion } } : {}) }
           : { status: 'returned', returnedBy: 'manager', ...unlock }, { transaction });
         if (decision === 'approved' && cfg.onApproved) await cfg.onApproved({ doc: d, version, reviewer, transaction });
       }
     });
+    version.droppedUnsent = dropped;
     return version;
   };
 
@@ -714,7 +753,7 @@ const createReviewFlow = (cfg) => {
         if (direct && !fresh.reviewLockBy) throw refuse(409, 'Choose who reviews it first', CLAIM_MSG, 'CLAIM');
       };
       pmGuard(d);
-      await decideOn({ d, stage: 'pm', ...dec, reviewer: { name: req.employee.name, id: req.employee.employeeId }, guard: pmGuard });
+      await decideOn({ d, stage: 'pm', ...dec, reviewer: { name: req.employee.name, id: req.employee.employeeId }, guard: pmGuard, seen: Number(req.body?.version) || null });
       const name = d.title || w.a;
       if (cfg.onEvent) cfg.onEvent(dec.decision === 'approved' ? 'pm_approved' : 'pm_returned', { doc: d, comment: dec.comment, actor: req.employee.name });
       if (dec.decision === 'approved') {
@@ -805,7 +844,7 @@ const createReviewFlow = (cfg) => {
         if (missing.length) return bad(res, 400, 'Complete your part first', `أكمل البنود الخاصة بالمدير قبل الاعتماد: ${missing.join('، ')}`, { code: 'MANAGER_PART', missing });
       }
       const reviewer = { name: req.admin.fullName || req.admin.username || 'المدير', id: req.admin.adminId };
-      const version = await decideOn({ d, stage: 'manager', ...dec, reviewer, guard: mgrGuard });
+      const version = await decideOn({ d, stage: 'manager', ...dec, reviewer, guard: mgrGuard, seen: Number(req.body?.version) || null });
       const name = d.title || w.a;
       if (cfg.onEvent) cfg.onEvent(dec.decision, { doc: d, comment: dec.comment, actor: reviewer.name });
       // The PM hears of it too — also when the manager decided directly.
@@ -814,7 +853,7 @@ const createReviewFlow = (cfg) => {
       const how = isDirect ? ' مباشرةً دون المرور بإدارة المشاريع' : '';
       if (dec.decision === 'approved') {
         sendMail(w.mailTag, to, `${g('اعتُمدت', 'اعتُمد')} ${w.the_} — ${name}`,
-          `<p>اعتمد <b>${esc(reviewer.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (${noOf(d)} — الإصدار ${d.currentVersion}) اعتمادًا نهائيًا${how}.</p>${commentBox('ملاحظة:', dec.comment)}${typeof w.approvedNote === 'function' ? w.approvedNote(d) : (w.approvedNote || '')}`);
+          `<p>اعتمد <b>${esc(reviewer.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (${noOf(d)} — الإصدار ${d.currentVersion}) اعتمادًا نهائيًا${how}.</p>${version.droppedUnsent ? `<p style="color:#b45309">التعديلات التي أُجريت على ${w.the} بعد إرسال الإصدار ${d.currentVersion} ولم تُرسل لم تدخل في الاعتماد — ${g('اعتُمدت', 'اعتُمد')} كما ${g('أُرسلت', 'أُرسل')}.</p>` : ''}${commentBox('ملاحظة:', dec.comment)}${typeof w.approvedNote === 'function' ? w.approvedNote(d) : (w.approvedNote || '')}`);
       } else {
         sendMail(w.mailTag, to, `مطلوب تعديل على ${w.the} — ${name}`,
           `<p>أعاد <b>${esc(reviewer.name)}</b> ${w.the_} <b>«${esc(name)}»</b> (الإصدار ${d.currentVersion}) مع ملاحظات للتعديل:</p>${commentBox('الملاحظات:', dec.comment)}<p>${direct

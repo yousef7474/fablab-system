@@ -85,7 +85,10 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
   const liveRef = useRef(live);
   liveRef.current = live;
   const A = useMemo(() => analyze(data, live), [data, live]);
-  const locked = !['draft', 'returned'].includes(plan.status);
+  // Under review (not approved yet): the section head may still edit the
+  // plan and send it again — the reviewers keep the sent version until then.
+  const reviewEdit = !!plan.editOpen && ['pm_review', 'manager_review'].includes(plan.status);
+  const locked = !['draft', 'returned'].includes(plan.status) && !reviewEdit;
   const h = data.header;
   const months = periodMonths(h);
   const planNo = fmtPlanNo(plan.number != null ? plan.number : plan.planNumber);
@@ -1086,7 +1089,7 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
           </div>
         </section>
 
-        {(returnedFrom || locked || data.example) && (
+        {(returnedFrom || locked || reviewEdit || data.example) && (
           <div className="tk-wrap" style={{ display: 'grid', gap: 10 }}>
             {data.example && !locked && (
               <div className="tk-note cyan">
@@ -1108,7 +1111,16 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
                 </div>
               </div>
             )}
-            {locked && <div className="tk-note cyan"><span className="tk-note-ico">🔒</span><div><b>الخطة قيد المراجعة</b>لا يمكن تعديلها حتى يصدر قرار المراجعة.</div></div>}
+            {reviewEdit && (
+              <div className="tk-note amber">
+                <span className="tk-note-ico">✎</span>
+                <div>
+                  <b>تعديل خطة قيد المراجعة — الإصدار {plan.currentVersion} لدى {plan.status === 'manager_review' ? 'المدير' : (plan.pm || 'مسؤول إدارة المشاريع')}</b>
+                  تعديلاتك تُحفظ هنا ولا تصل إلى المراجع حتى تضغط «إعادة الإرسال»، فتعود الخطة إلى مسؤول إدارة المشاريع بالإصدار {plan.currentVersion + 1}. إن اعتُمد الإصدار {plan.currentVersion} قبل ذلك فلا تدخل التعديلات غير المرسلة في الاعتماد، وإن أُعيد للتعديل تبقى تعديلاتك لتكملها.
+                </div>
+              </div>
+            )}
+            {locked && <div className="tk-note cyan"><span className="tk-note-ico">🔒</span><div>{plan.status === 'approved' ? <><b>الخطة معتمدة</b>لا يمكن تعديلها بعد الاعتماد.</> : <><b>الخطة قيد المراجعة</b>لا يمكن تعديلها حتى يصدر قرار المراجعة.</>}</div></div>}
           </div>
         )}
 
@@ -1157,7 +1169,7 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
         {submitOpen && (
           <Modal onClose={() => !sending && setSubmitOpen(false)} labelledBy="ep-submit-title">
             <h3 id="ep-submit-title">{resubmission ? `إعادة إرسال الخطة — الإصدار ${plan.currentVersion + 1}` : 'إرسال الخطة للمراجعة'}</h3>
-            <p>تُرسل «{periodLabel(h)}» إلى <b>{plan.pm || 'مسؤول إدارة المشاريع'}</b> للمراجعة، ثم إلى المدير للاعتماد. لا يمكن تعديلها أثناء المراجعة، ويُسجَّل تاريخ اليوم تاريخًا لرفع الخطة.</p>
+            <p>تُرسل «{periodLabel(h)}» إلى <b>{plan.pm || 'مسؤول إدارة المشاريع'}</b> للمراجعة، ثم إلى المدير للاعتماد. {reviewEdit ? <>يحل الإصدار {plan.currentVersion + 1} محل الإصدار {plan.currentVersion} الذي {plan.status === 'manager_review' ? 'كان بانتظار المدير' : 'لدى المراجع'}، وتبدأ مراجعته من مسؤول إدارة المشاريع.</> : 'يمكنك تعديلها وإعادة إرسالها ما دامت لم تُعتمد.'} ويُسجَّل تاريخ اليوم تاريخًا لرفع الخطة.</p>
             <div className="tk-stat-row">
               <b>{A.pct}%</b>
               <div>

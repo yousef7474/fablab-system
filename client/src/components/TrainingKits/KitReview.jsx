@@ -172,7 +172,8 @@ const KitReview = ({ api, scope, kitId: openedId, portalTarget, theme = 'dark', 
     if (decision === 'return' && !comment.trim()) { toast.error(`اكتب الملاحظات المطلوب تعديلها قبل إعادة ${kind.the}`); return; }
     setDeciding(true);
     try {
-      const { data } = await api.post(R.decide(kitId), { decision, comment: comment.trim() });
+      // The version read: a newer one sent meanwhile is refused (NEW_VERSION).
+      const { data } = await api.post(R.decide(kitId), { decision, comment: comment.trim(), version: kit?.currentVersion });
       setKit(data);
       setVersion(data.currentVersion);
       setComment('');
@@ -182,8 +183,8 @@ const KitReview = ({ api, scope, kitId: openedId, portalTarget, theme = 'dark', 
       onChanged?.(data);
     } catch (err) {
       toast.error(errorText(err, 'تعذّر حفظ القرار'));
-      // Someone else holds the review now: show who.
-      if (err?.response?.data?.code === 'HELD') load();
+      // Someone else holds the review now (show who), or a newer version came.
+      if (['HELD', 'NEW_VERSION'].includes(err?.response?.data?.code)) load();
     } finally {
       setDeciding(false);
     }
@@ -273,7 +274,7 @@ const KitReview = ({ api, scope, kitId: openedId, portalTarget, theme = 'dark', 
           <div className="tk-top-title"><b>{kit?.title || kind.a}</b><span className="mono">{no}</span></div>
           <span className="tk-sp" />
           {kit && scope === 'mine' && (['draft', 'returned'].includes(kit.status) || kit.editOpen) && onEdit && (
-            <button type="button" className="tk-btn primary" onClick={() => onEdit(kit)} title={['draft', 'returned'].includes(kit.status) ? '' : 'التعديل المؤقت مفتوح: عدّل ثم أعد الإرسال كإصدار جديد'}>✎ <span className="hide-sm">تعديل {kind.the}</span></button>
+            <button type="button" className="tk-btn primary" onClick={() => onEdit(kit)} title={['draft', 'returned'].includes(kit.status) ? '' : ['pm_review', 'manager_review'].includes(kit.status) && !kit.approvedVersion ? 'عدّل ثم أعد الإرسال كإصدار جديد قبل الاعتماد' : 'التعديل المؤقت مفتوح: عدّل ثم أعد الإرسال كإصدار جديد'}>✎ <span className="hide-sm">تعديل {kind.the}</span></button>
           )}
           {kit && extraActions && extraActions(kit)}
           {kit && scope === 'admin' && R.remove && (
@@ -302,6 +303,14 @@ const KitReview = ({ api, scope, kitId: openedId, portalTarget, theme = 'dark', 
 
             {levels.length > 0 && <LevelsStrip levels={levels} onOpen={openLevel} />}
 
+            {kit.unsent && ['pm_review', 'manager_review'].includes(kit.status) && (
+              <div className="tk-note amber" role="status">
+                <span className="tk-note-ico">✎</span>
+                {scope === 'mine'
+                  ? <div><b>لديك تعديلات على {kind.the} لم ترسلها بعد</b>يراجع المراجع الإصدار {kit.currentVersion} كما {g(kind, 'أُرسلت', 'أُرسل')}. افتح «تعديل {kind.the}» ثم «إعادة الإرسال» لتصله تعديلاتك.</div>
+                  : <div><b>{g(kind, 'يعدّل صاحبها', 'يعدّل صاحبه')} {kind.the} الآن</b>لديه تعديلات لم يرسلها بعد على الإصدار {kit.currentVersion}. إن {g(kind, 'أعاد إرسالها', 'أعاد إرساله')} {g(kind, 'تعود', 'يعود')} إلى مسؤول إدارة المشاريع بإصدار جديد — يمكنك الانتظار، أو اتخاذ القرار على الإصدار المعروض.</div>}
+              </div>
+            )}
             {heldByOther && (
               <div className="tk-note amber" role="status">
                 <span className="tk-note-ico">🔒</span>

@@ -127,6 +127,10 @@ const flow = createReviewFlow({
   onDeleted,
   onEvent,
   readyToSend: hasPeriod,
+  // The section head may edit a plan under review and send it again
+  // (a new version) until it is approved.
+  editInReview: true,
+  resentType: 'plan_submitted',
   prepare,
   // ?part=media-<targetId> / volunteer-<targetId> prints one form alone.
   render: (o) => (o.part ? renderPlanPart({ ...o, plan: o.doc }) : renderPlanDocument({ ...o, plan: o.doc })),
