@@ -3,7 +3,7 @@
 // م. نوف عبدالله البوعبيد). Shared by the employee's editor, the reviewers'
 // history view and the change comparison between versions.
 import { uid, has, num, getPath, setPath } from '../TrainingKits/kitModel';
-import { NA, FILE_BLOCKS, normalizeBlocks, blockState } from './planFiles';
+import { NA, FILE_BLOCKS, normalizeBlocks, blockState, withAuto } from './planFiles';
 
 export { uid, has, num, getPath, setPath };
 export const idOf = (p) => `epf-${p.replace(/\./g, '-')}`;
@@ -47,7 +47,8 @@ export const MEDIA_EDITABLE = ['draft', 'returned_employee'];
 // request (live.media = { [requestId]: { status, number, title } }; a
 // missing map = not loaded yet, so a link then counts as present). Every
 // other block: planFiles.blockState.
-export const blockStateOf = (t, key, live) => {
+export const blockStateOf = (t0, key, live) => {
+  const t = withAuto(t0, live);
   const x = t[key];
   if (key === 'media' && x.status !== NA && has(x.requestId)) {
     const r = live?.media ? live.media[x.requestId] : undefined;
@@ -152,7 +153,7 @@ export const planTitle = (s) => {
 };
 
 const GONE = {
-  content: 'الحقيبة المرتبطة لم تعد متاحة',
+  content: 'الحقيبة أو الورشة أو المنتج المرتبط لم يعد متاحًا',
   finance: 'طلب الصرف المرتبط لم يعد متاحًا',
   media: 'طلب التصميم المرتبط لم يعد متاحًا',
   volunteer: 'النموذج غير متاح'
@@ -161,7 +162,7 @@ const GONE = {
 // What each file block asks for when it is neither linked / filled nor
 // «لا يتطلب».
 const BLOCK_ASK = {
-  content: 'اربط حقيبة تدريبية أو أنشئ حقيبة جديدة، أو اختر «لا يتطلب»',
+  content: 'اربط ورشة تدريبية (من حقيبة معتمدة) أو منتجًا أو حقيبة تدريبية، أو اختر «لا يتطلب»',
   finance: 'أنشئ طلب صرف مالي أو اربط طلبًا قائمًا، أو اختر «لا يتطلب»',
   media: 'أنشئ طلب تصميم إعلان لفريق التصميم أو اربط طلبًا قائمًا، أو اختر «لا يتطلب»',
   volunteer: 'عبّئ نموذج الفرص التطوعية، أو اختر «لا يتطلب»'
@@ -269,7 +270,9 @@ export const flatten = (raw) => {
       put(`t.${t.id}.${b.key}.link`, `${n} › ${b.label} › الرابط`, x.link);
       put(`t.${t.id}.${b.key}.files`, `${n} › ${b.label} › الملفات`, x.files.map(f => f.name));
     });
-    put(`t.${t.id}.content.kit`, `${n} › المحتوى المعتمد › الحقيبة المرتبطة`, t.content.kitId ? `${t.content.kitNo} ${t.content.kitTitle}`.trim() : '');
+    put(`t.${t.id}.content.kit`, `${n} › المحتوى المعتمد › الحقيبة المرتبطة`, t.content.kitId && t.content.kind !== 'workshop' ? `${t.content.kitNo} ${t.content.kitTitle}`.trim() : '');
+    put(`t.${t.id}.content.wr`, `${n} › المحتوى المعتمد › الورشة المرتبطة`, t.content.kind === 'workshop' && t.content.wrId ? `${t.content.wrNo} ${t.content.wrTitle}`.trim() : '');
+    put(`t.${t.id}.content.pd`, `${n} › المحتوى المعتمد › المنتج المرتبط`, t.content.kind === 'product' && t.content.productId ? `${t.content.productNo} ${t.content.productTitle}`.trim() : '');
     put(`t.${t.id}.finance.req`, `${n} › الملف المالي › طلب الصرف المرتبط`, t.finance.requestId ? `${t.finance.requestNo} ${t.finance.requestTitle}`.trim() : '');
     put(`t.${t.id}.media.req`, `${n} › المتطلبات الإعلامية › طلب التصميم المرتبط`, t.media.requestId ? `${t.media.requestNo || ''} ${t.media.requestTitle || ''}`.trim() : '');
     const mf = t.media.form; const M = `${n} › المتطلبات الإعلامية`;

@@ -13,6 +13,7 @@ const rawFile = express.raw({ type: () => true, limit: '26mb' });
 router.get('/mine',                        employeeAuth, ctrl.myList);
 router.post('/mine',                       employeeAuth, ctrl.myCreate);
 router.get('/mine/files/:fileId',          employeeAuth, ctrl.myFile);
+router.get('/mine/sources',               employeeAuth, ctrl.mySources);
 router.get('/mine/:id',                    employeeAuth, ctrl.myGet);
 router.put('/mine/:id',                    employeeAuth, ctrl.mySave);
 router.delete('/mine/:id',                 employeeAuth, ctrl.myDelete);

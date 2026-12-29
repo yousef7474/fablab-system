@@ -240,3 +240,12 @@
   .pp-emp { margin-inline-start: 0; min-width: 0; width: 100%; }
 }
 .pp-form .pp-form-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* «المحتوى المعتمد»: workshop / product / kit, and the files linked by themselves */
+.ep-kinds { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.ep-kinds .tk-sp { flex: 1; }
+.ep-kinds button[aria-pressed] { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--tk-field-line); background: var(--tk-field); color: var(--tk-ink); font: inherit; font-size: 13px; cursor: pointer; }
+.ep-kinds button[aria-pressed="true"] { border-color: var(--tk-red); background: var(--tk-red-soft); color: var(--tk-red-ink, var(--tk-red)); font-weight: 700; }
+.ep-auto { display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px; border: 1px dashed color-mix(in srgb, var(--tk-cyan) 45%, var(--tk-line)); background: color-mix(in srgb, var(--tk-cyan) 6%, transparent); font-size: 13.5px; line-height: 1.7; }
+.ep-auto small { color: var(--tk-muted); font-size: 12.5px; }
+.ep-linkbtn { border: 0; background: none; padding: 0; color: var(--tk-cyan); font: inherit; text-decoration: underline; cursor: pointer; }

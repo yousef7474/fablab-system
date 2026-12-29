@@ -31,6 +31,15 @@ const AUDIENCES = ['طلاب المرحلة الابتدائية', 'طلاب ا�
 const PLACES = ['فاب لاب الأحساء', 'قاعة التدريب', 'معمل الطباعة ثلاثية الأبعاد', 'معمل الإلكترونيات', 'عن بُعد (أون لاين)'];
 const FIN = '/financial-requests/mine';
 const MEDIA = '/media-requests/mine';
+const SOURCES = '/execution-plans/mine/sources';
+const money = (n) => (n == null ? '' : `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })} ر.س`);
+// «المحتوى المعتمد» can stand on one of these (planFiles.js).
+const CONTENT_KINDS = [
+  { v: 'workshop', l: '🛠 ورشة تدريبية', hint: 'ورشة من حقيبة معتمدة: يُربط طلب الصرف المعتمد وطلب تصميم الإعلان تلقائيًا.' },
+  { v: 'product', l: '📦 إنشاء منتج', hint: 'تكلفة المنتج ضمن طلبه — لا يحتاج طلب صرف آخر ولا تصميم إعلان.' },
+  { v: 'kit', l: '🎒 حقيبة تدريبية', hint: 'لإعداد حقيبة جديدة أو تطويرها. لتنفيذها كورشة اختر «ورشة تدريبية».' }
+];
+const WR_STATUS = { draft: 'مسودة', pm_review: 'لدى إدارة المشاريع', manager_review: 'لدى المدير', returned: 'معاد للتعديل', approved: 'معتمد' };
 const DAYS_W = ['يوم واحد', 'يومان', 'أيام', 'يومًا'];
 const byId = (list) => (Array.isArray(list) ? Object.fromEntries(list.map(x => [x.id || x.kitId || x.requestId, x])) : undefined);
 const docNo = (d) => (d.number != null ? d.number : d.kitNumber != null ? d.kitNumber : d.requestNumber);
@@ -52,6 +61,9 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
   const [kits, setKits] = useState(null); // all the employee's kits (any status)
   const [fins, setFins] = useState(null); // the employee's financial requests
   const [medias, setMedias] = useState(null); // the employee's media design requests
+  // The employee's workshop requests (each with its financial and design
+  // requests) and product requests — server/utils/planSources.js.
+  const [sources, setSources] = useState(null);
   const [making, setMaking] = useState(''); // target id whose design request is being created
   const [openForms, setOpenForms] = useState(() => new Set()); // 'media-<tid>' / 'volunteer-<tid>'
   const [nested, setNested] = useState(null); // { type: 'kit' | 'kitView' | 'finance' | 'media' | 'mediaView', doc | id }
@@ -66,7 +78,10 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
 
   // Live statuses of the linked kits / financial / design requests — they
   // move on their own paths, so the plan reads them rather than storing them.
-  const live = useMemo(() => ({ kits: byId(kits), finance: byId(fins), media: byId(medias) }), [kits, fins, medias]);
+  const live = useMemo(() => ({
+    kits: byId(kits), finance: byId(fins), media: byId(medias),
+    workshops: byId(sources?.workshops), products: byId(sources?.products)
+  }), [kits, fins, medias, sources]);
   const liveRef = useRef(live);
   liveRef.current = live;
   const A = useMemo(() => analyze(data, live), [data, live]);
@@ -81,8 +96,10 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
     api.get('/training-kits/mine').then(({ data: list }) => setKits(Array.isArray(list) ? list : [])).catch(() => {});
     api.get(FIN).then(({ data: list }) => setFins(Array.isArray(list) ? list : [])).catch(() => {});
     api.get(MEDIA).then(({ data: list }) => setMedias(Array.isArray(list) ? list : [])).catch(() => {});
+    api.get(SOURCES).then(({ data: x }) => setSources({ workshops: x?.workshops || [], products: x?.products || [] })).catch(() => {});
   }, [api]);
   useEffect(() => { loadLinks(); }, [loadLinks]);
+
 
   // ── state updates ──
   const update = useCallback((fn) => {
@@ -91,6 +108,29 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
   }, []);
   const set = useCallback((path, value) => update(n => setPath(n, path, value)), [update]);
   const val = (path) => { const v = getPath(data, path); return v == null ? '' : v; };
+
+  // A target on a workshop request: its financial and design requests are
+  // linked by themselves as soon as they exist (issued on the workshop's
+  // approval, then on the financial request's approval).
+  useEffect(() => {
+    if (locked || !sources) return;
+    const map = byId(sources.workshops) || {};
+    const todo = data.targets.map((t, i) => {
+      const c = t.content;
+      if (c.kind !== 'workshop' || !has(c.wrId)) return null;
+      const w = map[c.wrId];
+      if (!w) return null;
+      const f = t.finance; const m = t.media;
+      const needF = f.auto === 'workshop' && w.finance && f.requestId !== w.finance.id;
+      const needM = m.auto === 'workshop' && w.media && m.requestId !== w.media.id;
+      return needF || needM ? { i, w, needF, needM } : null;
+    }).filter(Boolean);
+    if (!todo.length) return;
+    update(n => todo.forEach(({ i, w, needF, needM }) => {
+      if (needF) Object.assign(n.targets[i].finance, { requestId: w.finance.id, requestNo: w.finance.label, requestTitle: w.finance.title || '' });
+      if (needM) Object.assign(n.targets[i].media, { requestId: w.media.id, requestNo: w.media.label, requestTitle: w.media.title || '' });
+    }));
+  }, [sources, data.targets, locked, update]);
 
   // ── autosave ──
   const persist = useCallback(async () => {
@@ -184,13 +224,51 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
   const download = (f) => downloadFile(api, R.file(f.fileId), f.name).catch(err => toast.error(errorText(err, 'تعذّر التنزيل')));
 
   // ── linked documents: the content's kit, the financial request ──
+  // Undoes what a workshop / product link filled in the other blocks.
+  const clearAuto = (t) => {
+    if (t.finance.auto) Object.assign(t.finance, { auto: '', requestId: '', requestNo: '', requestTitle: '' });
+    if (t.media.auto) { if (t.media.auto === 'product' && t.media.status === NA) t.media.status = ''; Object.assign(t.media, { auto: '', requestId: '', requestNo: '', requestTitle: '' }); }
+  };
+  const clearContent = (c) => Object.assign(c, { kind: '', kitId: '', kitNo: '', kitTitle: '', wrId: '', wrNo: '', wrTitle: '', productId: '', productNo: '', productTitle: '' });
   const linkKit = (i, k) => update(n => {
-    const c = n.targets[i].content;
+    const t = n.targets[i]; const c = t.content;
+    if (c.kind === 'workshop' || c.kind === 'product' || !k) clearAuto(t);
+    clearContent(c);
+    if (k) c.kind = 'kit';
     c.kitId = k ? (k.id || k.kitId) : '';
     c.kitNo = k ? fmtKitNo(k) : '';
     c.kitTitle = k ? (k.title || '') : '';
     if (k && c.status === NA) c.status = '';
   });
+  // A workshop request: its kit, and its financial and design requests
+  // linked by themselves (now if issued, else when issued).
+  const linkWorkshop = (i, w) => {
+    const t0 = data.targets[i];
+    const had = (has(t0.finance.requestId) && t0.finance.auto !== 'workshop') || (has(t0.media.requestId) && t0.media.auto !== 'workshop');
+    update(n => {
+      const t = n.targets[i]; const c = t.content;
+      clearContent(c);
+      if (c.status === NA) c.status = '';
+      Object.assign(c, { kind: 'workshop', wrId: w.id, wrNo: w.label, wrTitle: w.title || '', kitId: w.kit?.kitId || '', kitNo: w.kit?.kitNo || '', kitTitle: w.kit?.kitTitle || '' });
+      Object.assign(t.finance, { auto: 'workshop', status: '', requestId: w.finance?.id || '', requestNo: w.finance?.label || '', requestTitle: w.finance?.title || '' });
+      Object.assign(t.media, { auto: 'workshop', status: '', requestId: w.media?.id || '', requestNo: w.media?.label || '', requestTitle: w.media?.title || '' });
+    });
+    toast.success(`رُبطت الورشة ${w.label}${w.finance ? ` مع طلب الصرف ${w.finance.label}` : ''}${w.media ? ` وطلب التصميم ${w.media.label}` : ''}${!w.finance ? ' — يُربط طلب الصرف تلقائيًا عند اعتماد الورشة' : ''}${had ? '. حلّت محل الطلبات المرتبطة سابقًا' : ''}`);
+  };
+  // A product request: its cost is the financial file; no advertisement.
+  const linkProduct = (i, p) => {
+    update(n => {
+      const t = n.targets[i]; const c = t.content;
+      clearContent(c);
+      if (c.status === NA) c.status = '';
+      Object.assign(c, { kind: 'product', productId: p.id, productNo: p.label, productTitle: p.title || '' });
+      Object.assign(t.finance, { auto: 'product', status: '', requestId: '', requestNo: '', requestTitle: '' });
+      Object.assign(t.media, { auto: 'product', status: NA, requestId: '', requestNo: '', requestTitle: '' });
+    });
+    toast.success(`رُبط المنتج ${p.label} — تكلفته${p.amount != null ? ` (${money(p.amount)})` : ''} هي الملف المالي، ولا يحتاج تصميم إعلان`);
+  };
+  const unlinkContent = (i) => update(n => { const t = n.targets[i]; clearAuto(t); clearContent(t.content); });
+  const [contentKind, setContentKind] = useState({}); // target id → the type being chosen
   const linkFinance = (i, r) => update(n => {
     const x = n.targets[i].finance;
     x.requestId = r ? (r.id || r.requestId) : '';
@@ -566,7 +644,7 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
         </div>
         <div className="tk-note amber" style={{ marginTop: 18 }}>
           <span className="tk-note-ico">📁</span>
-          <div><b>ملفات المستهدفات — لكل ملف مساره</b>المحتوى المعتمد حقيبة تدريبية تُعتمد من مسؤول إدارة المشاريع ثم المدير، والملف المالي طلب صرف مالي بمساره نفسه، والمتطلبات الإعلامية طلب تصميم إعلان يمر على فريق التصميم ثم يعود إليك لمراجعة التصميم ثم مسؤول إدارة المشاريع والمدير، والفرص التطوعية نموذج يُعبّأ داخل الخطة — أو اختر «لا يتطلب».</div>
+          <div><b>ملفات المستهدفات — لكل ملف مساره</b>اختر محتوى المستهدف: «ورشة تدريبية» حوّلتها من حقيبة معتمدة — يُربط معها طلب الصرف المعتمد وطلب تصميم الإعلان تلقائيًا، أو «منتجًا» من «إنشاء منتج» — تكلفته هي الملف المالي ولا يحتاج إعلانًا، أو «حقيبة تدريبية» لإعدادها. والفرص التطوعية نموذج يُعبّأ داخل الخطة — أو اختر «لا يتطلب».</div>
         </div>
       </div>
     </section>
@@ -612,6 +690,32 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
   const contentBody = (i, t) => {
     const x = t.content;
     if (x.status === NA) return naNote(i, 'content', 'لا يتطلب هذا المستهدف محتوى معتمدًا.');
+    if (x.kind === 'workshop' && has(x.wrId)) {
+      const w = live.workshops?.[x.wrId];
+      return (
+        <>
+          <div className="ep-linked">
+            <span className="tk-chip ep-kitchip"><bdi>🛠 {w?.label || x.wrNo} — {w?.title || x.wrTitle || 'طلب ورشة'}</bdi></span>
+            {w && <span className={`tk-pill ${w.status === 'approved' ? 'mint' : w.status === 'returned' ? 'red' : 'amber'}`}>{WR_STATUS[w.status] || w.status}</span>}
+            <span className="tk-sp" />
+            {!locked && <button type="button" className="tk-btn sm ghost" onClick={() => unlinkContent(i)}>إلغاء الربط</button>}
+          </div>
+          {has(x.kitId) && <p className="tk-hint">من الحقيبة المعتمدة <bdi>{x.kitNo}</bdi>{has(x.kitTitle) ? ` «${x.kitTitle}»` : ''} — <button type="button" className="ep-linkbtn" onClick={() => openKit(x.kitId)}>عرض الحقيبة</button></p>}
+        </>
+      );
+    }
+    if (x.kind === 'product' && has(x.productId)) {
+      const p = live.products?.[x.productId];
+      return (
+        <div className="ep-linked">
+          <span className="tk-chip ep-kitchip"><bdi>📦 {p?.label || x.productNo} — {p?.title || x.productTitle || 'طلب إنشاء منتج'}</bdi></span>
+          {p && <span className={`tk-pill ${p.approved ? 'mint' : p.status === 'returned' ? 'red' : 'amber'}`}>{p.approved ? 'معتمد' : (WR_STATUS[p.status] || p.status)}</span>}
+          {p?.amount != null && <span className="tk-muted-s">التكلفة: <b>{money(p.amount)}</b></span>}
+          <span className="tk-sp" />
+          {!locked && <button type="button" className="tk-btn sm ghost" onClick={() => unlinkContent(i)}>إلغاء الربط</button>}
+        </div>
+      );
+    }
     if (has(x.kitId)) {
       const k = live.kits?.[x.kitId];
       return (
@@ -624,24 +728,60 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
         </div>
       );
     }
+    if (locked) return <p className="tk-hint">لم يُربط محتوى.</p>;
+    const kind = contentKind[t.id] || 'workshop';
+    const ws = [...(sources?.workshops || [])].sort((a, b) => (b.status === 'approved') - (a.status === 'approved'));
+    const ps = [...(sources?.products || [])].sort((a, b) => (b.approved ? 1 : 0) - (a.approved ? 1 : 0));
     return (
       <>
-        {!locked && (
+        <div className="ep-kinds" role="group" aria-label="نوع المحتوى المعتمد">
+          {CONTENT_KINDS.map(o => <button type="button" key={o.v} aria-pressed={kind === o.v} onClick={() => setContentKind(m => ({ ...m, [t.id]: o.v }))}>{o.l}</button>)}
+          <span className="tk-sp" />
+          {naBtn(i, 'content')}
+        </div>
+        {kind === 'workshop' && (
+          <div className="ep-linkrow">
+            <select className="tk-in" value="" aria-label="ربط ورشة تدريبية" disabled={!ws.length} onChange={(e) => { const w = ws.find(y => y.id === e.target.value); if (w) linkWorkshop(i, w); }}>
+              <option value="">{sources == null ? 'جارٍ تحميل طلبات الورش…' : ws.length ? '🛠 اختر الورشة…' : 'لا توجد لديك طلبات ورش بعد'}</option>
+              {ws.map(w => <option key={w.id} value={w.id}>{w.label} — {w.title || 'بلا اسم'} · {WR_STATUS[w.status] || w.status}{w.finance ? ` · الصرف ${w.finance.status === 'approved' ? 'معتمد' : 'قيد الاعتماد'}` : ''}</option>)}
+            </select>
+          </div>
+        )}
+        {kind === 'product' && (
+          <div className="ep-linkrow">
+            <select className="tk-in" value="" aria-label="ربط منتج" disabled={!ps.length} onChange={(e) => { const p = ps.find(y => y.id === e.target.value); if (p) linkProduct(i, p); }}>
+              <option value="">{sources == null ? 'جارٍ تحميل طلبات المنتجات…' : ps.length ? '📦 اختر المنتج…' : 'لا توجد لديك طلبات إنشاء منتج بعد'}</option>
+              {ps.map(p => <option key={p.id} value={p.id}>{p.label} — {p.title || 'بلا اسم'} · {p.approved ? 'معتمد' : (WR_STATUS[p.status] || p.status)}{p.amount != null ? ` · ${money(p.amount)}` : ''}</option>)}
+            </select>
+          </div>
+        )}
+        {kind === 'kit' && (
           <div className="ep-linkrow">
             <select className="tk-in" value="" aria-label="ربط حقيبة تدريبية" disabled={!kits?.length} onChange={(e) => linkKit(i, (kits || []).find(k => (k.id || k.kitId) === e.target.value))}>
               <option value="">{kits == null ? 'جارٍ تحميل حقائبك…' : kits.length ? '🎒 اربط حقيبة من حقائبك…' : 'لا توجد لديك حقائب بعد'}</option>
               {(kits || []).map(k => <option key={k.id || k.kitId} value={k.id || k.kitId}>{fmtKitNo(k)} — {k.title || 'بلا اسم'} · {statusOf(k).label}</option>)}
             </select>
             <button type="button" className="tk-btn sm primary" onClick={() => createKit(i)}>＋ حقيبة جديدة لهذا المستهدف</button>
-            {naBtn(i, 'content')}
           </div>
         )}
-        <p className="tk-hint">تمر الحقيبة على مسؤول إدارة المشاريع ثم المدير، وتصبح الحالة «مرفق ومعتمد» تلقائيًا عند اعتمادها.</p>
+        <p className="tk-hint">{CONTENT_KINDS.find(o => o.v === kind)?.hint}{kind === 'workshop' ? ' حوّل الحقيبة المعتمدة إلى ورشة من «الحقائب التدريبية» ← «طلب ورشة من هذه الحقيبة».' : kind === 'product' ? ' أنشئ طلب المنتج من تبويب «إنشاء منتج».' : ''}</p>
       </>
     );
   };
   const financeBody = (i, t) => {
     const x = t.finance;
+    if (x.auto === 'product' && t.content.kind === 'product') {
+      const p = live.products?.[t.content.productId];
+      return (
+        <div className="ep-auto">
+          <span>📦 تكلفة المنتج ضمن طلب إنشاء المنتج <bdi>{p?.label || t.content.productNo}</bdi>{p?.amount != null ? <>: <b>{money(p.amount)}</b></> : null} — لا يحتاج طلب صرف مالي آخر.</span>
+          {p && !p.approved && <small>تُحسب مرفقة عند اعتماد المدير للمنتج.</small>}
+        </div>
+      );
+    }
+    if (x.auto === 'workshop' && t.content.kind === 'workshop' && !has(x.requestId)) {
+      return <div className="ep-auto"><span>🔗 يصدر طلب الصرف تلقائيًا من الحقيبة عند اعتماد المدير لطلب الورشة، ويُربط هنا بنفسه.</span></div>;
+    }
     if (x.status === NA) return naNote(i, 'finance', 'لا يتطلب هذا المستهدف صرفًا ماليًا.');
     if (has(x.requestId)) {
       const r = live.finance?.[x.requestId];
@@ -649,9 +789,10 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
         <div className="ep-linked">
           <span className="tk-chip ep-finchip"><bdi>🧾 {x.requestNo} — {r?.title || x.requestTitle || 'طلب صرف مالي'}</bdi></span>
           {r && linkedPill(r, true)}
+          {x.auto === 'workshop' && <span className="tk-muted-s">🔗 مرتبط تلقائيًا من الورشة</span>}
           <span className="tk-sp" />
           <button type="button" className="tk-btn sm" onClick={() => openFinance(x.requestId)}>{r && ['draft', 'returned'].includes(r.status) && !locked ? '✎ فتح الطلب' : '📄 عرض الطلب'}</button>
-          {!locked && <button type="button" className="tk-btn sm ghost" onClick={() => linkFinance(i, null)}>إلغاء الربط</button>}
+          {!locked && x.auto !== 'workshop' && <button type="button" className="tk-btn sm ghost" onClick={() => linkFinance(i, null)}>إلغاء الربط</button>}
         </div>
       );
     }
@@ -704,6 +845,10 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
   };
   const mediaBody = (i, t) => {
     const x = t.media;
+    if (x.auto === 'product' && t.content.kind === 'product') return <div className="ep-auto"><span>📦 لا يحتاج إنشاء المنتج إلى تصميم إعلان.</span></div>;
+    if (x.auto === 'workshop' && t.content.kind === 'workshop' && !has(x.requestId)) {
+      return <div className="ep-auto"><span>🔗 يصدر طلب تصميم الإعلان تلقائيًا من نموذج الحقيبة الإعلامي عند اعتماد طلب الصرف، ويُربط هنا بنفسه.</span></div>;
+    }
     if (x.status === NA) return naNote(i, 'media', 'لا يتطلب هذا المستهدف متطلبات إعلامية.');
     if (has(x.requestId)) {
       const r = live.media?.[x.requestId];
@@ -713,9 +858,10 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
         <div className="ep-linked">
           <span className="tk-chip ep-mediachip"><bdi>📣 {r ? fmtMediaNo(docNo(r)) : (x.requestNo || fmtMediaNo(''))} — {r?.title || x.requestTitle || 'طلب تصميم إعلان'}</bdi></span>
           {r && <span className={`tk-pill ${MEDIA_STAGE_TONE[r.status] || 'muted'}`}>{MEDIA_STAGE[r.status] || r.status}{r.designVersion ? ` · التصميم ${r.designVersion}` : ''}</span>}
+          {x.auto === 'workshop' && <span className="tk-muted-s">🔗 مرتبط تلقائيًا من الورشة</span>}
           <span className="tk-sp" />
           <button type="button" className={`tk-btn sm ${check ? 'primary' : ''}`} onClick={() => openMedia(x.requestId)}>{editable ? '✎ فتح الطلب' : check ? '👁 راجع التصميم' : '📄 عرض الطلب'}</button>
-          {!locked && <button type="button" className="tk-btn sm ghost" onClick={() => linkMedia(i, null)}>إلغاء الربط</button>}
+          {!locked && x.auto !== 'workshop' && <button type="button" className="tk-btn sm ghost" onClick={() => linkMedia(i, null)}>إلغاء الربط</button>}
         </div>
       );
     }
@@ -840,7 +986,7 @@ const PlanEditor = ({ api, plan, portalTarget, theme = 'dark', onClose, onSubmit
           {!locked && <div className="tk-list-foot"><button type="button" className="tk-add" onClick={() => update(n => { n.targets[i].phases.push(MAKE.phase()); })}>＋ إضافة مرحلة</button></div>}
         </div>
         <div className="tk-panel">
-          {panelHead('ملفات المستهدف', 'لكل ملف مساره: الحالة تتبع الحقيبة أو طلب الصرف أو طلب التصميم المرتبط أو اكتمال النموذج — أو «لا يتطلب».')}
+          {panelHead('ملفات المستهدف', 'لكل ملف مساره: الحالة تتبع الورشة أو المنتج أو الحقيبة أو الطلب المرتبط أو اكتمال النموذج — أو «لا يتطلب». مع الورشة يُربط طلب الصرف وطلب التصميم تلقائيًا، ومع المنتج تكلفته هي الملف المالي.')}
           {FILE_BLOCKS.map(b => {
             const st = blockStateOf(t, b.key, live);
             return (

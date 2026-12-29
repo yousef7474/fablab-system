@@ -8,6 +8,7 @@ const { ExecutionPlan, ExecutionPlanVersion, ExecutionPlanFile, TrainingKit } = 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const { createReviewFlow } = require('./reviewFlow');
 const { syncPlan, removePlan } = require('../utils/planSchedule');
+const { sourcesFor, sourcesOfTargets } = require('../utils/planSources');
 
 // The approved plan goes on the schedule (its phases and sessions).
 const onApproved = async ({ doc, version, transaction }) => {
@@ -65,12 +66,18 @@ const BLOCKS = [['content', 'المحتوى المعتمد'], ['finance', 'ال�
 // kit, the financial request and the media design request each move on
 // their own path, so the plan document shows where they are now. A deleted
 // one is simply absent.
+// A target standing on a workshop request or a product request
+// (utils/planSources.js) reads that chain live: the workshop's financial
+// and design requests count as the target's files even before the plan
+// stored them.
 const prepare = async (data) => {
   const targets = Array.isArray(data?.targets) ? data.targets : [];
-  const ids = (key, field) => [...new Set(targets.map(t => t?.[key]?.[field]).filter(v => typeof v === 'string' && UUID.test(v)))];
+  const src = await sourcesOfTargets(targets);
+  const chainIds = (k) => Object.values(src.workshops).map(w => w[k] && w[k].id).filter(Boolean);
+  const ids = (key, field, more = []) => [...new Set([...targets.map(t => t?.[key]?.[field]), ...more].filter(v => typeof v === 'string' && UUID.test(v)))];
   const kitIds = ids('content', 'kitId');
-  const reqIds = ids('finance', 'requestId');
-  const mediaIds = ids('media', 'requestId');
+  const reqIds = ids('finance', 'requestId', chainIds('finance'));
+  const mediaIds = ids('media', 'requestId', chainIds('media'));
   const kits = {}; const finance = {}; const media = {};
   if (kitIds.length) {
     const { fmtKitNo } = require('../utils/kitNo');
@@ -89,7 +96,19 @@ const prepare = async (data) => {
     (await MR.findAll({ where: { requestId: mediaIds }, attributes: ['requestId', 'requestNumber', 'title', 'status', 'approvedAt', 'designVersion'] }))
       .forEach(r => { media[r.requestId] = { number: r.requestNumber, title: r.title, status: r.status, approvedAt: r.approvedAt, designVersion: r.designVersion }; });
   }
-  return { live: { kits, finance: FR ? finance : undefined, media: MR ? media : undefined } };
+  return { live: { kits, finance: FR ? finance : undefined, media: MR ? media : undefined, workshops: src.workshops, products: src.products } };
+};
+
+// GET /mine/sources — the employee's workshop requests (each with its
+// financial and design requests) and product requests, to link as a
+// target's content in the plan editor.
+const mySources = async (req, res) => {
+  try {
+    res.json(await sourcesFor(req.employee.employeeId));
+  } catch (err) {
+    console.error('plan sources:', err);
+    res.status(500).json({ message: 'Server error', messageAr: 'تعذّر تحميل الورش والمنتجات' });
+  }
 };
 
 const flow = createReviewFlow({
@@ -146,3 +165,4 @@ const flow = createReviewFlow({
 });
 
 module.exports = flow;
+module.exports.mySources = mySources;

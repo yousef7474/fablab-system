@@ -1,6 +1,14 @@
 // «ملفات المستهدف» — the four files of each execution-plan target, each on
 // its own path:
-//   content   (المحتوى المعتمد)        → a training kit (its own PM → manager flow)
+//   content   (المحتوى المعتمد)        → one of (content.kind):
+//       'workshop' — a workshop request from an approved kit: its financial
+//                    request and design request are linked by themselves
+//                    (finance.auto / media.auto = 'workshop');
+//       'product'  — a product request: its cost is the financial file
+//                    (finance.auto = 'product') and it needs no advertisement
+//                    (media: «لا يتطلب», media.auto = 'product');
+//       ''/'kit'   — a training kit (its own PM → manager flow).
+//     See server/utils/planSources.js.
 //   finance   (الملف المالي التفصيلي)  → a financial request (طلب صرف مالي, own flow)
 //   media     (المتطلبات الإعلامية)     → «نموذج اعتماد طلب تصميم إعلان», filled here
 //   volunteer (تصاميم الفرص التطوعية)   → the volunteer roles form, filled here
@@ -59,9 +67,9 @@ export const normalizeVolunteer = (raw) => {
 // The four blocks of one target, older plans included.
 export const normalizeBlocks = (t = {}) => {
   const base = (x) => { const y = { status: '', link: '', ...obj(x) }; y.files = Array.isArray(y.files) ? y.files : []; return y; };
-  const content = { kitId: '', kitNo: '', kitTitle: '', ...base(t.content) };
-  const finance = { requestId: '', requestNo: '', requestTitle: '', ...base(t.finance) };
-  const media = { ...base(t.media), form: normalizeMedia(t.media?.form) };
+  const content = { kind: '', kitId: '', kitNo: '', kitTitle: '', wrId: '', wrNo: '', wrTitle: '', productId: '', productNo: '', productTitle: '', ...base(t.content) };
+  const finance = { requestId: '', requestNo: '', requestTitle: '', auto: '', ...base(t.finance) };
+  const media = { auto: '', ...base(t.media), form: normalizeMedia(t.media?.form) };
   const volunteer = { ...base(t.volunteer), form: normalizeVolunteer(t.volunteer?.form) };
   return { content, finance, media, volunteer };
 };
@@ -136,14 +144,55 @@ export const volunteerStarted = (f) => ['coordinatorName', 'coordinatorPhone', '
   || f.roles.some(r => ['title', 'field', 'count', 'tasks', 'skills', 'timeFrom', 'dateFrom', 'days'].some(k => has(r[k])));
 
 // ─────────────── Derived status ───────────────
-// live = { kits: { [kitId]: { status, number, title } }, finance: { [requestId]: … } }
+// live = { kits: { [kitId]: { status, number, title } }, finance: { [requestId]: … },
+//          workshops: { [wrId]: { status, finance, media, … } }, products: { [id]: … } }
 // (missing map = not loaded yet: a link then counts as present).
 
 const legacyProof = (x) => x.files.length > 0 || has(x.link);
 
-export const blockState = (t, key, live) => {
-  const b = BLOCK_OF[key]; const x = t[key];
-  if (x.status === NA) return { status: NA, tone: 'na', ok: true };
+// A target on a workshop request reads that workshop's financial and
+// design requests even before the plan stored them; a target on a product
+// request has no advertisement.
+export const withAuto = (t, live) => {
+  const c = t.content || {};
+  if (c.kind === 'workshop' && has(c.wrId)) {
+    const w = live?.workshops ? live.workshops[c.wrId] : null;
+    const f = t.finance; const m = t.media;
+    if (!w) return t;
+    return {
+      ...t,
+      finance: f.auto === 'workshop' && w.finance && !has(f.requestId) ? { ...f, requestId: w.finance.id, requestNo: w.finance.label, requestTitle: w.finance.title || '' } : f,
+      media: m.auto === 'workshop' && w.media && !has(m.requestId) ? { ...m, requestId: w.media.id, requestNo: w.media.label, requestTitle: w.media.title || '' } : m
+    };
+  }
+  if (c.kind === 'product' && has(c.productId) && t.media.status !== NA) return { ...t, media: { ...t.media, status: NA, auto: 'product' } };
+  return t;
+};
+
+export const blockState = (t0, key, live) => {
+  const t = withAuto(t0, live);
+  const b = BLOCK_OF[key]; const x = t[key]; const c = t.content || {};
+  if (x.status === NA) return { status: NA, tone: 'na', ok: true, auto: x.auto || '' };
+  if (key === 'content' && c.kind === 'workshop' && has(c.wrId)) {
+    const w = live?.workshops ? live.workshops[c.wrId] : undefined;
+    if (live?.workshops && !w) return { status: 'طلب الورشة غير متاح', tone: 'red', ok: false, gone: true };
+    const approved = w?.status === 'approved';
+    return { status: approved ? b.attached : b.pending, tone: approved ? 'ok' : 'wait', ok: true, linked: w || null, kind: 'workshop' };
+  }
+  if (key === 'content' && c.kind === 'product' && has(c.productId)) {
+    const p = live?.products ? live.products[c.productId] : undefined;
+    if (live?.products && !p) return { status: 'طلب المنتج غير متاح', tone: 'red', ok: false, gone: true };
+    const approved = !!p?.approved;
+    return { status: approved ? b.attached : b.pending, tone: approved ? 'ok' : 'wait', ok: true, linked: p || null, kind: 'product' };
+  }
+  if (key === 'finance' && x.auto === 'product' && c.kind === 'product' && has(c.productId)) {
+    const p = live?.products ? live.products[c.productId] : undefined;
+    const approved = !!p?.approved;
+    return { status: approved ? 'ضمن طلب المنتج' : 'بانتظار اعتماد المنتج', tone: approved ? 'ok' : 'wait', ok: true, linked: p || null, product: true };
+  }
+  if (x.auto === 'workshop' && !has(x.requestId) && c.kind === 'workshop' && (key === 'finance' || key === 'media')) {
+    return { status: key === 'finance' ? 'يصدر عند اعتماد الورشة' : 'يصدر عند اعتماد الصرف', tone: 'wait', ok: true, pendingAuto: true };
+  }
   if (key === 'content' && has(x.kitId)) {
     const k = live?.kits ? live.kits[x.kitId] : undefined;
     if (live?.kits && !k) return { status: 'الحقيبة غير متاحة', tone: 'red', ok: false, gone: true };

@@ -161,10 +161,50 @@ const volunteerMissing = (f) => {
 const volunteerStarted = (f) => ['coordinatorName', 'coordinatorPhone', 'location', 'mode', 'support', 'risks'].some(k => has(f[k]))
   || f.roles.some(r => ['title', 'field', 'count', 'tasks', 'skills', 'timeFrom', 'dateFrom', 'days'].some(k => has(r[k])));
 
+// A target on a workshop request reads the financial and design requests
+// of that workshop's chain (utils/planSources.js) even when the plan has
+// not stored them yet; a target on a product request needs no other
+// financial request and no advertisement.
+const withAuto = (t, live = {}) => {
+  const c = obj(t && t.content);
+  if (c.kind === 'workshop' && has(c.wrId)) {
+    const w = live.workshops ? live.workshops[c.wrId] : null;
+    const f = obj(t.finance); const m = obj(t.media);
+    return {
+      ...t,
+      finance: f.auto === 'workshop' && w && w.finance && !has(f.requestId) ? { ...f, requestId: w.finance.id, requestNo: w.finance.label, requestTitle: w.finance.title } : f,
+      media: m.auto === 'workshop' && w && w.media && !has(m.requestId) ? { ...m, requestId: w.media.id, requestNo: w.media.label, requestTitle: w.media.title } : m
+    };
+  }
+  if (c.kind === 'product' && has(c.productId)) return { ...t, media: { ...obj(t.media), status: NA, auto: 'product' } };
+  return t;
+};
+
 // { status, tone: ok|wait|na|none|gone, linked, missing }
-const blockState = (t, key, live = {}) => {
+const blockState = (t0, key, live = {}) => {
+  const t = withAuto(t0, live);
   const b = BLOCK_OF[key]; const x = obj(t[key]);
   if (x.status === NA) return { status: NA, tone: 'na' };
+  const c = obj(t.content);
+  if (key === 'content' && c.kind === 'workshop' && has(c.wrId)) {
+    const w = live.workshops ? live.workshops[c.wrId] : undefined;
+    if (live.workshops && !w) return { status: 'طلب الورشة غير متاح', tone: 'none', gone: true };
+    const ok = w?.status === 'approved';
+    return { status: ok ? b.attached : b.pending, tone: ok ? 'ok' : 'wait', linked: w || null, kind: 'workshop' };
+  }
+  if (key === 'content' && c.kind === 'product' && has(c.productId)) {
+    const p = live.products ? live.products[c.productId] : undefined;
+    if (live.products && !p) return { status: 'طلب المنتج غير متاح', tone: 'none', gone: true };
+    const ok = !!p?.approved;
+    return { status: ok ? b.attached : b.pending, tone: ok ? 'ok' : 'wait', linked: p || null, kind: 'product' };
+  }
+  if (key === 'finance' && x.auto === 'product' && c.kind === 'product' && has(c.productId)) {
+    const p = live.products ? live.products[c.productId] : undefined;
+    const ok = !!p?.approved;
+    return { status: ok ? 'ضمن طلب المنتج' : 'بانتظار اعتماد المنتج', tone: ok ? 'ok' : 'wait', linked: p || null, product: true };
+  }
+  if (key === 'finance' && x.auto === 'workshop' && !has(x.requestId) && c.kind === 'workshop') return { status: 'يصدر عند اعتماد الورشة', tone: 'wait', pendingAuto: true };
+  if (key === 'media' && x.auto === 'workshop' && !has(x.requestId) && c.kind === 'workshop') return { status: 'يصدر عند اعتماد الصرف', tone: 'wait', pendingAuto: true };
   if (key === 'content' && has(x.kitId)) {
     const k = live.kits ? live.kits[x.kitId] : undefined;
     if (live.kits && !k) return { status: 'الحقيبة غير متاحة', tone: 'none', gone: true };
@@ -297,12 +337,22 @@ const renderPlanDocument = ({ plan, version, data, author, files = {}, images = 
   const appxOf = (t, key) => appx.find(a => a.t === t && a.key === key);
   const legacyProof = (x) => `${link(obj(x).link)}${fileList(obj(x).files, files)}`;
 
-  const fileCell = (t, key) => {
+  const fileCell = (t0, key) => {
+    const t = withAuto(t0, live);
     const x = obj(t[key]);
     const st = blockState(t, key, live);
     let body = '';
-    if (key === 'content' && has(x.kitId)) body = linkedLine('🎒', 'الحقيبة التدريبية', x.kitNo || fmtKitNo(st.linked || null), st.linked?.title || x.kitTitle, st.linked, false);
-    if (key === 'finance' && has(x.requestId)) body = linkedLine('🧾', 'طلب الصرف المالي', x.requestNo || fmtFinanceNo(st.linked?.number), st.linked?.title || x.requestTitle, st.linked, true);
+    const wr = st.kind === 'workshop' ? st.linked : null;
+    if (key === 'content' && obj(t.content).kind === 'workshop') {
+      body = `<div class="kit">🛠 طلب الورشة ${esc(x.wrNo || wr?.label || '')}${has(wr?.title || x.wrTitle) ? ` «${esc(wr?.title || x.wrTitle)}»` : ''}${wr ? ` <small>— ${esc(LIVE_STATUS_M[wr.status] || wr.status || '')}${wr.status === 'approved' && wr.approvedAt ? ` ${esc(fmtDate(wr.approvedAt))}` : ''}</small>` : ''}</div>${has(x.kitId) ? `<div class="file">من الحقيبة المعتمدة ${esc(x.kitNo || '')}${has(x.kitTitle) ? ` «${esc(x.kitTitle)}»` : ''}</div>` : ''}`;
+    } else if (key === 'content' && obj(t.content).kind === 'product') {
+      const p = st.linked;
+      body = `<div class="kit">📦 طلب إنشاء المنتج ${esc(x.productNo || p?.label || '')}${has(p?.title || x.productTitle) ? ` «${esc(p?.title || x.productTitle)}»` : ''}${p ? ` <small>— ${esc(p.approved ? 'معتمد' : (LIVE_STATUS_M[p.status] || p.status || ''))}</small>` : ''}</div>`;
+    } else if (key === 'content' && has(x.kitId)) body = linkedLine('🎒', 'الحقيبة التدريبية', x.kitNo || fmtKitNo(st.linked || null), st.linked?.title || x.kitTitle, st.linked, false);
+    if (key === 'finance' && has(x.requestId)) body = linkedLine('🧾', 'طلب الصرف المالي', x.requestNo || fmtFinanceNo(st.linked?.number), st.linked?.title || x.requestTitle, st.linked, true) + (x.auto === 'workshop' ? '<div class="file">مرتبط تلقائيًا من طلب الورشة</div>' : '');
+    if (key === 'finance' && st.product) body = `<div class="kit">📦 التكلفة ضمن طلب إنشاء المنتج${st.linked && st.linked.amount != null ? `: <b>${esc(Number(st.linked.amount).toLocaleString('en-US', { maximumFractionDigits: 2 }))} ر.س</b>` : ''}</div><div class="file">لا يحتاج طلب صرف مالي آخر</div>`;
+    if (st.pendingAuto) body = `<div class="file">${key === 'finance' ? 'يصدر طلب الصرف تلقائيًا عند اعتماد المدير لطلب الورشة، ويُربط بالمستهدف' : 'يصدر طلب التصميم تلقائيًا عند اعتماد طلب الصرف، ويُربط بالمستهدف'}</div>`;
+    if (key === 'media' && st.status === NA && x.auto === 'product') body = '<div class="file">لا يحتاج إنشاء المنتج إلى تصميم إعلان</div>';
     if (key === 'media' && has(x.requestId)) {
       const l = st.linked;
       body = `<div class="kit">📣 طلب تصميم الإعلان ${esc(x.requestNo || fmtMediaNo(l?.number))}${has(l?.title || x.requestTitle) ? ` «${esc(l?.title || x.requestTitle)}»` : ''}${l ? ` <small>— ${esc(MEDIA_STAGE[l.status] || l.status || '')}${l.status === 'approved' && l.approvedAt ? ` ${esc(fmtDate(l.approvedAt))}` : ''}${l.designVersion ? ` · التصميم ${esc(l.designVersion)}` : ''}</small>` : ''}</div>`;
