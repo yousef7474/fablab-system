@@ -28,6 +28,7 @@ const EmployeePlansTab = ({ portalTarget, theme }) => {
   const [viewing, setViewing] = useState(null); // planId
   const [creating, setCreating] = useState(false);
   const [tab, setTab] = useState('plans'); // plans | progress
+  const [addAt, setAddAt] = useState(null); // { year, month } — «إضافة مستهدف فوق الخطة»
 
   const load = useCallback(async () => {
     try {
@@ -124,6 +125,19 @@ const EmployeePlansTab = ({ portalTarget, theme }) => {
     }
   };
 
+  // An approved plan: add a target on top of it (an extra assignment) on
+  // «سير الخطة», in this month if it is in the plan's period, else its first.
+  const addOnTop = (p) => {
+    const h = p.data?.header || {};
+    const y = Number(h.year);
+    const months = h.periodType === 'quarter' ? [1, 2, 3].map(i => (Number(h.quarter) - 1) * 3 + i) : [Number(h.month)].filter(Boolean);
+    const now = new Date();
+    const inPeriod = now.getFullYear() === y && months.includes(now.getMonth() + 1);
+    setViewing(null);
+    setTab('progress');
+    setAddAt({ year: inPeriod || !y ? now.getFullYear() : y, month: inPeriod || !months.length ? now.getMonth() + 1 : months[0], at: Date.now() });
+  };
+
   // Editable plans open in the editor; plans under review or approved
   // open read-only with their history.
   const open = (p) => (['draft', 'returned'].includes(p.status) ? openEditor(p.id) : setViewing(p.id));
@@ -161,7 +175,7 @@ const EmployeePlansTab = ({ portalTarget, theme }) => {
         <button type="button" role="tab" aria-selected={tab === 'progress'} onClick={() => setTab('progress')}>📈 سير الخطة والتقرير الشهري</button>
       </div>
 
-      {tab === 'progress' ? <PlanProgress api={employeeApi} scope="mine" theme={theme} /> : <>
+      {tab === 'progress' ? <PlanProgress api={employeeApi} scope="mine" theme={theme} openAdd={addAt} /> : <>
 
       <KitFilters value={filter} onChange={setFilter} options={[
         { key: 'all', label: 'الكل', count: counts.all },
@@ -194,7 +208,10 @@ const EmployeePlansTab = ({ portalTarget, theme }) => {
       {viewing && (
         <KitReview api={employeeApi} scope="mine" kitId={viewing} kind={PLAN_KIND} portalTarget={portalTarget} theme={theme}
           onClose={() => { setViewing(null); load(); }}
-          onEdit={(p) => openEditor(p.id)} />
+          onEdit={(p) => openEditor(p.id)}
+          extraActions={(p) => (p.status === 'approved' ? (
+            <button type="button" className="tk-btn" onClick={() => addOnTop(p)} title="تكليف أو عمل طُلب أثناء فترة الخطة — يظهر فوقها وفي التقرير الشهري">＋ <span className="hide-sm">مستهدف مُضاف</span></button>
+          ) : null)} />
       )}
     </div>
   );

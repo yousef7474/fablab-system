@@ -83,6 +83,13 @@ const board = async (employeeId, m) => {
       order: [['dueDate', 'ASC']]
     })
   ]);
+  // Names of the phases each added target pushed (also outside this month).
+  const pairs = [];
+  disruptions.forEach(d => (d.affected || []).forEach(a => a && a.planId && a.phaseId && pairs.push({ planId: a.planId, phaseId: String(a.phaseId) })));
+  const named = pairs.length ? await PlanSession.findAll({
+    where: { employeeId, kind: 'phase', [Op.or]: pairs }, attributes: ['planId', 'phaseId', 'targetName', 'phaseTask'], raw: true
+  }) : [];
+  const nameOf = (a) => named.find(p => p.planId === a.planId && String(p.phaseId) === String(a.phaseId));
   const planIds = [...new Set(phaseRows.map(r => r.planId).filter(Boolean))];
   const plans = planIds.length ? await ExecutionPlan.findAll({ where: { planId: planIds }, attributes: ['planId', 'planNumber', 'title', 'approvedAt'] }) : [];
   const documented = new Set(disruptions.map(d => d.taskId).filter(Boolean));
@@ -101,7 +108,11 @@ const board = async (employeeId, m) => {
       sessionId: s.sessionId, kind: s.kind, planId: s.planId, phaseId: s.phaseId, key: s.planId ? `${s.planId}:${s.phaseId}` : null,
       disruptionId: s.disruptionId, date: s.date, from: s.timeFrom, to: s.timeTo, displacedBy: s.displacedBy, title: s.phaseTask
     })),
-    disruptions: disruptions.map(d => d.toJSON()),
+    disruptions: disruptions.map(d => {
+      const j = d.toJSON();
+      j.affected = (j.affected || []).map(a => ({ ...a, targetName: nameOf(a)?.targetName || '', phaseTask: nameOf(a)?.phaseTask || '' }));
+      return j;
+    }),
     tasks: tasks.map(t => ({
       taskId: t.taskId, title: t.title, description: t.description, start: t.dueDate, end: t.dueDateEnd || t.dueDate,
       from: t.dueTime ? String(t.dueTime).slice(0, 5) : null, to: t.dueTimeEnd ? String(t.dueTimeEnd).slice(0, 5) : null,
@@ -221,14 +232,14 @@ const readDisruption = async (req) => {
     taskId: UUID.test(String(b.taskId || '')) ? String(b.taskId) : null
   };
   const err = (ar) => ({ error: ar });
-  if (!out.title) return err('اكتب عنوان المهمة أو العمل المُضاف');
+  if (!out.title) return err('اكتب اسم المستهدف أو العمل المُضاف');
   if (!sched.DATE_RE.test(out.startDate)) return err('حدد تاريخ البداية');
   if (out.endDate && (!sched.DATE_RE.test(out.endDate) || out.endDate < out.startDate)) return err('تاريخ النهاية يجب أن يكون بعد البداية');
   if (!!out.timeFrom !== !!out.timeTo) return err('حدد وقتي البداية والنهاية معًا أو اتركهما فارغين');
   if (out.timeFrom && (!sched.TIME_RE.test(out.timeFrom) || !sched.TIME_RE.test(out.timeTo) || out.timeFrom >= out.timeTo)) return err('الوقت غير صحيح');
-  if (!out.assignedBy) return err('اذكر من كلّفك بهذه المهمة');
+  if (!out.assignedBy) return err('اذكر من كلّفك بهذا المستهدف أو العمل');
   if (!out.reason) return err('اذكر سبب التكليف');
-  if (!out.note) return err('اكتب ملاحظتك على أثر المهمة على خطتك');
+  if (!out.note) return err('اكتب ملاحظتك على أثره على خطتك');
   if (out.postponedTo && !sched.DATE_RE.test(out.postponedTo)) return err('تاريخ الترحيل غير صحيح');
   if (out.taskId && !(await Task.count({ where: { taskId: out.taskId, employeeId: req.employee.employeeId } }))) out.taskId = null;
   // Affected phases: only the employee's approved phases.
@@ -240,7 +251,7 @@ const readDisruption = async (req) => {
     attributes: ['planId', 'phaseId', 'targetId'], raw: true
   }) : [];
   out.affected = rows.map(r => ({ planId: r.planId, targetId: r.targetId, phaseId: r.phaseId }));
-  if (out.effect !== 'none' && !out.affected.length) return err('اختر مرحلة واحدة على الأقل من خطتك تأثرت بهذه المهمة، أو اختر «لم تتأثر الخطة»');
+  if (out.effect !== 'none' && !out.affected.length) return err('اختر مرحلة واحدة على الأقل من خطتك تعثرت أو رُحّلت بسبب هذا المستهدف، أو اختر «لم تتأثر الخطة»');
   if (out.effect === 'none') out.affected = [];
   return { data: out };
 };
@@ -257,7 +268,7 @@ exports.createDisruption = async (req, res) => {
     const effect = { postponed: 'ترحيل', stalled: 'تعثر', none: 'دون أثر على الخطة' }[d.effect];
     notify(['manager', 'pm'], {
       type: 'plan_disruption', tone: d.effect === 'none' ? 'info' : 'warn', employeeId: req.employee.employeeId, actorName: req.employee.name,
-      title: `${req.employee.name}: مهمة مُضافة فوق الخطة (${effect}) — ${d.title}`,
+      title: `${req.employee.name}: مستهدف مُضاف فوق الخطة (${effect}) — ${d.title}`,
       body: `كلّفه: ${d.assignedBy}\nالسبب: ${d.reason}\nملاحظة الموظف: ${d.note}`
     });
     res.status(201).json(d);

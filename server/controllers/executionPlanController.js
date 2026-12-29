@@ -7,6 +7,7 @@ const { renderPlanDocument, renderPlanPart, planParts, fmtPlanNo, periodLabel } 
 const { ExecutionPlan, ExecutionPlanVersion, ExecutionPlanFile, TrainingKit } = models;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const { createReviewFlow } = require('./reviewFlow');
+const { addedForPlan } = require('../utils/planAdded');
 const { syncPlan, removePlan } = require('../utils/planSchedule');
 const { sourcesFor, sourcesOfTargets } = require('../utils/planSources');
 
@@ -70,7 +71,7 @@ const BLOCKS = [['content', 'المحتوى المعتمد'], ['finance', 'ال�
 // (utils/planSources.js) reads that chain live: the workshop's financial
 // and design requests count as the target's files even before the plan
 // stored them.
-const prepare = async (data) => {
+const prepare = async (data, doc) => {
   const targets = Array.isArray(data?.targets) ? data.targets : [];
   const src = await sourcesOfTargets(targets);
   const chainIds = (k) => Object.values(src.workshops).map(w => w[k] && w[k].id).filter(Boolean);
@@ -96,7 +97,9 @@ const prepare = async (data) => {
     (await MR.findAll({ where: { requestId: mediaIds }, attributes: ['requestId', 'requestNumber', 'title', 'status', 'approvedAt', 'designVersion'] }))
       .forEach(r => { media[r.requestId] = { number: r.requestNumber, title: r.title, status: r.status, approvedAt: r.approvedAt, designVersion: r.designVersion }; });
   }
-  return { live: { kits, finance: FR ? finance : undefined, media: MR ? media : undefined, workshops: src.workshops, products: src.products } };
+  // An approved plan also lists the targets added on top of it in its period.
+  const added = await addedForPlan(doc, data).catch((e) => { console.error('plan added targets:', e.message); return []; });
+  return { live: { kits, finance: FR ? finance : undefined, media: MR ? media : undefined, workshops: src.workshops, products: src.products }, added };
 };
 
 // GET /mine/sources — the employee's workshop requests (each with its

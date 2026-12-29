@@ -9,11 +9,14 @@ import './Plans.css';
 // «سير الخطة» and «التقرير الشهري».
 //
 // The month of an employee's approved execution plans: a timeline of the
-// phases and their work sessions, with the tasks added on top of the plan
-// (تعثر / ترحيل) laid over the days they took — the plan stays, the
-// overlay shows what pushed it. At month end the same board becomes the
-// monthly report: tick what was done in the plan, the added tasks and the
-// assigned tasks, add extra work (who assigned it + proof), send it.
+// phases and their work sessions, with the targets added on top of the
+// approved plan (تكليفات إضافية — PlanDisruption, with their effect:
+// ترحيل / تعثر) laid over the days they took — the plan stays, the overlay
+// shows what pushed it. An added target is ticked done here or in the
+// report. At month end the same board becomes the monthly report: the
+// executed targets (the plan's phases, then the added ones, with the
+// phases each added target stalled or postponed), the assigned tasks and
+// extra work (who assigned it + proof).
 //
 // scope 'mine' — the employee (editable); 'pm' / 'admin' — read-only, with
 // an employee picker.
@@ -30,8 +33,14 @@ const size = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ma
 const base = (scope) => `/plan-progress/${scope}`;
 
 const emptyItems = () => ({ phases: {}, disruptions: {}, tasks: {} });
+// «تسبب في تعثر: «المرحلة» — المستهدف» for an added target.
+const hitNames = (d) => (d.affected || []).map(a => `«${a.phaseTask || 'مرحلة'}»${a.targetName ? ` — المستهدف «${a.targetName}»` : ''}`).join('، ');
+const impactText = (d) => (d.effect === 'none' || !(d.affected || []).length ? 'لم تتأثر الخطة'
+  : `${d.effect === 'stalled' ? 'تسبب في تعثر' : 'تسبب في ترحيل'} ${hitNames(d)}${d.effect === 'postponed' && d.postponedTo ? ` — إلى ${fmtDay(d.postponedTo)}` : ''}`);
 
-const PlanProgress = ({ api, scope = 'mine', theme = 'dark', initialView = 'progress' }) => {
+// openAdd { year, month } — open «إضافة مستهدف فوق الخطة» on that month
+// (from an approved plan's view).
+const PlanProgress = ({ api, scope = 'mine', theme = 'dark', initialView = 'progress', openAdd = null }) => {
   const now = new Date();
   const [ym, setYm] = useState({ year: now.getFullYear(), month: now.getMonth() + 1 });
   const [view, setView] = useState(initialView);
@@ -63,6 +72,33 @@ const PlanProgress = ({ api, scope = 'mine', theme = 'dark', initialView = 'prog
       })
       .catch(err => toast.error(errorText(err, 'تعذّر تحميل الموظفين')));
   }, [api, scope, mine, ym]);
+
+  // Opened from an approved plan: its month, then the add form.
+  const pendingAdd = useRef(false);
+  useEffect(() => {
+    if (!openAdd || !mine) return;
+    setView('progress');
+    setYm({ year: openAdd.year, month: openAdd.month });
+    pendingAdd.current = true;
+  }, [openAdd, mine]);
+  useEffect(() => {
+    if (pendingAdd.current && board && !loading && board.month.year === ym.year && board.month.month === ym.month) {
+      pendingAdd.current = false;
+      setForm({});
+    }
+  }, [board, loading, ym]);
+
+  // Tick an added target done (the report's item, saved at once).
+  const markAdded = async (d, done) => {
+    const r = board.report || {};
+    const items = { ...emptyItems(), ...(r.items || {}) };
+    items.disruptions = { ...items.disruptions, [d.disruptionId]: { note: '', files: [], ...(items.disruptions[d.disruptionId] || {}), done } };
+    try {
+      const { data } = await api.put('/plan-progress/mine/report', { year: board.month.year, month: board.month.month, items, extras: r.extras || [], summary: r.summary || '' });
+      setBoard(b => ({ ...b, report: data }));
+      toast.success(done ? `عُلّم «${d.title}» منفّذًا — ويظهر كذلك في التقرير الشهري` : 'أُلغي تعليم التنفيذ');
+    } catch (err) { toast.error(errorText(err, 'تعذّر الحفظ')); }
+  };
 
   const shift = (d) => setYm(({ year, month }) => {
     const m = month + d;
@@ -97,7 +133,7 @@ const PlanProgress = ({ api, scope = 'mine', theme = 'dark', initialView = 'prog
       {loading ? <div className="tk-doc-loading">جارٍ التحميل…</div> : !board ? (
         <p className="tk-empty">{mine ? 'تعذّر التحميل' : 'اختر موظفًا'}</p>
       ) : view === 'progress' ? (
-        <Progress board={board} mine={mine} onAdd={(preset) => setForm(preset || {})} onEdit={(d) => setForm(d)} onDeleted={load} api={api} />
+        <Progress board={board} mine={mine} onAdd={(preset) => setForm(preset || {})} onEdit={(d) => setForm(d)} onDeleted={load} onMark={markAdded} api={api} />
       ) : (
         <Report key={`${board.employee.employeeId}-${ym.year}-${ym.month}`} api={api} scope={scope} board={board} mine={mine} onSaved={(report) => setBoard(b => ({ ...b, report }))} />
       )}
@@ -141,7 +177,7 @@ const daysOf = (m) => {
 };
 const wday = (d) => new Date(`${d}T12:00:00`).getDay();
 
-const Progress = ({ board, mine, onAdd, onEdit, onDeleted, api }) => {
+const Progress = ({ board, mine, onAdd, onEdit, onDeleted, onMark, api }) => {
   const days = useMemo(() => daysOf(board.month), [board.month]);
   const n = days.length;
   const col = (d) => Math.max(1, Math.min(n, days.indexOf(d) + 1 || (d < days[0] ? 1 : n)));
@@ -151,9 +187,10 @@ const Progress = ({ board, mine, onAdd, onEdit, onDeleted, api }) => {
   const displaced = board.sessions.filter(s => s.displacedBy).length;
   const undocumented = board.tasks.filter(t => !t.documented);
   const totalSessions = board.sessions.filter(s => s.kind === 'session').length;
+  const doneAdded = (d) => !!board.report?.items?.disruptions?.[d.disruptionId]?.done;
 
   const del = async (d) => {
-    if (!window.confirm(`حذف «${d.title}» من المهام المُضافة؟ تعود جلسات الخطة المتأثرة إلى مكانها.`)) return;
+    if (!window.confirm(`حذف «${d.title}» من المستهدفات المُضافة؟ تعود جلسات الخطة المتأثرة إلى مكانها.`)) return;
     try { await api.delete(`/plan-progress/mine/disruptions/${d.disruptionId}`); toast.success('حُذفت'); onDeleted(); }
     catch (err) { toast.error(errorText(err, 'تعذّر الحذف')); }
   };
@@ -163,14 +200,14 @@ const Progress = ({ board, mine, onAdd, onEdit, onDeleted, api }) => {
       <div className="pp-kpis">
         <div className="tk-tile"><span>مراحل الخطة هذا الشهر</span><b>{board.phases.length}</b></div>
         <div className="tk-tile"><span>جلسات عمل على الجدول</span><b>{totalSessions}{displaced > 0 && <small>· {displaced} مؤجلة</small>}</b></div>
-        <div className="tk-tile pp-amber"><span>مهام مُضافة فوق الخطة</span><b>{board.disruptions.length}</b></div>
+        <div className="tk-tile pp-amber"><span>مستهدفات مُضافة بعد الاعتماد</span><b>{board.disruptions.length}{board.disruptions.length > 0 && <small>· {board.disruptions.filter(doneAdded).length} منفّذ</small>}</b></div>
         <div className="tk-tile"><span>مهام مسندة هذا الشهر</span><b>{board.tasks.length}{undocumented.length > 0 && <small>· {undocumented.length} غير موثقة</small>}</b></div>
       </div>
 
       <div className="tk-panel">
         <div className="tk-panel-head">
           <h4 className="tk-panel-title">الخطة على أيام الشهر</h4>
-          <p className="tk-panel-note">الشريط = فترة المرحلة · المربع = جلسة عمل · المخطط بالأصفر = مهمة مُضافة غطّت الخطة</p>
+          <p className="tk-panel-note">الشريط = فترة المرحلة · المربع = جلسة عمل · المخطط بالأصفر = مستهدف مُضاف غطّى الخطة</p>
         </div>
         {!board.phases.length && !board.disruptions.length ? (
           <p className="tk-empty">{mine ? 'لا توجد مراحل معتمدة في هذا الشهر. تظهر الخطة هنا بعد اعتمادها النهائي من المدير.' : 'لا توجد مراحل معتمدة لهذا الموظف في هذا الشهر.'}</p>
@@ -184,7 +221,7 @@ const Progress = ({ board, mine, onAdd, onEdit, onDeleted, api }) => {
             </div>
             {board.disruptions.length > 0 && (
               <div className="pp-g-row pp-g-dis" role="row">
-                <span className="pp-g-lbl" role="cell"><b>⚠ مهام مُضافة</b><small>فوق الخطة الأصلية</small></span>
+                <span className="pp-g-lbl" role="cell"><b>⚠ مستهدفات مُضافة</b><small>فوق الخطة المعتمدة</small></span>
                 <span className="pp-g-track" role="cell">
                   {board.disruptions.map((d, k) => (
                     <span key={d.disruptionId} className={`pp-g-ov ${d.effect}`} style={{ gridColumn: `${col(d.startDate)} / ${col(d.endDate || d.startDate) + 1}`, gridRow: (k % 3) + 1 }}
@@ -205,11 +242,11 @@ const Progress = ({ board, mine, onAdd, onEdit, onDeleted, api }) => {
                   <span className="pp-g-track" role="cell">
                     <span className="pp-g-bar" style={{ gridColumn: `${col(p.start)} / ${col(p.end) + 1}` }} title={`${fmtRange(p.start, p.end)}${p.criterion ? ` — ${p.criterion}` : ''}`} />
                     {over.map(d => (
-                      <span key={d.disruptionId} className={`pp-g-hatch ${d.effect}`} style={{ gridColumn: `${col(d.startDate)} / ${col(d.endDate || d.startDate) + 1}` }} title={`${d.title} (${EFFECT[d.effect]})`} />
+                      <span key={d.disruptionId} className={`pp-g-hatch ${d.effect}`} style={{ gridColumn: `${col(d.startDate)} / ${col(d.endDate || d.startDate) + 1}` }} title={`${d.effect === 'stalled' ? 'تعثرت' : 'رُحّلت'} بسبب المستهدف المُضاف «${d.title}»`} />
                     ))}
                     {ss.map(s => (
                       <span key={s.sessionId} className={`pp-g-ses${s.displacedBy ? ' off' : ''}`} style={{ gridColumn: `${col(s.date)} / span 1` }}
-                        title={`${fmtDay(s.date)} ${s.from}–${s.to}${s.displacedBy ? ' — مؤجلة بسبب مهمة مُضافة' : ''}`} />
+                        title={`${fmtDay(s.date)} ${s.from}–${s.to}${s.displacedBy ? ' — مؤجلة بسبب مستهدف مُضاف' : ''}`} />
                     ))}
                   </span>
                 </div>
@@ -229,21 +266,29 @@ const Progress = ({ board, mine, onAdd, onEdit, onDeleted, api }) => {
 
       <div className="tk-panel">
         <div className="tk-panel-head">
-          <h4 className="tk-panel-title">المهام المُضافة فوق الخطة (تعثر / ترحيل)</h4>
-          {mine && <button type="button" className="tk-btn sm primary" onClick={() => onAdd()}>＋ تسجيل مهمة مُضافة</button>}
+          <div>
+            <h4 className="tk-panel-title">المستهدفات المُضافة بعد اعتماد الخطة (تكليفات إضافية)</h4>
+            <p className="tk-panel-note">تكليف أو عمل طُلب أثناء الشهر: يظهر فوق الخطة، ويُذكر تلقائيًا في التقرير الشهري ضمن المستهدفات المنفذة ومعه ما تعثر أو رُحّل بسببه.</p>
+          </div>
+          {mine && <button type="button" className="tk-btn sm primary" onClick={() => onAdd()}>＋ إضافة مستهدف فوق الخطة</button>}
         </div>
         {!board.disruptions.length ? (
-          <p className="tk-empty">لا توجد مهام مُضافة في هذا الشهر.{mine ? ' عند إسناد عمل جديد يؤثر على خطتك سجّله هنا مع من كلّفك وسبب التكليف — تبقى خطتك الأصلية كما هي وتظهر المهمة فوقها.' : ''}</p>
+          <p className="tk-empty">لا توجد مستهدفات مُضافة في هذا الشهر.{mine ? ' عند تكليفك بعمل إضافي أثناء الشهر أضفه هنا مع من كلّفك وسبب التكليف — تبقى خطتك المعتمدة كما هي ويظهر المستهدف فوقها.' : ''}</p>
         ) : (
           <ul className="pp-dis-list">
             {board.disruptions.map(d => {
-              const hit = board.phases.filter(p => (d.affected || []).some(a => `${a.planId}:${a.phaseId}` === p.key));
+              const ok = doneAdded(d);
               return (
-                <li key={d.disruptionId} className={`pp-dis ${d.effect}`}>
+                <li key={d.disruptionId} className={`pp-dis ${d.effect}${ok ? ' done' : ''}`}>
                   <div className="pp-dis-top">
                     <b>{d.title}</b>
                     <span className={`tk-pill ${EFFECT_TONE[d.effect]}`}>{EFFECT[d.effect]}</span>
                     {d.taskId && <span className="tk-pill cyan">مهمة مسندة</span>}
+                    {mine ? (
+                      <label className={`pp-dis-done${ok ? ' on' : ''}`}>
+                        <input type="checkbox" checked={ok} onChange={(e) => onMark(d, e.target.checked)} /> {ok ? 'نُفّذ ✓' : 'تم التنفيذ؟'}
+                      </label>
+                    ) : <span className={`tk-pill ${ok ? 'mint' : 'muted'}`}>{ok ? 'نُفّذ ✓' : 'لم يُعلَّم منفّذًا'}</span>}
                     <span className="pp-dis-when">{fmtRange(d.startDate, d.endDate)}{d.timeFrom ? <> · <bdi dir="ltr">{d.timeFrom}–{d.timeTo}</bdi></> : ''}</span>
                     {mine && (
                       <span className="pp-dis-acts">
@@ -256,7 +301,7 @@ const Progress = ({ board, mine, onAdd, onEdit, onDeleted, api }) => {
                     <dt>كلّفه</dt><dd>{d.assignedBy}</dd>
                     <dt>سبب التكليف</dt><dd>{d.reason}</dd>
                     <dt>ملاحظة الموظف</dt><dd>{d.note}</dd>
-                    {hit.length > 0 && <><dt>المراحل المتأثرة</dt><dd>{hit.map(p => p.phaseTask).join('، ')}</dd></>}
+                    {d.effect !== 'none' && (d.affected || []).length > 0 && <><dt>{d.effect === 'stalled' ? 'تسبب في تعثر' : 'تسبب في ترحيل'}</dt><dd>{hitNames(d)}</dd></>}
                     {d.postponedTo && <><dt>رُحّلت إلى</dt><dd>{fmtDay(d.postponedTo)}</dd></>}
                   </dl>
                 </li>
@@ -269,7 +314,7 @@ const Progress = ({ board, mine, onAdd, onEdit, onDeleted, api }) => {
       <div className="tk-panel">
         <div className="tk-panel-head">
           <h4 className="tk-panel-title">المهام المسندة هذا الشهر</h4>
-          <p className="tk-panel-note">{mine ? 'إن أثّرت مهمة على خطتك فوثّقها كمهمة مُضافة لتظهر فوق الخطة.' : 'المهام التي أُسندت للموظف خلال الشهر.'}</p>
+          <p className="tk-panel-note">{mine ? 'إن أثّرت مهمة على خطتك فوثّقها كمستهدف مُضاف ليظهر فوق الخطة وفي التقرير.' : 'المهام التي أُسندت للموظف خلال الشهر.'}</p>
         </div>
         {!board.tasks.length ? <p className="tk-empty">لا توجد مهام مسندة في هذا الشهر.</p> : (
           <ul className="pp-task-list">
@@ -278,11 +323,11 @@ const Progress = ({ board, mine, onAdd, onEdit, onDeleted, api }) => {
                 <b>{t.title}</b>
                 <span className="tk-muted-s">{fmtRange(t.start, t.end)}{t.from ? ` · ${t.from}–${t.to}` : ''}{t.assignedBy ? ` · من ${t.assignedBy}` : ''}</span>
                 {t.status === 'completed' && <span className="tk-pill mint">مكتملة</span>}
-                {t.documented ? <span className="tk-pill amber">موثقة فوق الخطة</span> : mine && (
+                {t.documented ? <span className="tk-pill amber">موثقة كمستهدف مُضاف</span> : mine && (
                   <button type="button" className="tk-btn sm" onClick={() => onAdd({
                     taskId: t.taskId, title: t.title, startDate: t.start, endDate: t.end !== t.start ? t.end : '',
                     timeFrom: t.from || '', timeTo: t.to || '', assignedBy: t.assignedBy || ''
-                  })}>توثيق كمهمة مُضافة</button>
+                  })}>توثيق كمستهدف مُضاف</button>
                 )}
               </li>
             ))}
@@ -319,7 +364,7 @@ const DisruptionForm = ({ api, board, initial, onClose, onSaved }) => {
       const body = { ...f, affected: f.effect === 'none' ? [] : f.affected };
       if (initial.disruptionId) await api.put(`/plan-progress/mine/disruptions/${initial.disruptionId}`, body);
       else await api.post('/plan-progress/mine/disruptions', body);
-      toast.success('سُجّلت المهمة فوق الخطة وأُبلغ مسؤول إدارة المشاريع والمدير');
+      toast.success(initial.disruptionId ? 'حُفظ المستهدف المُضاف' : 'أُضيف المستهدف فوق الخطة وأُبلغ مسؤول إدارة المشاريع والمدير');
       onSaved();
     } catch (err) { toast.error(errorText(err, 'تعذّر الحفظ')); }
     finally { setSaving(false); }
@@ -329,22 +374,22 @@ const DisruptionForm = ({ api, board, initial, onClose, onSaved }) => {
   return (
     <Modal onClose={onClose} labelledBy="pp-dis-h">
       <div className="pp-form">
-        <h3 id="pp-dis-h">{initial.disruptionId ? 'تعديل مهمة مُضافة' : 'مهمة مُضافة فوق الخطة'}</h3>
-        <p>تبقى خطتك المعتمدة كما هي، وتظهر هذه المهمة فوقها في الأيام التي شغلتها. جلسات المراحل المختارة في هذه الفترة تُعلَّم مؤجلة ويتحرر وقتها.</p>
-        {fld('المهمة أو العمل المُضاف', <input className="tk-in" value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="مثال: تجهيز زيارة وفد الجامعة" />, 1)}
+        <h3 id="pp-dis-h">{initial.disruptionId ? 'تعديل مستهدف مُضاف' : 'إضافة مستهدف فوق الخطة'}</h3>
+        <p>لتكليف أو عمل طُلب منك أثناء الشهر بعد اعتماد الخطة. تبقى خطتك المعتمدة كما هي ويظهر هذا المستهدف فوقها في الأيام التي شغلها، ويُذكر تلقائيًا في التقرير الشهري ضمن المستهدفات المنفذة، ومعه المراحل التي تعثرت أو رُحّلت بسببه. جلسات المراحل المختارة في هذه الفترة تُعلَّم مؤجلة ويتحرر وقتها.</p>
+        {fld('المستهدف أو العمل المُضاف', <input className="tk-in" value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="مثال: تجهيز زيارة وفد الجامعة" />, 1)}
         <div className="pp-form-2">
           {fld('من تاريخ', <input className="tk-in" type="date" value={f.startDate} onChange={(e) => set('startDate', e.target.value)} />, 1)}
           {fld('إلى تاريخ', <input className="tk-in" type="date" value={f.endDate} min={f.startDate} onChange={(e) => set('endDate', e.target.value)} />)}
           {fld('من الساعة', <input className="tk-in" type="time" value={f.timeFrom} onChange={(e) => set('timeFrom', e.target.value)} />)}
           {fld('إلى الساعة', <input className="tk-in" type="time" value={f.timeTo} onChange={(e) => set('timeTo', e.target.value)} />)}
         </div>
-        <p className="tk-muted-s">اترك الوقت فارغًا إن شغلت المهمة اليوم كله. مع الوقت يُحجز في جدولك ولا تتأثر إلا الجلسات المتداخلة معه.</p>
+        <p className="tk-muted-s">اترك الوقت فارغًا إن شغل اليوم كله. مع الوقت يُحجز في جدولك ولا تتأثر إلا الجلسات المتداخلة معه.</p>
         {fld('من كلّفك بها', <input className="tk-in" value={f.assignedBy} onChange={(e) => set('assignedBy', e.target.value)} placeholder="الاسم أو المنصب" list="pp-assigners" />, 1)}
         <datalist id="pp-assigners"><option value="المدير" /><option value="مسؤول إدارة المشاريع" /></datalist>
         {fld('سبب التكليف', <textarea className="tk-in" rows={2} value={f.reason} onChange={(e) => set('reason', e.target.value)} />, 1)}
         {fld('ملاحظتك', <textarea className="tk-in" rows={2} value={f.note} onChange={(e) => set('note', e.target.value)} placeholder="أثر المهمة على خطتك وكيف ستعوّض" />, 1)}
         <div className="tk-field">
-          <span className="tk-lbl">أثرها على الخطة</span>
+          <span className="tk-lbl">أثره على مستهدفات الخطة</span>
           <div className="tk-seg" role="radiogroup">
             {Object.entries(EFFECT).map(([k, l]) => <button type="button" key={k} role="radio" aria-checked={f.effect === k} onClick={() => set('effect', k)}>{l}</button>)}
           </div>
@@ -352,7 +397,7 @@ const DisruptionForm = ({ api, board, initial, onClose, onSaved }) => {
         {f.effect === 'postponed' && fld('رُحّل المتأثر إلى (اختياري)', <input className="tk-in" type="date" value={f.postponedTo} onChange={(e) => set('postponedTo', e.target.value)} />)}
         {f.effect !== 'none' && (
           <div className="tk-field">
-            <span className="tk-lbl">المراحل المتأثرة<span className="tk-req">*</span></span>
+            <span className="tk-lbl">{f.effect === 'stalled' ? 'المراحل التي تعثرت بسببه' : 'المراحل التي رُحّلت بسببه'}<span className="tk-req">*</span></span>
             {!phases.length ? <p className="tk-muted-s">لا توجد مراحل معتمدة في هذا الشهر — اختر «لم تتأثر الخطة».</p> : (
               <div className="pp-checks">
                 {phases.map(p => (
@@ -464,6 +509,8 @@ const Report = ({ api, scope, board, mine, onSaved }) => {
 
   const done = (g, k) => !!items[g]?.[k]?.done;
   const tasks = board.tasks.filter(t => !t.documented);
+  const impactOf = (key) => board.disruptions.filter(d => d.effect !== 'none' && (d.affected || []).some(a => `${a.planId}:${a.phaseId}` === key));
+  const impacts = board.disruptions.filter(d => d.effect !== 'none' && (d.affected || []).length);
   const stat = {
     phases: board.phases.filter(p => done('phases', p.key)).length,
     dis: board.disruptions.filter(d => done('disruptions', d.disruptionId)).length,
@@ -475,7 +522,7 @@ const Report = ({ api, scope, board, mine, onSaved }) => {
   const print = () => {
     const w = window.open('', '_blank');
     if (!w) { toast.warn('اسمح بالنوافذ المنبثقة للطباعة'); return; }
-    w.document.write(reportHtml({ board, items, extras, summary, label, stat, planPct, tasks }));
+    w.document.write(reportHtml({ board, items, extras, summary, label, stat, planPct, tasks, impacts }));
     w.document.close();
     setTimeout(() => { try { w.focus(); w.print(); } catch { /* user prints manually */ } }, 400);
   };
@@ -514,33 +561,41 @@ const Report = ({ api, scope, board, mine, onSaved }) => {
 
       <div className="pp-kpis">
         <div className="tk-tile"><span>إنجاز الخطة</span><b>{planPct}%<small>{stat.phases} من {board.phases.length} مرحلة</small></b></div>
-        <div className="tk-tile pp-amber"><span>مهام مُضافة منجزة</span><b>{stat.dis}<small>من {board.disruptions.length}</small></b></div>
+        <div className="tk-tile pp-amber"><span>مستهدفات مُضافة منفذة</span><b>{stat.dis}<small>من {board.disruptions.length}</small></b></div>
         <div className="tk-tile"><span>مهام مسندة منجزة</span><b>{stat.tasks}<small>من {tasks.length}</small></b></div>
         <div className="tk-tile"><span>أعمال إضافية</span><b>{extras.length}</b></div>
       </div>
 
       <div className="tk-panel">
-        <div className="tk-panel-head"><h4 className="tk-panel-title">١. منجزات الخطة التنفيذية</h4><p className="tk-panel-note">علّم المراحل التي اكتملت هذا الشهر.</p></div>
+        <div className="tk-panel-head"><h4 className="tk-panel-title">١. المستهدفات المنفذة</h4><p className="tk-panel-note">علّم ما اكتمل هذا الشهر: مراحل الخطة المعتمدة، والمستهدفات المُضافة بعد اعتمادها.</p></div>
+        <h5 className="pp-rep-sub">من الخطة المعتمدة</h5>
         {!board.phases.length ? <p className="tk-empty">لا توجد مراحل معتمدة في هذا الشهر.</p> : (
           <ul className="pp-rep-list">
-            {board.phases.map(p => row('phases', p.key, p.phaseTask || 'مرحلة', `${p.targetName || ''} · ${fmtRange(p.start, p.end)}${p.criterion ? ` · معيار الاكتمال: ${p.criterion}` : ''}`))}
+            {board.phases.map(p => row('phases', p.key, p.phaseTask || 'مرحلة', `${p.targetName || ''} · ${fmtRange(p.start, p.end)}${p.criterion ? ` · معيار الاكتمال: ${p.criterion}` : ''}`,
+              impactOf(p.key).map(d => <small key={d.disruptionId} className={`pp-rep-hit ${d.effect}`}>{d.effect === 'stalled' ? '⚠ تعثرت' : '↪ رُحّلت'} بسبب المستهدف المُضاف «{d.title}»{d.effect === 'postponed' && d.postponedTo ? ` — إلى ${fmtDay(d.postponedTo)}` : ''}</small>)))}
           </ul>
         )}
-      </div>
-
-      <div className="tk-panel">
-        <div className="tk-panel-head"><h4 className="tk-panel-title">٢. المهام المُضافة فوق الخطة</h4></div>
-        {!board.disruptions.length ? <p className="tk-empty">لا توجد مهام مُضافة هذا الشهر — تُسجَّل من «سير الخطة».</p> : (
+        <h5 className="pp-rep-sub">＋ مُضافة بعد اعتماد الخطة (تكليفات إضافية)</h5>
+        {!board.disruptions.length ? <p className="tk-empty">لا توجد مستهدفات مُضافة هذا الشهر — تُضاف من «سير الخطة».</p> : (
           <ul className="pp-rep-list">
-            {board.disruptions.map(d => row('disruptions', d.disruptionId, d.title, `${fmtRange(d.startDate, d.endDate)} · كلّفه: ${d.assignedBy} · ${EFFECT[d.effect]}`,
-              <small className="pp-rep-why">السبب: {d.reason}</small>))}
+            {board.disruptions.map(d => row('disruptions', d.disruptionId, <>{d.title} <span className="tk-pill amber pp-added-tag">مُضاف</span></>, `${fmtRange(d.startDate, d.endDate)} · كلّفه: ${d.assignedBy}`,
+              <><small className="pp-rep-why">السبب: {d.reason}</small><small className={`pp-rep-hit ${d.effect}`}>{impactText(d)}</small></>))}
           </ul>
+        )}
+        {impacts.length > 0 && (
+          <div className="tk-note amber pp-impacts">
+            <span className="tk-note-ico">⚠</span>
+            <div>
+              <b>أثر المستهدفات المُضافة على الخطة</b>
+              <ul>{impacts.map(d => <li key={d.disruptionId}>«{d.title}» (كلّفه {d.assignedBy}): {impactText(d)}.</li>)}</ul>
+            </div>
+          </div>
         )}
       </div>
 
       {tasks.length > 0 && (
         <div className="tk-panel">
-          <div className="tk-panel-head"><h4 className="tk-panel-title">٣. المهام المسندة</h4></div>
+          <div className="tk-panel-head"><h4 className="tk-panel-title">٢. المهام المسندة</h4></div>
           <ul className="pp-rep-list">
             {tasks.map(t => row('tasks', t.taskId, t.title, `${fmtRange(t.start, t.end)}${t.assignedBy ? ` · من ${t.assignedBy}` : ''}${t.status === 'completed' ? ' · مكتملة في المهام' : ''}`))}
           </ul>
@@ -549,7 +604,7 @@ const Report = ({ api, scope, board, mine, onSaved }) => {
 
       <div className="tk-panel">
         <div className="tk-panel-head">
-          <h4 className="tk-panel-title">{tasks.length ? '٤' : '٣'}. أعمال إضافية أُنجزت هذا الشهر</h4>
+          <h4 className="tk-panel-title">{tasks.length ? '٣' : '٢'}. أعمال إضافية أُنجزت هذا الشهر</h4>
           <p className="tk-panel-note">أعمال خارج الخطة: اذكر من كلّفك وأرفق ما يثبت التنفيذ الكامل.</p>
         </div>
         {!extras.length && <p className="tk-empty">لا توجد أعمال إضافية.</p>}
@@ -608,7 +663,9 @@ const Report = ({ api, scope, board, mine, onSaved }) => {
 };
 
 // Printable report (opened in a new window).
-const reportHtml = ({ board, items, extras, summary, label, stat, planPct, tasks }) => {
+const reportHtml = ({ board, items, extras, summary, label, stat, planPct, tasks, impacts }) => {
+  const hitOf = (key) => board.disruptions.filter(d => d.effect !== 'none' && (d.affected || []).some(a => `${a.planId}:${a.phaseId}` === key))
+    .map(d => `${d.effect === 'stalled' ? 'تعثرت' : 'رُحّلت'} بسبب «${esc(d.title)}»`).join('<br>');
   const ck = (g, k) => (items[g]?.[k]?.done ? '<span class="y">✔ منجز</span>' : '<span class="n">—</span>');
   const note = (g, k) => esc(items[g]?.[k]?.note || '');
   const rows = (list, cells) => list.map(x => `<tr>${cells(x).map(c => `<td>${c}</td>`).join('')}</tr>`).join('');
@@ -619,18 +676,21 @@ h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 8px;border-bott
 .meta{color:#566;margin-bottom:12px}.kpi{display:flex;gap:10px;flex-wrap:wrap}.kpi div{border:1px solid #dde;border-radius:8px;padding:8px 12px;min-width:120px}
 .kpi b{display:block;font-size:18px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #d5d9e2;padding:6px 8px;text-align:right;vertical-align:top}
 th{background:#f1f3f7}.y{color:#0f7a43;font-weight:600}.n{color:#999}.sum{white-space:pre-wrap;border:1px solid #dde;border-radius:8px;padding:10px}
+h3{font-size:13.5px;margin:14px 0 6px;color:#334}.hit{color:#b45309}.imp{border:1px solid #f3d9a6;background:#fffaf0;border-radius:8px;padding:8px 14px;margin-top:10px}.imp li{margin:3px 0}
 .sig{display:flex;justify-content:space-between;margin-top:40px}.sig div{width:30%;border-top:1px solid #999;padding-top:6px;text-align:center;color:#556}
 @media print{body{margin:12mm}}
 </style></head><body>
 <h1>التقرير الشهري والمنجزات — ${esc(label)}</h1>
 <div class="meta">الموظف: <b>${esc(board.employee.name)}</b> · القسم: ${esc(sectionAr(board.employee.section))} · فاب لاب الأحساء</div>
-<div class="kpi"><div>إنجاز الخطة<b>${planPct}%</b>${stat.phases} من ${board.phases.length} مرحلة</div><div>مهام مُضافة منجزة<b>${stat.dis} / ${board.disruptions.length}</b></div><div>مهام مسندة منجزة<b>${stat.tasks} / ${tasks.length}</b></div><div>أعمال إضافية<b>${extras.length}</b></div></div>
-<h2>١. منجزات الخطة التنفيذية</h2>
-${board.phases.length ? `<table><tr><th>المستهدف</th><th>المرحلة</th><th>الفترة</th><th>معيار الاكتمال</th><th>الحالة</th><th>ملاحظة</th></tr>${rows(board.phases, p => [esc(p.targetName), esc(p.phaseTask), esc(fmtRange(p.start, p.end)), esc(p.criterion), ck('phases', p.key), note('phases', p.key)])}</table>` : '<p>لا توجد مراحل معتمدة.</p>'}
-<h2>٢. المهام المُضافة فوق الخطة</h2>
-${board.disruptions.length ? `<table><tr><th>المهمة</th><th>الفترة</th><th>كلّفه</th><th>سبب التكليف</th><th>ملاحظة الموظف</th><th>الأثر</th><th>الحالة</th></tr>${rows(board.disruptions, d => [esc(d.title), esc(fmtRange(d.startDate, d.endDate)), esc(d.assignedBy), esc(d.reason), esc(d.note), esc(EFFECT[d.effect]), ck('disruptions', d.disruptionId)])}</table>` : '<p>لا توجد.</p>'}
-${tasks.length ? `<h2>٣. المهام المسندة</h2><table><tr><th>المهمة</th><th>الفترة</th><th>من</th><th>الحالة</th><th>ملاحظة</th></tr>${rows(tasks, t => [esc(t.title), esc(fmtRange(t.start, t.end)), esc(t.assignedBy || ''), ck('tasks', t.taskId), note('tasks', t.taskId)])}</table>` : ''}
-<h2>${tasks.length ? '٤' : '٣'}. أعمال إضافية</h2>
+<div class="kpi"><div>إنجاز الخطة<b>${planPct}%</b>${stat.phases} من ${board.phases.length} مرحلة</div><div>مستهدفات مُضافة منفذة<b>${stat.dis} / ${board.disruptions.length}</b></div><div>مهام مسندة منجزة<b>${stat.tasks} / ${tasks.length}</b></div><div>أعمال إضافية<b>${extras.length}</b></div></div>
+<h2>١. المستهدفات المنفذة</h2>
+<h3>من الخطة المعتمدة</h3>
+${board.phases.length ? `<table><tr><th>المستهدف</th><th>المرحلة</th><th>الفترة</th><th>معيار الاكتمال</th><th>الحالة</th><th>أثر المستهدفات المُضافة</th><th>ملاحظة</th></tr>${rows(board.phases, p => [esc(p.targetName), esc(p.phaseTask), esc(fmtRange(p.start, p.end)), esc(p.criterion), ck('phases', p.key), `<span class="hit">${hitOf(p.key)}</span>`, note('phases', p.key)])}</table>` : '<p>لا توجد مراحل معتمدة.</p>'}
+<h3>مُضافة بعد اعتماد الخطة (تكليفات إضافية)</h3>
+${board.disruptions.length ? `<table><tr><th>المستهدف المُضاف</th><th>الفترة</th><th>كلّفه</th><th>سبب التكليف</th><th>الأثر على الخطة</th><th>الحالة</th><th>ملاحظة</th></tr>${rows(board.disruptions, d => [esc(d.title), esc(fmtRange(d.startDate, d.endDate)), esc(d.assignedBy), esc(d.reason), esc(impactText(d)), ck('disruptions', d.disruptionId), note('disruptions', d.disruptionId) || esc(d.note)])}</table>` : '<p>لا توجد.</p>'}
+${impacts.length ? `<div class="imp"><b>أثر المستهدفات المُضافة على الخطة</b><ul>${impacts.map(d => `<li>«${esc(d.title)}» (كلّفه ${esc(d.assignedBy)}): ${esc(impactText(d))}.</li>`).join('')}</ul></div>` : ''}
+${tasks.length ? `<h2>٢. المهام المسندة</h2><table><tr><th>المهمة</th><th>الفترة</th><th>من</th><th>الحالة</th><th>ملاحظة</th></tr>${rows(tasks, t => [esc(t.title), esc(fmtRange(t.start, t.end)), esc(t.assignedBy || ''), ck('tasks', t.taskId), note('tasks', t.taskId)])}</table>` : ''}
+<h2>${tasks.length ? '٣' : '٢'}. أعمال إضافية</h2>
 ${extras.length ? `<table><tr><th>العمل</th><th>التاريخ</th><th>كلّفه</th><th>سبب التكليف</th><th>الوصف</th><th>الإثبات</th></tr>${rows(extras, x => [esc(x.title), esc(x.date ? fmtDay(x.date) : ''), esc(x.assignedBy), esc(x.reason), esc(x.desc), (x.files || []).map(f => esc(f.name)).join('<br>')])}</table>` : '<p>لا توجد.</p>'}
 <h2>ملخص الشهر</h2><div class="sum">${esc(summary || '—')}</div>
 <div class="sig"><div>الموظف</div><div>مسؤول إدارة المشاريع</div><div>المدير</div></div>

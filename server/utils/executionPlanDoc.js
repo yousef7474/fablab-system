@@ -417,6 +417,19 @@ const renderPlanDocument = ({ plan, version, data, author, files = {}, images = 
     `<tr><td><b>اعتماد الخطة</b> <small>(المدير)</small></td>${sig(v.managerName, v.managerAt, v.managerDecision)}</tr>`
   ]);
 
+  // Targets added on top of the approved plan (تكليفات إضافية), with what
+  // they pushed — utils/planAdded.js.
+  const added = Array.isArray(extra.added) ? extra.added : [];
+  const addedImpact = (a) => {
+    if (a.effect === 'none' || !(a.affected || []).length) return '<span class="nil">لم تتأثر الخطة</span>';
+    const verb = a.effect === 'stalled' ? 'تسبب في تعثر' : 'تسبب في ترحيل';
+    return `<b class="${a.effect === 'stalled' ? 'bad' : 'warn'}">${verb}:</b> ${a.affected.map(x => `«${esc(x.phaseTask || 'مرحلة')}» — المستهدف «${esc(x.targetName || '')}»${x.samePlan ? '' : ` <small>(${esc(fmtPlanNo(x.planNumber))})</small>`}`).join('، ')}${a.effect === 'postponed' && a.postponedTo ? ` — رُحّل إلى ${esc(fmtDate(a.postponedTo))}` : ''}`;
+  };
+  const addedTable = added.length ? `<p class="note">مستهدفات وتكليفات أُضيفت أثناء فترة الخطة بعد اعتمادها، يسجّلها مسؤول القسم من «سير الخطة» ويعلّم تنفيذها في التقرير الشهري.</p>${table(['#', 'المستهدف المُضاف', 'الفترة', 'كلّفه', 'سبب التكليف', 'الأثر على الخطة', 'التنفيذ'],
+    added.map((a, j) => `<tr><td class="code">+${j + 1}</td><td><b>${esc(a.title)}</b>${has(a.note) ? `<br><small>${esc(a.note)}</small>` : ''}</td><td class="dt">${esc(shortDate(a.start))}${a.end && a.end !== a.start ? ` – ${esc(shortDate(a.end))}` : ''}</td><td>${esc(a.assignedBy || '—')}</td><td>${esc(a.reason || '—')}</td><td>${addedImpact(a)}</td><td>${a.done ? `<span class="ok">✓ نُفّذ</span>${has(a.doneNote) ? `<br><small>${esc(a.doneNote)}</small>` : ''}` : '<span class="nil">لم يُعلَّم بعد</span>'}</td></tr>`), 'added')}` : '';
+  let secN = 0;
+  const secNo = () => ++secN;
+
   const fablab = logo('fablab.png'); const found = logo('found.png');
   const statusText = version
     ? (v.managerDecision === 'approved' ? 'معتمدة' : v.managerDecision === 'returned' || v.pmDecision === 'returned' ? 'أُعيدت للتعديل' : v.pmDecision === 'approved' ? 'لدى المدير للاعتماد' : 'لدى مسؤول إدارة المشاريع')
@@ -459,6 +472,8 @@ const renderPlanDocument = ({ plan, version, data, author, files = {}, images = 
   td.code,b.code{font-family:'JetBrains Mono',monospace;font-weight:700;color:#b91c1c;white-space:nowrap}
   td.dt{white-space:nowrap}
   td.ok{color:#15803d;font-weight:700}
+  span.ok{color:#15803d;font-weight:700}b.bad{color:#b91c1c}b.warn{color:#b45309}
+  table.added td:nth-child(6){min-width:180px}
   small{color:#64748b}
   .nil{color:#94a3b8}
   .tag{display:inline-block;padding:1px 9px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}
@@ -504,13 +519,14 @@ const renderPlanDocument = ({ plan, version, data, author, files = {}, images = 
   </header>
   <div class="body">
     <p class="note">لكل ملف من ملفات المستهدف مساره، وحالته هنا هي حالته الحالية: المحتوى المعتمد ورشة تدريبية من حقيبة معتمدة (يرتبط بها طلب الصرف وطلب تصميم الإعلان تلقائيًا) أو طلب إنشاء منتج (تكلفته هي الملف المالي ولا يحتاج إعلانًا) أو حقيبة تدريبية، والملف المالي طلب صرف مالي، والمتطلبات الإعلامية طلب تصميم أو نموذج، والفرص التطوعية نموذج مرفق في الملاحق — أو «لا يتطلب».</p>
-    <section class="sec"><h2><span class="n">1</span>المستهدفات المخطط تنفيذها خلال فترة الخطة</h2>${summary}</section>
-    ${timeline ? `<section class="sec"><h2><span class="n">2</span>الجدول الزمني لمراحل التنفيذ</h2>${timeline}</section>` : ''}
-    <section class="sec"><h2><span class="n">${timeline ? 3 : 2}</span>تفاصيل المستهدفات</h2>${detail || '<p class="nil">لا توجد مستهدفات.</p>'}</section>
-    <section class="sec"><h2><span class="n">${timeline ? 4 : 3}</span>الرفع والمراجعة والاعتماد</h2>${approval}
+    <section class="sec"><h2><span class="n">${secNo()}</span>المستهدفات المخطط تنفيذها خلال فترة الخطة</h2>${summary}${added.length ? `<p class="note">＋ ${added.length === 1 ? 'مستهدف واحد أُضيف' : added.length === 2 ? 'مستهدفان أُضيفا' : `${added.length} مستهدفات أُضيفت`} بعد اعتماد الخطة — انظر «المستهدفات المُضافة بعد الاعتماد».</p>` : ''}</section>
+    ${timeline ? `<section class="sec"><h2><span class="n">${secNo()}</span>الجدول الزمني لمراحل التنفيذ</h2>${timeline}</section>` : ''}
+    <section class="sec"><h2><span class="n">${secNo()}</span>تفاصيل المستهدفات</h2>${detail || '<p class="nil">لا توجد مستهدفات.</p>'}</section>
+    ${added.length ? `<section class="sec"><h2><span class="n">${secNo()}</span>المستهدفات المُضافة بعد الاعتماد (تكليفات إضافية)</h2>${addedTable}</section>` : ''}
+    <section class="sec"><h2><span class="n">${secNo()}</span>الرفع والمراجعة والاعتماد</h2>${approval}
       <div class="done"><span>اكتمال الخطة</span><b>${pct}%</b><div class="bar"><i style="width:${pct}%"></i></div></div>
     </section>
-    ${appx.length ? `<section class="sec appx"><h2><span class="n">${timeline ? 5 : 4}</span>الملاحق — نماذج المستهدفات</h2>
+    ${appx.length ? `<section class="sec appx"><h2><span class="n">${secNo()}</span>الملاحق — نماذج المستهدفات</h2>
       ${appx.map(a => `<article class="target">
         <h3><span class="n">م${a.n}</span>${a.key === 'media' ? 'نموذج اعتماد طلب تصميم إعلان' : 'تصاميم الفرص التطوعية'} <small>— المستهدف ${a.i + 1}: ${esc(a.t.name || '')}</small> ${tag(a.st)}</h3>
         ${a.key === 'media' ? mediaBody(a.st.form, images) : volunteerBody(a.st.form)}

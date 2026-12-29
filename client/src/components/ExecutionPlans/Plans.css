@@ -249,3 +249,17 @@
 .ep-auto { display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px; border: 1px dashed color-mix(in srgb, var(--tk-cyan) 45%, var(--tk-line)); background: color-mix(in srgb, var(--tk-cyan) 6%, transparent); font-size: 13.5px; line-height: 1.7; }
 .ep-auto small { color: var(--tk-muted); font-size: 12.5px; }
 .ep-linkbtn { border: 0; background: none; padding: 0; color: var(--tk-cyan); font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* Targets added on top of the approved plan: done tick, what they pushed */
+.pp-dis.done { background: color-mix(in srgb, var(--tk-mint) 7%, var(--tk-panel-3)); }
+.pp-dis-done { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--tk-line); font-size: 12.5px; cursor: pointer; }
+.pp-dis-done.on { border-color: color-mix(in srgb, var(--tk-mint) 55%, transparent); background: var(--tk-mint-soft); font-weight: 700; }
+.pp-rep-sub { margin: 4px 0 8px; font-size: 13px; color: var(--tk-ink-2); font-weight: 700; }
+.pp-rep-list + .pp-rep-sub, .tk-empty + .pp-rep-sub { margin-top: 16px; }
+.pp-rep-ck .pp-rep-hit { color: var(--tk-amber-ink, #b45309); font-weight: 600; }
+.pp-rep-ck .pp-rep-hit.stalled { color: var(--tk-red); }
+.pp-rep-ck .pp-rep-hit.none { color: var(--tk-muted); font-weight: 400; }
+.pp-rep-ck .pp-added-tag { display: inline-block; width: auto; margin-inline-start: 6px; font-size: 11px; vertical-align: middle; }
+.pp-impacts { margin-top: 12px; }
+.pp-impacts ul { margin: 6px 0 0; padding-inline-start: 18px; }
+.pp-impacts li { margin: 3px 0; line-height: 1.7; }
