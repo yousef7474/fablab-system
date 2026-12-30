@@ -1198,6 +1198,13 @@ const syncDatabase = async () => {
     await sequelize.sync({ alter: true });
     console.log('✅ Database synchronized successfully.');
 
+    // Registrations: the reason given when accepting.
+    try {
+      await sequelize.query(`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS "approvalReason" TEXT`);
+    } catch (migrationError) {
+      console.log('registrations.approvalReason migration note:', migrationError.message);
+    }
+
     // Automatic points: one per completed item (utils/autoPoints.js).
     try {
       await sequelize.query(`ALTER TABLE ratings ADD COLUMN IF NOT EXISTS "sourceKey" VARCHAR(80)`);

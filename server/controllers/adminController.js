@@ -294,6 +294,7 @@ exports.updateRegistrationStatus = async (req, res) => {
     const {
       status,
       rejectionReason,
+      approvalReason,
       adminMessage,
       sendMessageInEmail,
       statusChangeReason,
@@ -315,9 +316,16 @@ exports.updateRegistrationStatus = async (req, res) => {
     // Store previous status for email context
     const oldStatus = registration.status;
 
+    // Accepting needs its reason (it is printed on the registration form).
+    const approvalText = String(approvalReason || '').trim().slice(0, 2000);
+    if (status === 'approved' && !approvalText) {
+      return res.status(400).json({ message: 'Approval reason is required', messageAr: 'اكتب سبب القبول — يظهر في نموذج الطلب المطبوع' });
+    }
+
     // Update registration
     registration.status = status;
     registration.rejectionReason = rejectionReason || null;
+    registration.approvalReason = status === 'approved' ? approvalText : null;
     registration.adminNotes = adminMessage || null;
 
     if (status === 'approved') {

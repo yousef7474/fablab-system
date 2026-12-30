@@ -128,6 +128,13 @@ const Registration = sequelize.define('Registration', {
     type: DataTypes.TEXT,
     allowNull: true
   },
+  // Why it was accepted — required when accepting; printed on the form
+  // (components/Admin/registrationPrint.js). The platform's own acceptance
+  // (utils/autoAccept.js) writes its reason here too.
+  approvalReason: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
   // Admin notes
   adminNotes: {
     type: DataTypes.TEXT,

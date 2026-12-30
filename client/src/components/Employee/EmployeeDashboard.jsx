@@ -29,6 +29,7 @@ import './Employee.fx.css';
 // Dashboard theme — imported last so it sits on top of the CSS above.
 import '../../styles/fx.css';
 import { useActiveYear } from '../../config/activeYear';
+import { printRegistration, APPROVAL_REASONS } from '../Admin/registrationPrint';
 import BorrowBoard from '../Borrowing/BorrowBoard';
 
 const SECTION_COLORS = {
@@ -386,6 +387,7 @@ const EmployeeDashboard = () => {
   const [regDecideBusy, setRegDecideBusy] = useState(false);
   const [regNote, setRegNote] = useState('');
   const [regRejectReason, setRegRejectReason] = useState('');
+  const [regApproveReason, setRegApproveReason] = useState('');
   const [regSendMessage, setRegSendMessage] = useState(true);
 
   // Calendar state
@@ -765,12 +767,14 @@ const EmployeeDashboard = () => {
     });
     setRegNote('');
     setRegRejectReason('');
+    setRegApproveReason('');
     setRegSendMessage(true);
   };
   const closeRegDecide = () => {
     setRegDecideModal(null);
     setRegNote('');
     setRegRejectReason('');
+    setRegApproveReason('');
     setRegSendMessage(true);
   };
 
@@ -780,12 +784,16 @@ const EmployeeDashboard = () => {
     if (mode === 'reject' && !regRejectReason.trim()) {
       return toast.error(isRTL ? 'يرجى ذكر سبب الرفض' : 'Reason required for rejection');
     }
+    if (mode === 'approve' && !regApproveReason.trim()) {
+      return toast.error(isRTL ? 'يرجى ذكر سبب القبول — يظهر في نموذج الطلب المطبوع' : 'Reason required for approval');
+    }
     setRegDecideBusy(true);
     try {
       employeeApi.post('/employee/activity/interaction').catch(() => {});
       const { data } = await employeeApi.patch(`/employee/my-registrations/${encodeURIComponent(id)}/status`, {
         status: mode === 'approve' ? 'approved' : 'rejected',
         rejectionReason: mode === 'reject' ? regRejectReason.trim() : null,
+        approvalReason: mode === 'approve' ? regApproveReason.trim() : null,
         adminMessage: regNote.trim() || null,
         sendMessageInEmail: regSendMessage
       });
@@ -1606,6 +1614,11 @@ const EmployeeDashboard = () => {
                               </div>
                             )}
 
+                            {r.approvalReason && r.status === 'approved' && (
+                              <div style={{ background: 'rgba(22,163,74,0.10)', border: '1px solid rgba(22,163,74,0.25)', padding: '10px 14px', borderRadius: 8, fontSize: 13, marginBottom: 10, color: 'var(--emp-mint-ink, #16a34a)' }}>
+                                <b>{isRTL ? 'سبب القبول: ' : 'Approval reason: '}</b>{r.approvalReason}
+                              </div>
+                            )}
                             {r.rejectionReason && (
                               <div style={{ background: 'rgba(220,38,38,0.10)', border: '1px solid rgba(220,38,38,0.25)', padding: '10px 14px', borderRadius: 8, fontSize: 13, marginBottom: 10, color: 'var(--emp-red-ink, #dc2626)' }}>
                                 <b>{isRTL ? 'سبب الرفض: ' : 'Rejection reason: '}</b>{r.rejectionReason}
@@ -1650,6 +1663,13 @@ const EmployeeDashboard = () => {
                                 {r.approvedAt && <> · {new Date(r.approvedAt).toLocaleString(isRTL ? 'ar-SA' : undefined, { dateStyle: 'short', timeStyle: 'short' })}</>}
                               </div>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => { if (!printRegistration(r)) toast.error(isRTL ? 'اسمح بالنوافذ المنبثقة لطباعة النموذج' : 'Allow pop-ups to print the form'); }}
+                              style={{ marginTop: 8, background: 'transparent', color: 'var(--ink-secondary)', border: '1px solid var(--term-divider, #334155)', padding: '6px 12px', borderRadius: 8, fontSize: 12, cursor: 'pointer', fontFamily: 'inherit', fontWeight: 600 }}
+                            >
+                              🖨 {isRTL ? 'طباعة نموذج الطلب' : 'Print form'}
+                            </button>
                           </motion.div>
                         );
                       })}
@@ -1800,6 +1820,32 @@ const EmployeeDashboard = () => {
                     <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 2 }}>{regDecideModal.section}</div>
                   </div>
                   <div style={{ padding: 22 }}>
+                    {regDecideModal.mode === 'approve' && (
+                      <div style={{ marginBottom: 14 }}>
+                        <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--emp-mint-ink, #16a34a)', letterSpacing: 0.6 }}>
+                          {isRTL ? 'سبب القبول *' : 'Approval reason *'}
+                        </label>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '6px 0' }}>
+                          {APPROVAL_REASONS.map(t => (
+                            <button
+                              key={t}
+                              type="button"
+                              onClick={() => setRegApproveReason(t)}
+                              style={{ padding: '5px 10px', borderRadius: 999, fontSize: 12, cursor: 'pointer', fontFamily: 'inherit', border: regApproveReason === t ? '1.5px solid #16a34a' : '1px solid var(--term-divider, #334155)', background: regApproveReason === t ? 'rgba(22,163,74,0.14)' : 'transparent', color: 'inherit', fontWeight: regApproveReason === t ? 700 : 400 }}
+                            >
+                              {t}
+                            </button>
+                          ))}
+                        </div>
+                        <textarea
+                          value={regApproveReason}
+                          onChange={(e) => setRegApproveReason(e.target.value)}
+                          rows={2}
+                          placeholder={isRTL ? 'لماذا قُبل الطلب؟ يظهر السبب في نموذج الطلب المطبوع' : 'Why it was approved — shown on the printed form'}
+                          style={{ width: '100%', padding: 10, borderRadius: 8, border: '1px solid var(--term-divider, #334155)', background: 'var(--term-inline-panel, #020617)', color: 'inherit', fontFamily: 'inherit', resize: 'vertical' }}
+                        />
+                      </div>
+                    )}
                     {regDecideModal.mode === 'reject' && (
                       <div style={{ marginBottom: 14 }}>
                         <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--emp-red-ink, #dc2626)', letterSpacing: 0.6, textTransform: 'uppercase' }}>

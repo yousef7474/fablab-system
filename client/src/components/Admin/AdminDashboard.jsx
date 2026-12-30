@@ -60,6 +60,7 @@ import CertDesignPicker from './Certificates/CertDesignPicker';
 import '../../styles/fx.css';
 import '../../styles/fx-admin.css';
 import { useActiveYear, inYear } from '../../config/activeYear';
+import { printRegistration, APPROVAL_REASONS } from './registrationPrint';
 
 const COLORS = ['#6366f1', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899'];
 
@@ -390,6 +391,7 @@ const AdminDashboard = () => {
   const [statusModalRegistration, setStatusModalRegistration] = useState(null);
   const [statusMessage, setStatusMessage] = useState('');
   const [rejectionReason, setRejectionReason] = useState('');
+  const [approvalReason, setApprovalReason] = useState('');
   const [statusChangeReason, setStatusChangeReason] = useState(''); // Optional reason for status change
   const [sendMessageInEmail, setSendMessageInEmail] = useState(false);
   const [isStatusChange, setIsStatusChange] = useState(false); // True when changing from approved/rejected
@@ -1782,6 +1784,7 @@ const AdminDashboard = () => {
     setStatusModalAction(action);
     setStatusMessage('');
     setRejectionReason('');
+    setApprovalReason('');
     setStatusChangeReason('');
     setSendMessageInEmail(false);
     // Track if this is a status change (not initial decision)
@@ -1798,12 +1801,17 @@ const AdminDashboard = () => {
       toast.error(isRTL ? 'يرجى إدخال سبب الرفض' : 'Please enter rejection reason');
       return;
     }
+    if (statusModalAction === 'approve' && !approvalReason.trim()) {
+      toast.error(isRTL ? 'يرجى إدخال سبب القبول — يظهر في نموذج الطلب المطبوع' : 'Please enter the approval reason');
+      return;
+    }
 
     try {
       const encodedId = encodeURIComponent(statusModalRegistration.registrationId);
       const { data } = await api.patch(`/admin/registrations/${encodedId}/status`, {
         status: statusModalAction === 'approve' ? 'approved' : 'rejected',
         rejectionReason: statusModalAction === 'reject' ? rejectionReason : null,
+        approvalReason: statusModalAction === 'approve' ? approvalReason.trim() : null,
         adminMessage: statusMessage || null,
         sendMessageInEmail: sendMessageInEmail,
         statusChangeReason: isStatusChange ? (statusChangeReason || null) : null,
@@ -2049,436 +2057,11 @@ const AdminDashboard = () => {
     }
   };
 
+  // The printed registration form (طلب حجز موعد / استشارة) — registrationPrint.js.
   const handlePrintRegistration = (registration) => {
-    const printWindow = window.open('', '_blank');
-    const userName = registration.user?.firstName && registration.user?.lastName
-      ? `${registration.user.firstName} ${registration.user.lastName}`
-      : registration.user?.name || (isRTL ? 'غير متوفر' : 'N/A');
-
-    // Get duration
-    const getDuration = () => {
-      if (registration.appointmentDuration) {
-        return `${registration.appointmentDuration} ${isRTL ? 'دقيقة' : 'minutes'}`;
-      }
-      if (registration.visitEndTime && registration.visitStartTime) {
-        return `${formatTimeAMPM(registration.visitStartTime)} - ${formatTimeAMPM(registration.visitEndTime)}`;
-      }
-      if (registration.endTime && registration.startTime) {
-        return `${formatTimeAMPM(registration.startTime)} - ${formatTimeAMPM(registration.endTime)}`;
-      }
-      return isRTL ? 'غير متوفر' : 'N/A';
-    };
-
-    // Translate services for print
-    const getTranslatedServices = () => {
-      if (!registration.requiredServices || !Array.isArray(registration.requiredServices)) {
-        return isRTL ? 'غير متوفر' : 'N/A';
-      }
-      const printServiceLabels = {
-        'In-person consultation': isRTL ? 'استشارة حضورية' : 'In-person Consultation',
-        'Online consultation': isRTL ? 'استشارة عن بعد' : 'Online Consultation',
-        'Machine/Device reservation': isRTL ? 'حجز جهاز / آلة' : 'Machine/Device Reservation',
-        'Personal workspace': isRTL ? 'مساحة عمل شخصية' : 'Personal Workspace',
-        'Support in project implementation': isRTL ? 'دعم في تنفيذ المشروع' : 'Project Implementation Support',
-        'Volunteering': isRTL ? 'تطوع' : 'Volunteering',
-        'Other': isRTL ? 'أخرى' : 'Other'
-      };
-      return registration.requiredServices.map(s => printServiceLabels[s] || s).join('، ');
-    };
-
-    // Translate status
-    const getStatusLabel = () => {
-      const labels = {
-        pending: isRTL ? 'قيد المراجعة' : 'Pending',
-        approved: isRTL ? 'مقبول' : 'Approved',
-        rejected: isRTL ? 'مرفوض' : 'Rejected'
-      };
-      return labels[registration.status] || registration.status;
-    };
-
-    // Translate section
-    const getSectionLabel = () => {
-      const labels = {
-        'Electronics and Programming': isRTL ? 'الإلكترونيات والبرمجة' : 'Electronics & Programming',
-        'CNC Laser': isRTL ? 'الليزر CNC' : 'CNC Laser',
-        'CNC Wood': isRTL ? 'الخشب CNC' : 'CNC Wood',
-        'CNC Metal': isRTL ? 'المعادن CNC' : 'CNC Metal',
-        '3D': isRTL ? 'الطباعة ثلاثية الأبعاد' : '3D Printing',
-        'Robotic and AI': isRTL ? 'الروبوتات والذكاء الاصطناعي' : 'Robotics & AI',
-        "Kid's Club": isRTL ? 'نادي الأطفال' : "Kid's Club",
-        'Vinyl Cutting': isRTL ? 'قطع الفينيل' : 'Vinyl Cutting',
-        'UV Printing and Sticker Making': isRTL ? 'طباعة UV والملصقات' : 'UV Printing & Stickers'
-      };
-      return labels[registration.fablabSection] || registration.fablabSection || (isRTL ? 'غير متوفر' : 'N/A');
-    };
-
-    // Translate application type
-    const getAppTypeLabel = () => {
-      const labels = {
-        'Beneficiary': isRTL ? 'مستفيد' : 'Beneficiary',
-        'Visitor': isRTL ? 'زائر' : 'Visitor',
-        'Volunteer': isRTL ? 'متطوع' : 'Volunteer',
-        'Talented': isRTL ? 'موهوب' : 'Talented',
-        'Entity': isRTL ? 'جهة' : 'Entity',
-        'FABLAB Visit': isRTL ? 'زيارة فاب لاب' : 'FABLAB Visit'
-      };
-      return labels[registration.user?.applicationType] || registration.user?.applicationType || (isRTL ? 'غير متوفر' : 'N/A');
-    };
-
-    const na = isRTL ? 'غير متوفر' : 'N/A';
-
-    const printContent = `
-      <!DOCTYPE html>
-      <html dir="${isRTL ? 'rtl' : 'ltr'}" lang="${isRTL ? 'ar' : 'en'}">
-      <head>
-        <title>${isRTL ? 'نموذج التسجيل' : 'Registration Form'} - ${registration.registrationId}</title>
-        <style>
-          @page { size: A4; margin: 10mm; }
-          * { margin: 0; padding: 0; box-sizing: border-box; }
-          body {
-            font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
-            padding: 15px;
-            background: #fff;
-            font-size: 11px;
-            line-height: 1.4;
-            color: #333;
-          }
-
-          /* Top IDs Bar */
-          .ids-bar {
-            display: flex;
-            justify-content: space-between;
-            background: linear-gradient(135deg, #e02529, #c41e24);
-            color: white;
-            padding: 8px 15px;
-            border-radius: 6px;
-            margin-bottom: 12px;
-            font-weight: 600;
-            font-size: 12px;
-          }
-          .ids-bar span { display: flex; align-items: center; gap: 5px; }
-
-          /* Header with Logos */
-          .header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding-bottom: 12px;
-            border-bottom: 2px solid #e02529;
-            margin-bottom: 15px;
-          }
-          .logo-container {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-          }
-          .logo-container img {
-            height: 55px;
-            width: auto;
-            object-fit: contain;
-          }
-          .header-center {
-            text-align: center;
-            flex: 1;
-          }
-          .header-title {
-            font-size: 16px;
-            font-weight: 700;
-            color: #e02529;
-            margin-bottom: 3px;
-          }
-          .header-subtitle {
-            font-size: 11px;
-            color: #666;
-          }
-
-          /* Form Title */
-          .form-title {
-            text-align: center;
-            font-size: 14px;
-            font-weight: 700;
-            color: #1a1a2e;
-            margin-bottom: 12px;
-            padding: 8px;
-            background: #f8f9fa;
-            border-radius: 6px;
-            border-${isRTL ? 'right' : 'left'}: 4px solid #e02529;
-          }
-
-          /* Sections */
-          .section {
-            margin-bottom: 12px;
-            background: #fafafa;
-            border-radius: 6px;
-            padding: 10px;
-            border: 1px solid #eee;
-          }
-          .section-title {
-            font-size: 11px;
-            font-weight: 700;
-            color: #e02529;
-            margin-bottom: 8px;
-            padding-bottom: 5px;
-            border-bottom: 1px solid #e02529;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-          }
-
-          /* Field Grid */
-          .field-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 8px;
-          }
-          .field-grid-2 {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 8px;
-          }
-          .field {
-            background: white;
-            padding: 6px 8px;
-            border-radius: 4px;
-            border: 1px solid #e5e5e5;
-          }
-          .field-label {
-            font-size: 9px;
-            color: #888;
-            margin-bottom: 2px;
-            text-transform: uppercase;
-            font-weight: 600;
-            letter-spacing: 0.3px;
-          }
-          .field-value {
-            font-size: 11px;
-            color: #333;
-            font-weight: 500;
-          }
-          .field-full { grid-column: span 3; }
-          .field-full-2 { grid-column: span 2; }
-
-          /* Status Badge */
-          .status {
-            display: inline-block;
-            padding: 3px 10px;
-            border-radius: 12px;
-            font-size: 10px;
-            font-weight: 600;
-          }
-          .status.pending { background: #fff3cd; color: #856404; }
-          .status.approved { background: #d4edda; color: #155724; }
-          .status.rejected { background: #f8d7da; color: #721c24; }
-
-          /* Signature Section */
-          .signature-section {
-            margin-top: 15px;
-            padding: 12px;
-            background: #f8f9fa;
-            border-radius: 6px;
-            border: 1px dashed #ccc;
-          }
-          .signature-title {
-            font-size: 11px;
-            font-weight: 700;
-            color: #333;
-            margin-bottom: 10px;
-            text-align: center;
-          }
-          .signature-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 20px;
-          }
-          .signature-box {
-            text-align: center;
-          }
-          .signature-label {
-            font-size: 10px;
-            color: #666;
-            margin-bottom: 25px;
-          }
-          .signature-line {
-            border-top: 1px solid #333;
-            margin-top: 30px;
-            padding-top: 5px;
-            font-size: 9px;
-            color: #888;
-          }
-
-          /* Footer */
-          .footer {
-            margin-top: 12px;
-            text-align: center;
-            font-size: 9px;
-            color: #888;
-            padding-top: 8px;
-            border-top: 1px solid #eee;
-          }
-
-          @media print {
-            body { padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-            .section { break-inside: avoid; }
-          }
-        </style>
-      </head>
-      <body>
-        <!-- Top IDs Bar -->
-        <div class="ids-bar">
-          <span>${isRTL ? 'رقم المستخدم:' : 'User ID:'} ${registration.userId}</span>
-          <span>${isRTL ? 'رقم التسجيل:' : 'Reg ID:'} ${registration.registrationId}</span>
-        </div>
-
-        <!-- Header with Logos -->
-        <div class="header">
-          <div class="logo-container">
-            <img src="/found.png" alt="Abdulmonem Alrashed Foundation" />
-          </div>
-          <div class="header-center">
-            <div class="header-title">${isRTL ? 'فاب لاب الأحساء' : 'FABLAB Al-Ahsa'}</div>
-            <div class="header-subtitle">${isRTL ? 'مختبر التصنيع الرقمي' : 'Digital Fabrication Laboratory'}</div>
-          </div>
-          <div class="logo-container">
-            <img src="/fablab.png" alt="FABLAB" />
-          </div>
-        </div>
-
-        <!-- Form Title -->
-        <div class="form-title">${isRTL ? 'نموذج تسجيل موعد' : 'Appointment Registration Form'}</div>
-
-        <!-- Registration Info Section -->
-        <div class="section">
-          <div class="section-title">${isRTL ? 'معلومات التسجيل' : 'Registration Information'}</div>
-          <div class="field-grid">
-            <div class="field">
-              <div class="field-label">${isRTL ? 'تاريخ التقديم' : 'Submission Date'}</div>
-              <div class="field-value">${formatDate(registration.createdAt)}</div>
-            </div>
-            <div class="field">
-              <div class="field-label">${isRTL ? 'القسم' : 'Section'}</div>
-              <div class="field-value">${getSectionLabel()}</div>
-            </div>
-            <div class="field">
-              <div class="field-label">${isRTL ? 'الحالة' : 'Status'}</div>
-              <div class="field-value"><span class="status ${registration.status}">${getStatusLabel()}</span></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Applicant Info Section -->
-        <div class="section">
-          <div class="section-title">${isRTL ? 'معلومات المتقدم' : 'Applicant Information'}</div>
-          <div class="field-grid">
-            <div class="field">
-              <div class="field-label">${isRTL ? 'الاسم الكامل' : 'Full Name'}</div>
-              <div class="field-value">${userName}</div>
-            </div>
-            <div class="field">
-              <div class="field-label">${isRTL ? 'نوع المتقدم' : 'Applicant Type'}</div>
-              <div class="field-value">${getAppTypeLabel()}</div>
-            </div>
-            <div class="field">
-              <div class="field-label">${isRTL ? 'الجهة التابع لها' : 'Organization'}</div>
-              <div class="field-value">${registration.user?.currentJob || na}</div>
-            </div>
-            <div class="field">
-              <div class="field-label">${isRTL ? 'رقم الهاتف' : 'Phone'}</div>
-              <div class="field-value">${registration.user?.phoneNumber || na}</div>
-            </div>
-            <div class="field field-full-2">
-              <div class="field-label">${isRTL ? 'البريد الإلكتروني' : 'Email'}</div>
-              <div class="field-value">${registration.user?.email || na}</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Appointment Details Section -->
-        <div class="section">
-          <div class="section-title">${isRTL ? 'تفاصيل الموعد' : 'Appointment Details'}</div>
-          <div class="field-grid">
-            <div class="field">
-              <div class="field-label">${isRTL ? 'التاريخ' : 'Date'}</div>
-              <div class="field-value">${formatDate(registration.appointmentDate || registration.visitDate || registration.startDate)}</div>
-            </div>
-            <div class="field">
-              <div class="field-label">${isRTL ? 'الوقت' : 'Time'}</div>
-              <div class="field-value">${formatTimeAMPM(registration.appointmentTime || registration.visitStartTime || registration.startTime) || na}</div>
-            </div>
-            <div class="field">
-              <div class="field-label">${isRTL ? 'المدة' : 'Duration'}</div>
-              <div class="field-value">${getDuration()}</div>
-            </div>
-            <div class="field field-full">
-              <div class="field-label">${isRTL ? 'الخدمات المطلوبة' : 'Required Services'}</div>
-              <div class="field-value">${getTranslatedServices()}</div>
-            </div>
-          </div>
-        </div>
-
-        ${registration.user?.applicationType === 'Volunteer' && (registration.volunteerSection || registration.volunteerSkills) ? `
-        <!-- Volunteer Information Section -->
-        <div class="section">
-          <div class="section-title">${isRTL ? 'معلومات التطوع' : 'Volunteer Information'}</div>
-          <div class="field-grid">
-            <div class="field">
-              <div class="field-label">${isRTL ? 'مجال التطوع' : 'Volunteer Section'}</div>
-              <div class="field-value">${registration.volunteerSection || na}</div>
-            </div>
-            <div class="field field-full-2">
-              <div class="field-label">${isRTL ? 'المهارات والخبرات' : 'Skills & Experience'}</div>
-              <div class="field-value">${registration.volunteerSkills || na}</div>
-            </div>
-          </div>
-        </div>
-        ` : ''}
-
-        ${registration.serviceDetails ? `
-        <!-- Additional Details Section -->
-        <div class="section">
-          <div class="section-title">${isRTL ? 'تفاصيل إضافية' : 'Additional Details'}</div>
-          <div class="field-grid">
-            <div class="field field-full">
-              <div class="field-value">${registration.serviceDetails}</div>
-            </div>
-          </div>
-        </div>
-        ` : ''}
-
-        <!-- Signature Section -->
-        <div class="signature-section">
-          <div class="signature-title">${isRTL ? 'التوقيع والتأكيد' : 'Signature & Confirmation'}</div>
-          <div class="signature-grid">
-            <div class="signature-box">
-              <div class="signature-label">${isRTL ? 'توقيع المتقدم' : 'Applicant Signature'}</div>
-              <div class="signature-line">${isRTL ? 'التوقيع' : 'Signature'}</div>
-            </div>
-            <div class="signature-box">
-              <div class="signature-label">${isRTL ? 'توقيع المسؤول' : 'Staff Signature'}</div>
-              <div class="signature-line">${isRTL ? 'التوقيع' : 'Signature'}</div>
-            </div>
-          </div>
-          <div style="text-align: center; margin-top: 12px; font-size: 10px; color: #666;">
-            ${isRTL ? 'التاريخ:' : 'Date:'} ____________________
-          </div>
-        </div>
-
-        <!-- Footer -->
-        <div class="footer">
-          <p>${isRTL ? 'مؤسسة عبدالمنعم الراشد الإنسانية - فاب لاب الأحساء' : 'Abdulmonem Alrashed Humanitarian Foundation - FABLAB Al-Ahsa'}</p>
-          <p>${isRTL ? 'تم الطباعة في' : 'Printed on'}: ${new Date().toLocaleString(isRTL ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US', { calendar: 'gregory' })}</p>
-        </div>
-      </body>
-      </html>
-    `;
-
-    printWindow.document.write(printContent);
-    printWindow.document.close();
-    printWindow.focus();
-    setTimeout(() => {
-      printWindow.print();
-    }, 250);
+    if (!printRegistration(registration)) toast.error(isRTL ? 'اسمح بالنوافذ المنبثقة لطباعة النموذج' : 'Allow pop-ups to print the form');
   };
 
-  // Print User ID Card function
   const handlePrintUserIDCard = (user) => {
     const userName = user.firstName && user.lastName
       ? `${user.firstName} ${user.lastName}`
@@ -9576,6 +9159,12 @@ const AdminDashboard = () => {
                   <label>{isRTL ? 'تفاصيل الخدمة' : 'Service Details'}</label>
                   <span>{selectedRegistration.serviceDetails || 'N/A'}</span>
                 </div>
+                {selectedRegistration.approvalReason && selectedRegistration.status === 'approved' && (
+                  <div className="detail-item full-width">
+                    <label>{isRTL ? 'سبب القبول' : 'Approval reason'}</label>
+                    <span>{selectedRegistration.approvalReason}</span>
+                  </div>
+                )}
                 {selectedRegistration.rejectionReason && (
                   <div className="detail-item full-width reg-reason-box">
                     <label>{isRTL ? 'سبب الرفض' : 'Rejection reason'}</label>
@@ -10197,6 +9786,49 @@ const AdminDashboard = () => {
               )}
 
               {/* Rejection Reason (Required for rejection) */}
+              {statusModalAction === 'approve' && (
+                <div className="form-group">
+                  <label>
+                    {isRTL ? 'سبب القبول' : 'Approval Reason'} <span className="required">*</span>
+                  </label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                    {APPROVAL_REASONS.map((reasonText) => {
+                      const isActive = approvalReason === reasonText;
+                      return (
+                        <button
+                          key={reasonText}
+                          type="button"
+                          onClick={() => setApprovalReason(reasonText)}
+                          style={{
+                            padding: '6px 12px',
+                            borderRadius: '20px',
+                            border: isActive ? '2px solid #16a34a' : '1px solid #d1d5db',
+                            background: isActive ? '#f0fdf4' : '#f9fafb',
+                            color: isActive ? '#15803d' : '#4b5563',
+                            fontSize: '13px',
+                            cursor: 'pointer',
+                            fontWeight: isActive ? '600' : '400',
+                            direction: 'rtl'
+                          }}
+                        >
+                          {reasonText}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <textarea
+                    value={approvalReason}
+                    onChange={(e) => setApprovalReason(e.target.value)}
+                    placeholder={isRTL ? 'اكتب سبب قبول الطلب...' : 'Enter the reason for approval...'}
+                    rows={3}
+                    className="form-textarea"
+                  />
+                  <small className="form-hint">
+                    {isRTL ? 'يظهر هذا السبب في نموذج الطلب المطبوع' : 'Shown on the printed registration form'}
+                  </small>
+                </div>
+              )}
+
               {statusModalAction === 'reject' && (
                 <div className="form-group">
                   <label>

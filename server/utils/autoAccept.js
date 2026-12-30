@@ -106,7 +106,8 @@ const acceptRegistration = async (r) => {
   const now = new Date();
   // Only if still pending (an employee may have just decided it).
   const [n] = await lazy().Registration.update(
-    { status: 'approved', approvedBy: BY_NAME, approvedAt: now, decidedBy: BY_NAME, decidedAt: now, autoAccepted: true },
+    { status: 'approved', approvedBy: BY_NAME, approvedAt: now, decidedBy: BY_NAME, decidedAt: now, autoAccepted: true,
+      approvalReason: 'قبلته المنصة تلقائيًا لانقضاء مهلة المراجعة (3 أيام) دون قرار من القسم.' },
     { where: { registrationId: r.registrationId, status: 'pending' } }
   );
   if (!n) return false;

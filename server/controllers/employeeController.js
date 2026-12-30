@@ -441,16 +441,22 @@ exports.getMyRegistrations = async (req, res) => {
 };
 
 // PATCH /employee/my-registrations/:id/status
-//   body: { status, rejectionReason, adminMessage, sendMessageInEmail }
+//   body: { status, rejectionReason, approvalReason, adminMessage, sendMessageInEmail }
 exports.updateMyRegistrationStatus = async (req, res) => {
   try {
     const employee = req.employee;
     const sections = _employeeSections(employee);
     const { id } = req.params;
-    const { status, rejectionReason, adminMessage, sendMessageInEmail } = req.body;
+    const { status, rejectionReason, approvalReason, adminMessage, sendMessageInEmail } = req.body;
 
     if (!['approved', 'rejected', 'on-hold', 'pending'].includes(status)) {
       return res.status(400).json({ message: 'Invalid status' });
+    }
+
+    // Accepting needs its reason (it is printed on the registration form).
+    const approvalText = String(approvalReason || '').trim().slice(0, 2000);
+    if (status === 'approved' && !approvalText) {
+      return res.status(400).json({ message: 'Approval reason is required', messageAr: 'اكتب سبب القبول — يظهر في نموذج الطلب المطبوع' });
     }
 
     const registration = await Registration.findByPk(id, {
@@ -471,6 +477,7 @@ exports.updateMyRegistrationStatus = async (req, res) => {
     const previousStatus = registration.status;
     registration.status = status;
     registration.rejectionReason = rejectionReason || null;
+    registration.approvalReason = status === 'approved' ? approvalText : null;
     registration.adminNotes = adminMessage || null;
     if (status === 'approved') {
       registration.approvedBy = employee.name || 'Employee';
