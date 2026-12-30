@@ -274,7 +274,7 @@ const renderProjectReport = (project, { entries = [], requests = [], invoices = 
   const steps = entries.filter(e => e.kind !== 'result');
   const s = summary;
   const pct = (a, b) => (b > 0 ? Math.min(100, Math.round((a / b) * 100)) : 0);
-  const budgetBase = s.approved || s.planned || 0;
+  const budgetBase = s.budget || s.approved || s.planned || 0;
 
   const fileName = product ? 'ملف تنفيذ المنتج' : 'ملف المشروع';
   const title = `${fileName} — ${project.projectTitle || who(project)}`;
@@ -318,11 +318,13 @@ const renderProjectReport = (project, { entries = [], requests = [], invoices = 
     <div class="kpis">
       <div><b>${daysAr(days)}</b><span>مدة التنفيذ${end ? '' : ' حتى اليوم'}${plannedDays ? ` · المخطط ${daysAr(plannedDays)}` : ''}</span></div>
       <div><b>${steps.length}${plan.steps?.length ? ` / ${plan.steps.length}` : ''}</b><span>خطوات موثّقة${plan.steps?.length ? ' من خطوات الخطة' : ''}</span></div>
-      <div><b>${sar(s.approved)}</b><span>معتمد بطلبات مالية (${s.counts?.approved || 0})${s.planned ? ` · المخطط ${sar(s.planned)}` : ''}</span></div>
+      ${s.product
+        ? `<div><b>${sar(s.planned)}</b><span>التكلفة المعتمدة في طلب المنتج${s.planStock ? ` · منها من مخزون المعمل ${sar(s.planStock)}` : ''}${s.approved ? ` · + طلبات تكلفة إضافية ${sar(s.approved)}` : ''}</span></div>`
+        : `<div><b>${sar(s.approved)}</b><span>معتمد بطلبات مالية (${s.counts?.approved || 0})${s.planned ? ` · المخطط ${sar(s.planned)}` : ''}</span></div>`}
       <div class="${s.overApproved ? 'warn' : 'good'}"><b>${sar(s.spent)}</b><span>المصروف الفعلي (${s.counts?.invoices || 0} ${s.counts?.invoices === 1 ? 'فاتورة' : 'فواتير'})${s.overApproved ? ' — تجاوز المعتمد' : ''}</span></div>
     </div>
     ${budgetBase ? `<div class="bar" title="المصروف من المعتمد"><i class="${s.spent > budgetBase + 0.009 ? 'over' : ''}" style="width:${pct(s.spent, budgetBase)}%"></i></div>
-    <p class="note">صُرف ${pct(s.spent, budgetBase)}% من ${s.approved ? 'المبلغ المعتمد' : 'الميزانية المخططة'} — ${s.spent > budgetBase ? `تجاوز بمقدار ${sar(s.spent - budgetBase)}` : `المتبقي ${sar(budgetBase - s.spent)}`}${s.pending ? ` · بانتظار الاعتماد ${sar(s.pending)}` : ''}${s.unlinked ? ` · فواتير غير مربوطة بطلب: ${sar(s.unlinked)}` : ''}</p>` : ''}
+    <p class="note">صُرف ${pct(s.spent, budgetBase)}% من ${s.product ? `المعتمد للشراء (${sar(budgetBase)})` : s.approved ? 'المبلغ المعتمد' : 'الميزانية المخططة'} — ${s.spent > budgetBase ? `تجاوز بمقدار ${sar(s.spent - budgetBase)}` : `المتبقي ${sar(budgetBase - s.spent)}`}${s.pending ? ` · بانتظار الاعتماد ${sar(s.pending)}` : ''}${s.unlinked && !s.product ? ` · فواتير غير مربوطة بطلب: ${sar(s.unlinked)}` : ''}</p>` : ''}
 
     ${product ? `<h2>بيانات المنتج</h2>
     <div class="two">
@@ -362,14 +364,30 @@ const renderProjectReport = (project, { entries = [], requests = [], invoices = 
       ${plan.startDate ? `<tr><td>الفترة المخططة في الخطة</td><td>${esc(fmtDay(plan.startDate))} ← ${esc(fmtDay(plan.endDate))} (${daysAr(plannedDays)})</td></tr>` : ''}</tbody>
     </table>
 
-    <h2>التكلفة حسب الفئة <small>المعتمد بالطلبات المالية مقابل المصروف بالفواتير (ريال)</small></h2>
+    ${s.product ? `<h2>الميزانية <small>المعتمد في طلب المنتج + طلبات التكلفة الإضافية مقابل المصروف بالفواتير (ريال)</small></h2>
+    <table class="grid">
+      <thead><tr><th>البند</th><th>المبلغ</th></tr></thead>
+      <tbody>
+        <tr><td>التكلفة المعتمدة في طلب المنتج</td><td class="n">${money(s.planned)}</td></tr>
+        ${s.planStock ? `<tr><td>منها مواد من مخزون المعمل (لا تُشترى)</td><td class="n">${money(-s.planStock)}</td></tr>` : ''}
+        <tr><td>طلبات تكلفة إضافية معتمدة (${s.counts?.approved || 0})</td><td class="n">${money(s.approved)}</td></tr>
+        <tr><td><b>المعتمد للشراء</b></td><td class="n"><b>${money(s.budget)}</b></td></tr>
+        <tr><td>المصروف الفعلي بالفواتير (${s.counts?.invoices || 0})</td><td class="n">${money(s.spent)}</td></tr>
+      </tbody>
+      <tfoot><tr class="grand"><td>${s.remaining < 0 ? 'تجاوز المعتمد' : 'المتبقي من المعتمد'}</td><td class="n">${money(Math.abs(s.remaining))}</td></tr></tfoot>
+    </table>
+    <h2>المصروف حسب الفئة <small>(ريال)</small></h2>
+    <table class="grid">
+      <thead><tr><th>الفئة</th><th>المعتمد الإضافي</th><th>المصروف</th></tr></thead>
+      <tbody>${Object.entries(s.byCategory || {}).filter(([, v]) => v.approved || v.spent).map(([k, v]) => `<tr><td>${esc(CATS[k] || CATS.other)}</td><td class="n">${v.approved ? money(v.approved) : '<span class="nil">—</span>'}</td><td class="n">${money(v.spent)}</td></tr>`).join('') || '<tr><td colspan="3" class="c nil">لا توجد فواتير بعد</td></tr>'}</tbody>
+    </table>` : `<h2>التكلفة حسب الفئة <small>المعتمد بالطلبات المالية مقابل المصروف بالفواتير (ريال)</small></h2>
     <table class="grid">
       <thead><tr><th>الفئة</th><th>المعتمد</th><th>المصروف</th><th>الفرق</th><th>نسبة الصرف</th></tr></thead>
       <tbody>${catRows || '<tr><td colspan="5" class="c nil">لا توجد طلبات معتمدة أو فواتير بعد</td></tr>'}</tbody>
       <tfoot>
         <tr class="grand"><td>الإجمالي</td><td class="n">${money(s.approved)}</td><td class="n">${money(s.spent)}</td><td class="n">${diff((s.approved || 0) - (s.spent || 0))}</td><td></td></tr>
       </tfoot>
-    </table>
+    </table>`}
     ${foot(title)}
   </div>
 </div>`;
@@ -426,17 +444,17 @@ const renderProjectReport = (project, { entries = [], requests = [], invoices = 
       <td><b>${esc(iv.vendor)}</b>${iv.vendorTaxNumber ? `<br><small class="mono">الرقم الضريبي ${esc(iv.vendorTaxNumber)}</small>` : ''}${iv.description ? `<br><small>${esc(iv.description)}</small>` : ''}</td>
       <td class="mono">${dash(iv.invoiceNumber)}</td>
       <td>${esc(CATS[iv.category] || CATS.other)}</td>
-      <td class="mono">${iv.financeId && reqOf(iv.financeId) ? esc(pfrNo(reqOf(iv.financeId).financeNumber)) : '<span class="nil">—</span>'}</td>
+      <td class="mono">${iv.financeId && reqOf(iv.financeId) ? esc(pfrNo(reqOf(iv.financeId).financeNumber)) : product ? '<small>التكلفة المعتمدة</small>' : '<span class="nil">—</span>'}</td>
       <td class="n">${money(iv.amount)}</td>
     </tr>`).join('');
   const p3 = `<div class="page">
-  ${band({ title: 'الميزانية: الطلبات المالية والفواتير', sub: project.projectTitle || who(project), meta: esc(number) })}
+  ${band({ title: product ? 'الميزانية: طلبات التكلفة الإضافية والفواتير' : 'الميزانية: الطلبات المالية والفواتير', sub: project.projectTitle || who(project), meta: esc(number) })}
   <div class="body">
-    <h2>الطلبات المالية <small>${s.counts?.approved || 0} معتمد من ${requests.filter(f => f.status !== 'draft').length}</small></h2>
+    <h2>${product ? 'طلبات التكلفة الإضافية <small>فوق التكلفة المعتمدة في طلب المنتج — ' : 'الطلبات المالية <small>'}${s.counts?.approved || 0} معتمد من ${requests.filter(f => f.status !== 'draft').length}</small></h2>
     <table class="grid">
       <thead><tr><th>الرقم</th><th>التاريخ</th><th>البنود</th><th>القرار</th><th>المبلغ</th><th>المصروف منه</th></tr></thead>
-      <tbody>${reqRows || '<tr><td colspan="6" class="c nil">لا توجد طلبات مالية</td></tr>'}</tbody>
-      <tfoot><tr class="grand"><td colspan="4">إجمالي المعتمد</td><td class="n">${money(s.approved)}</td><td class="n">${money((s.perRequest || []).reduce((a, p) => a + p.spent, 0))}</td></tr></tfoot>
+      <tbody>${reqRows || `<tr><td colspan="6" class="c nil">${product ? 'لا توجد طلبات تكلفة إضافية — صُرف من التكلفة المعتمدة في طلب المنتج' : 'لا توجد طلبات مالية'}</td></tr>`}</tbody>
+      <tfoot><tr class="grand"><td colspan="4">${product ? 'إجمالي الإضافي المعتمد' : 'إجمالي المعتمد'}</td><td class="n">${money(s.approved)}</td><td class="n">${money((s.perRequest || []).reduce((a, p) => a + p.spent, 0))}</td></tr></tfoot>
     </table>
 
     <h2>الفواتير <small>${invoices.length} ${invoices.length === 1 ? 'فاتورة' : 'فواتير'}</small></h2>
@@ -445,7 +463,7 @@ const renderProjectReport = (project, { entries = [], requests = [], invoices = 
       <tbody>${invRows || '<tr><td colspan="7" class="c nil">لا توجد فواتير</td></tr>'}</tbody>
       <tfoot><tr class="grand"><td colspan="6">إجمالي المصروف الفعلي</td><td class="n">${money(s.spent)}</td></tr></tfoot>
     </table>
-    ${s.overApproved ? `<div class="box warn">تجاوز المصروف الفعلي المبلغ المعتمد بمقدار <b>${sar(s.spent - s.approved)}</b>.</div>` : ''}
+    ${s.overApproved ? `<div class="box warn">تجاوز المصروف الفعلي ${s.product ? 'المعتمد للشراء' : 'المبلغ المعتمد'} بمقدار <b>${sar(s.spent - (s.budget ?? s.approved))}</b>.</div>` : ''}
     ${(s.perRequest || []).filter(p => p.over).map(p => `<div class="box warn">فواتير ${esc(p.number)} (${sar(p.spent)}) أكثر من المعتمد (${sar(p.approved)}).</div>`).join('')}
 
     <div class="signs">

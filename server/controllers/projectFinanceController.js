@@ -87,8 +87,18 @@ const invoiceJson = (iv) => {
 };
 
 // The budget: planned (the approved plan) / requested / approved / spent, by category.
+//   Supported project: the plan is an estimate — spending is approved by the
+//     financial requests, so the budget is what they approved.
+//   Product: the cost in the approved product request IS approved; financial
+//     requests are only for extra cost on top of it. The budget is the part
+//     of that cost to be bought (materials from the lab's stock aren't) plus
+//     the approved extra requests; invoices not linked to a request are spent
+//     from the approved cost.
 const summaryOf = (project, requests, invoices) => {
   const planned = r2(project.followPlan?.total || 0);
+  const product = project.kind === 'product';
+  const planStock = product ? r2((project.followPlan?.costs || []).filter(c => c.fromStock).reduce((a, c) => a + (Number(c.qty) || 0) * (Number(c.unitCost) || 0), 0)) : 0;
+  const planPurchase = product ? r2(Math.max(0, planned - planStock)) : 0;
   const approvedList = requests.filter(f => f.status === 'approved');
   const approved = r2(approvedList.reduce((a, f) => a + Number(f.total), 0));
   const pending = r2(requests.filter(f => f.status === 'submitted').reduce((a, f) => a + Number(f.total), 0));
@@ -104,14 +114,17 @@ const summaryOf = (project, requests, invoices) => {
     const used = r2(invoices.filter(iv => iv.financeId === f.financeId).reduce((a, iv) => a + Number(iv.amount), 0));
     return { financeId: f.financeId, number: pfrNo(f.financeNumber), approved: Number(f.total), spent: used, over: used > Number(f.total) + 0.009 };
   });
+  const budget = product ? r2(planPurchase + approved) : approved;
   return {
-    planned, pending, approved, spent, remaining: r2(approved - spent),
-    overApproved: spent > approved + 0.009, overPlan: planned > 0 && spent > planned + 0.009,
+    product, planned, planStock, planPurchase, pending, approved, budget, spent, remaining: r2(budget - spent),
+    overApproved: spent > budget + 0.009, overPlan: !product && planned > 0 && spent > planned + 0.009,
     unlinked: r2(invoices.filter(iv => !iv.financeId).reduce((a, iv) => a + Number(iv.amount), 0)),
     byCategory, perRequest,
     counts: { requests: requests.length, approved: approvedList.length, pending: requests.filter(f => f.status === 'submitted').length, invoices: invoices.length }
   };
 };
+
+exports.summaryOf = summaryOf;
 
 const loadFinance = async (project) => {
   const [requests, invoices] = await Promise.all([
@@ -378,7 +391,18 @@ exports.myAddInvoice = async (req, res) => {
         title: `تجاوزت فواتير ${per.number} المبلغ المعتمد — ${SRC.L(r).aProject} «${r.projectTitle || who(r)}»`,
         body: `المعتمد ${sar(per.approved)} · المصروف ${sar(per.spent)}.` });
     }
-    res.status(201).json({ ...payload, messageAr: per?.over ? `أُضيفت الفاتورة — تنبيه: تجاوز المصروف على ${per.number} المبلغ المعتمد` : 'أُضيفت الفاتورة' });
+    // A product whose invoices passed its approved cost (+ approved extras) — once, when it happens.
+    const s = payload.summary;
+    const crossed = s.product && s.overApproved && s.spent - amount <= s.budget + 0.009;
+    if (crossed && !per?.over) {
+      await notify({ type: 'pfr_over', tone: 'warn', actorName: req.employee.name, employeeId: req.employee.employeeId,
+        title: `تجاوز المصروف التكلفة المعتمدة — ${SRC.L(r).aProject} «${r.projectTitle || who(r)}»`,
+        body: `المعتمد للشراء ${sar(s.budget)} · المصروف ${sar(s.spent)}.` });
+    }
+    const msg = per?.over ? `أُضيفت الفاتورة — تنبيه: تجاوز المصروف على ${per.number} المبلغ المعتمد`
+      : s.product && s.overApproved ? `أُضيفت الفاتورة — تنبيه: تجاوز المصروف التكلفة المعتمدة بمقدار ${sar(s.spent - s.budget)}؛ قدّم «طلب تكلفة إضافية» للمدير`
+        : 'أُضيفت الفاتورة';
+    res.status(201).json({ ...payload, messageAr: msg });
   } catch (err) { fail(res, 'myAddInvoice')(err); }
 };
 

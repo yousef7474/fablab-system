@@ -126,25 +126,39 @@ export const Uploader = ({ api, url, files, setFiles, disabled, label = '📎 إ
 };
 
 // ── The budget strip ──
+// Supported project: the financial requests approve the spending.
+// Product: the cost in the approved product request is approved; requests
+// are extra cost on top of it (summary.budget = to buy + approved extras).
 const Budget = ({ s }) => {
-  const base = s.approved || s.planned || 0;
+  const base = s.budget || s.approved || s.planned || 0;
   const pct = base > 0 ? Math.min(100, Math.round((s.spent / base) * 100)) : 0;
   const over = base > 0 && s.spent > base + 0.009;
   return (
     <div className="pf-budget">
       <div className="pf-kpis">
-        <div><small>المخطط في الخطة</small><b>{s.planned ? sar(s.planned) : '—'}</b></div>
-        <div className="is-approved"><small>المعتمد ({s.counts.approved} {s.counts.approved === 1 ? 'طلب' : 'طلبات'})</small><b>{sar(s.approved)}</b></div>
+        {s.product ? (
+          <>
+            <div className="is-approved"><small>التكلفة المعتمدة في طلب المنتج{s.planStock > 0 ? ` (منها من المخزون ${sar(s.planStock)})` : ''}</small><b>{sar(s.planned)}</b></div>
+            <div><small>طلبات تكلفة إضافية معتمدة ({s.counts.approved})</small><b>{s.approved ? `+ ${sar(s.approved)}` : '—'}</b></div>
+          </>
+        ) : (
+          <>
+            <div><small>المخطط في الخطة</small><b>{s.planned ? sar(s.planned) : '—'}</b></div>
+            <div className="is-approved"><small>المعتمد ({s.counts.approved} {s.counts.approved === 1 ? 'طلب' : 'طلبات'})</small><b>{sar(s.approved)}</b></div>
+          </>
+        )}
         <div className={over ? 'is-over' : 'is-spent'}><small>المصروف ({s.counts.invoices} {s.counts.invoices === 1 ? 'فاتورة' : 'فواتير'})</small><b>{sar(s.spent)}</b></div>
-        <div className={s.remaining < 0 ? 'is-over' : ''}><small>{s.remaining < 0 ? 'تجاوز المعتمد' : 'المتبقي من المعتمد'}</small><b>{sar(Math.abs(s.remaining))}</b></div>
+        <div className={s.remaining < 0 ? 'is-over' : ''}><small>{s.remaining < 0 ? 'تجاوز المعتمد' : s.product ? 'المتبقي من المعتمد للشراء' : 'المتبقي من المعتمد'}</small><b>{sar(Math.abs(s.remaining))}</b></div>
         {s.pending > 0 && <div className="is-pending"><small>بانتظار الاعتماد ({s.counts.pending})</small><b>{sar(s.pending)}</b></div>}
       </div>
       {base > 0 && (
-        <div className="pf-meter" role="img" aria-label={`صُرف ${pct}% من ${s.approved ? 'المعتمد' : 'المخطط'}`}>
+        <div className="pf-meter" role="img" aria-label={`صُرف ${pct}% من ${s.product || s.approved ? 'المعتمد' : 'المخطط'}`}>
           <i className={over ? 'over' : ''} style={{ width: `${pct}%` }} />
         </div>
       )}
-      {s.overApproved && <div className="tq-note amber">⚠ تجاوز المصروف الفعلي المبلغ المعتمد بمقدار {sar(s.spent - s.approved)}.</div>}
+      {s.overApproved && (s.product
+        ? <div className="tq-note amber">⚠ تجاوز المصروف المعتمد للشراء ({sar(s.budget)}) بمقدار {sar(s.spent - s.budget)} — قدّم «طلب تكلفة إضافية» للمدير بالفرق.</div>
+        : <div className="tq-note amber">⚠ تجاوز المصروف الفعلي المبلغ المعتمد بمقدار {sar(s.spent - s.approved)}.</div>)}
       {!s.overApproved && s.overPlan && <div className="tq-note amber">⚠ تجاوز المصروف الميزانية المخططة في الخطة ({sar(s.planned)}).</div>}
     </div>
   );
@@ -154,10 +168,12 @@ const Budget = ({ s }) => {
 const RequestEditor = ({ draft, setDraft, busy, onSave, onCancel, summary }) => {
   const t = totalsOf(draft.items, draft.vatMode);
   const setItem = (id, patch) => setDraft(d => ({ ...d, items: d.items.map(it => (it.id === id ? { ...it, ...patch } : it)) }));
-  const after = r2((summary?.approved || 0) + t.total);
+  const product = !!summary?.product;
+  const after = r2((product ? summary.budget : summary?.approved || 0) + t.total);
   return (
     <section className="pf-editor psb-decide" aria-labelledby="pf-ed-h">
-      <h4 id="pf-ed-h">🧾 {draft.financeId ? `تعديل الطلب المالي ${draft.number}` : 'نموذج طلب مالي جديد'}</h4>
+      <h4 id="pf-ed-h">🧾 {draft.financeId ? `تعديل ${product ? 'طلب التكلفة الإضافية' : 'الطلب المالي'} ${draft.number}` : product ? 'طلب تكلفة إضافية' : 'نموذج طلب مالي جديد'}</h4>
+      {product && !draft.financeId && <small className="fu-hint">للتكلفة التي تزيد على المعتمد في طلب المنتج ({sar(summary.planned)}) فقط — المشتريات ضمن المعتمد لا تحتاج طلبًا، أضف فواتيرها مباشرة.</small>}
       {draft.decisionNote && draft.status === 'returned' && <div className="tq-note blue"><b>المطلوب تعديله: </b>{draft.decisionNote}</div>}
       <label className="fu-field"><span>عنوان الطلب <small>(اختياري) — مثال: محركات وفيلمنت المرحلة الثانية</small></span>
         <input className="tq-in" value={draft.title} maxLength={300} onChange={(e) => setDraft(d => ({ ...d, title: e.target.value }))} />
@@ -218,7 +234,10 @@ const RequestEditor = ({ draft, setDraft, busy, onSave, onCancel, summary }) => 
           <span className="grand">الإجمالي <b dir="ltr">{sar(t.total)}</b></span>
         </div>
       </div>
-      {summary && (summary.planned > 0 || summary.approved > 0) && (
+      {summary && product && (
+        <small className="fu-hint">بعد اعتماد هذا الطلب يصبح المعتمد للشراء {sar(after)} (التكلفة المعتمدة في الطلب{summary.approved ? ' + الإضافات السابقة' : ''} + هذا الطلب).</small>
+      )}
+      {summary && !product && (summary.planned > 0 || summary.approved > 0) && (
         <small className="fu-hint">بعد هذا الطلب يصبح المعتمد للمشروع {sar(after)}{summary.planned ? ` من الميزانية المخططة ${sar(summary.planned)}` : ''}{summary.planned && after > summary.planned ? ' — يتجاوز الخطة' : ''}.</small>
       )}
 
@@ -296,7 +315,7 @@ const InvoicePreview = ({ api, root, file }) => {
   );
 };
 
-const InvoiceForm = ({ api, id, root = BASE, fileName = 'ملف المشروع', inv, setInv, busy, approved, perRequest, onSave, onCancel }) => {
+const InvoiceForm = ({ api, id, root = BASE, fileName = 'ملف المشروع', product = false, inv, setInv, busy, approved, perRequest, onSave, onCancel }) => {
   const [reading, setReading] = useState(null);
   const [readErr, setReadErr] = useState('');
   const [showFile, setShowFile] = useState(true);
@@ -429,9 +448,9 @@ const InvoiceForm = ({ api, id, root = BASE, fileName = 'ملف المشروع',
               <AiCheck inv={inv} setInv={setInv} k="items" />
             </div>
           )}
-          <label className="fu-field"><span>من أي طلب مالي معتمد؟</span>
+          <label className="fu-field"><span>{product ? 'تُحسب على' : 'من أي طلب مالي معتمد؟'}</span>
             <select className="tq-in" value={inv.financeId} onChange={set('financeId')}>
-              <option value="">— غير مرتبطة بطلب —</option>
+              <option value="">{product ? 'التكلفة المعتمدة في طلب المنتج' : '— غير مرتبطة بطلب —'}</option>
               {approved.map(f => {
                 const p = perRequest.find(x => x.financeId === f.financeId);
                 return <option key={f.financeId} value={f.financeId}>{f.number}{f.title ? ` — ${f.title}` : ''} · المعتمد {sar(f.total)} · المتبقي {sar((p?.approved || f.total) - (p?.spent || 0))}</option>;
@@ -588,7 +607,7 @@ const ProjectFinance = ({ api, mode, id, st, onChanged, base: root = BASE, produ
     const data = await run(() => api.post(`${base}/invoices`, body), 'أُضيفت الفاتورة');
     if (data) { setInv(null); setTab('invoices'); }
   };
-  const newInvoice = () => setInv({ vendor: '', vendorTaxNumber: '', invoiceNumber: '', invoiceDate: today(), amount: '', vatAmount: '', category: 'electronics', financeId: approved.length === 1 ? approved[0].financeId : '', description: '', items: [], files: [], ai: null });
+  const newInvoice = () => setInv({ vendor: '', vendorTaxNumber: '', invoiceNumber: '', invoiceDate: today(), amount: '', vatAmount: '', category: 'electronics', financeId: !product && approved.length === 1 ? approved[0].financeId : '', description: '', items: [], files: [], ai: null });
   const shown = mode === 'manager' ? d.requests.filter(f => f.status !== 'draft') : d.requests;
   const reportUrl = `${base}/report`;
 
@@ -605,15 +624,15 @@ const ProjectFinance = ({ api, mode, id, st, onChanged, base: root = BASE, produ
 
       {canEdit && !draft && !inv && (
         <div className="fu-actions">
-          <button type="button" className="tq-btn sm primary" onClick={() => setDraft({ title: '', items: [blankItem()], purpose: '', neededBy: '', purchaseMethod: '', vatMode: 'included' })}>＋ طلب مالي جديد</button>
+          <button type="button" className="tq-btn sm primary" onClick={() => setDraft({ title: '', items: [blankItem()], purpose: '', neededBy: '', purchaseMethod: '', vatMode: 'included' })}>＋ {product ? 'طلب تكلفة إضافية' : 'طلب مالي جديد'}</button>
           <button type="button" className="tq-btn sm ok" onClick={newInvoice}>＋ إضافة فاتورة</button>
         </div>
       )}
       {draft && <RequestEditor draft={draft} setDraft={setDraft} busy={busy} summary={s} onSave={saveDraft} onCancel={() => setDraft(null)} />}
-      {inv && <InvoiceForm api={api} id={id} root={root} fileName={fileName} inv={inv} setInv={setInv} busy={busy} approved={approved} perRequest={s.perRequest} onSave={saveInvoice} onCancel={() => setInv(null)} />}
+      {inv && <InvoiceForm api={api} id={id} root={root} fileName={fileName} product={product} inv={inv} setInv={setInv} busy={busy} approved={approved} perRequest={s.perRequest} onSave={saveInvoice} onCancel={() => setInv(null)} />}
 
       <div className="pf-tabs" role="tablist" aria-label="المالية">
-        <button type="button" role="tab" aria-selected={tab === 'requests'} className={tab === 'requests' ? 'is-on' : ''} onClick={() => setTab('requests')}>الطلبات المالية <span>{shown.length}</span>{s.counts.pending > 0 && <i className="pf-dot" aria-label="بانتظار الاعتماد" />}</button>
+        <button type="button" role="tab" aria-selected={tab === 'requests'} className={tab === 'requests' ? 'is-on' : ''} onClick={() => setTab('requests')}>{product ? 'طلبات التكلفة الإضافية' : 'الطلبات المالية'} <span>{shown.length}</span>{s.counts.pending > 0 && <i className="pf-dot" aria-label="بانتظار الاعتماد" />}</button>
         <button type="button" role="tab" aria-selected={tab === 'invoices'} className={tab === 'invoices' ? 'is-on' : ''} onClick={() => setTab('invoices')}>الفواتير <span>{d.invoices.length}</span></button>
       </div>
 
@@ -629,7 +648,7 @@ const ProjectFinance = ({ api, mode, id, st, onChanged, base: root = BASE, produ
               onSigned={(fileId) => run(() => api.post(`${base}/finance/${f.financeId}/signed`, { fileId }), 'أُرفقت')} />
           ))}
         </div>
-      ) : <div className="tq-empty">{mode === 'employee' ? (canEdit ? `لا توجد طلبات مالية بعد — أنشئ طلبًا عند حاجة ${product ? 'المنتج' : 'المشروع'} لأي قطع أو خامات أو خدمات.` : 'لا توجد طلبات مالية') : `لم يرسل المسؤول طلبات مالية ${product ? 'لهذا المنتج' : 'لهذا المشروع'} بعد`}</div>)}
+      ) : <div className="tq-empty">{mode === 'employee' ? (canEdit ? (product ? 'لا توجد طلبات تكلفة إضافية — المشتريات ضمن التكلفة المعتمدة في طلب المنتج تُضاف فواتيرها مباشرة، والطلب فقط لتكلفة فوق المعتمد.' : 'لا توجد طلبات مالية بعد — أنشئ طلبًا عند حاجة المشروع لأي قطع أو خامات أو خدمات.') : (product ? 'لا توجد طلبات تكلفة إضافية' : 'لا توجد طلبات مالية')) : (product ? 'لم يطلب المسؤول تكلفة إضافية لهذا المنتج' : 'لم يرسل المسؤول طلبات مالية لهذا المشروع بعد')}</div>)}
 
       {tab === 'invoices' && (d.invoices.length ? (
         <div className="pf-table-wrap">

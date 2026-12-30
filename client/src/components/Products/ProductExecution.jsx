@@ -155,7 +155,7 @@ const Detail = ({ api, mode, id, onBack, onChanged }) => {
         <div><dt>مسؤول التنفيذ</dt><dd>{d.employeeName || '—'}{d.project?.product?.section ? <small> — {d.project.product.section}</small> : null}</dd></div>
         <div><dt>الاعتماد النهائي</dt><dd>{fmt(d.approvedAt)}{d.project?.followPlanApprovedBy ? <small> — {d.project.followPlanApprovedBy}</small> : null}</dd></div>
         <div><dt>التكلفة المعتمدة</dt><dd>{sar(plan.total || d.amount)}</dd></div>
-        <div><dt>الصرف الفعلي</dt><dd>{sar(d.financeSpent)}{d.financeApproved ? <small> · المعتمد بطلبات مالية {sar(d.financeApproved)}</small> : null}</dd></div>
+        <div><dt>الصرف الفعلي</dt><dd>{sar(d.financeSpent)}{d.financeApproved ? <small> · تكلفة إضافية معتمدة {sar(d.financeApproved)}</small> : null}</dd></div>
         <div><dt>الخطوات الموثّقة</dt><dd>{d.steps}{plan.steps?.length ? <small> · مراحل الطلب {plan.steps.length}</small> : null}</dd></div>
       </dl>
 
@@ -304,7 +304,7 @@ const ProductExecutionBoard = ({ api, mode = 'employee', theme, onCount, embedde
   if (!rows) return <div className="tq" data-theme={theme}><div className="tq-empty">جارٍ التحميل…</div></div>;
   const intro = mode === 'manager'
     ? 'المنتجات التي اعتمدتها نهائيًا: يوثّق مسؤول القسم التنفيذ خطوة بخطوة بالصور، ويرسل لك الطلبات المالية لاعتمادها ويرفع كل فاتورة، ثم يرفع الصورة النهائية ويوقّع المستفيد نموذج الاستلام فتوقّعه أنت وتعتمد الإنجاز — ويصدر التقرير النهائي بكل الخطوات والصور والفواتير والتكلفة النهائية ونموذج الاستلام الموقّع.'
-    : 'منتجاتك المعتمدة نهائيًا: وثّق التنفيذ خطوة بخطوة بالصور أولًا بأول، وأرسل «نموذج طلب مالي» قبل أي شراء وارفع كل فاتورة بصورتها. وعند الانتهاء اختر «تم الانتهاء من التنفيذ» مع الصورة النهائية، ثم سلّم المنتج للمستفيد ليوقّع نموذج الاستلام ويوقّعه المدير — فيصدر التقرير النهائي للمنتج.';
+    : 'منتجاتك المعتمدة نهائيًا: وثّق التنفيذ خطوة بخطوة بالصور أولًا بأول، وارفع فاتورة كل شراء بصورتها — تُحسب على التكلفة المعتمدة في طلب المنتج، وإن احتجت أكثر منها فأرسل «طلب تكلفة إضافية». وعند الانتهاء اختر «تم الانتهاء من التنفيذ» مع الصورة النهائية، ثم سلّم المنتج للمستفيد ليوقّع نموذج الاستلام ويوقّعه المدير — فيصدر التقرير النهائي للمنتج.';
   return (
     <div className={`tq psb fu pe${embedded ? ' pe-embedded' : ''}`} data-theme={theme} dir="rtl">
       <div className="tq-head">
@@ -344,18 +344,18 @@ const ProductExecutionBoard = ({ api, mode = 'employee', theme, onCount, embedde
                       </div>
                       <div className="fu-pills">
                         {mode === 'manager' && r.unseen > 0 && <span className="tq-pill red">{r.unseen} جديدة</span>}
-                        {r.financePending > 0 && <span className="tq-pill amber">💰 {r.financePending === 1 ? 'طلب مالي' : `${r.financePending} طلبات مالية`} {mode === 'manager' ? 'بانتظار اعتمادك' : 'بانتظار المدير'}</span>}
+                        {r.financePending > 0 && <span className="tq-pill amber">💰 {r.financePending === 1 ? 'طلب تكلفة إضافية' : `${r.financePending} طلبات تكلفة إضافية`} {mode === 'manager' ? 'بانتظار اعتمادك' : 'بانتظار المدير'}</span>}
                         {signWaiting(r) && <span className="tq-pill amber">✍ {mode === 'manager' ? 'بانتظار توقيعك' : 'بانتظار توقيع المدير'}</span>}
                         {r.handover?.managerSignedAt && <span className="tq-pill green">✍ استلمه المستفيد</span>}
                         <span className={`tq-pill ${pill.tone}`}>{pill.text}</span>
                       </div>
                     </div>
                     {mode === 'employee' && r.returnNote && r.status === 'active' && <div className="tq-note amber">أعاد المدير التنفيذ للاستكمال: {r.returnNote}</div>}
-                    <div className="fu-plan-mini">💰 التكلفة المعتمدة {sar(r.plannedTotal || r.amount)}{(r.financeApproved > 0 || r.financeSpent > 0) ? ` · المعتمد بطلبات مالية ${sar(r.financeApproved)} · المصروف ${sar(r.financeSpent)}` : ''} · اعتُمد {fmt(r.approvedAt)}</div>
+                    <div className="fu-plan-mini">💰 التكلفة المعتمدة {sar(r.plannedTotal || r.amount)}{r.financeApproved > 0 ? ` + إضافي معتمد ${sar(r.financeApproved)}` : ''}{r.financeSpent > 0 ? ` · المصروف ${sar(r.financeSpent)}` : ''} · اعتُمد {fmt(r.approvedAt)}</div>
                     <div className="tq-actions">
                       <button type="button" className={`tq-btn sm ${r.status === 'completed' && mode === 'manager' ? 'primary' : r.status === 'active' && mode === 'employee' ? 'primary' : ''}`} onClick={() => setOpenId(r.requestId)}>
                         {mode === 'manager'
-                          ? (r.status === 'completed' ? 'مراجعة الإنجاز' : r.financePending > 0 ? '💰 مراجعة الطلب المالي' : signWaiting(r) ? '✍ توقيع نموذج الاستلام' : 'فتح التنفيذ')
+                          ? (r.status === 'completed' ? 'مراجعة الإنجاز' : r.financePending > 0 ? '💰 مراجعة طلب التكلفة الإضافية' : signWaiting(r) ? '✍ توقيع نموذج الاستلام' : 'فتح التنفيذ')
                           : (r.status === 'active' ? 'فتح وتوثيق' : 'فتح')}
                       </button>
                     </div>
