@@ -140,6 +140,7 @@ const ProjectSupportRequest = require('./ProjectSupportRequest');
 const { ProjectFollowUpEntry, ProjectFollowUpFile } = require('./ProjectFollowUp');
 const { ProjectFinanceRequest, ProjectInvoice } = require('./ProjectFinance');
 const ProjectHandover = require('./ProjectHandover');
+const ProductExecution = require('./ProductExecution');
 const PlatformYear = require('./PlatformYear');
 const { ApiClient, ApiAccessLog } = require('./ApiClient');
 const ProjectSupportQuota = require('./ProjectSupportQuota');
@@ -1087,6 +1088,14 @@ const syncDatabase = async () => {
       await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "sourceConsultationId" UUID`);
       await sequelize.query(`ALTER TABLE project_support_requests ADD COLUMN IF NOT EXISTS "sourceRef" VARCHAR(20)`);
     } catch (migrationError) {
+      if (!/does not exist/i.test(migrationError.message)) console.log('project_support_requests migration note:', migrationError.message);
+    }
+    // The manager's signature on the handover form (products; optional on projects).
+    try {
+      await sequelize.query(`ALTER TABLE project_handovers ADD COLUMN IF NOT EXISTS "managerSignature" TEXT`);
+      await sequelize.query(`ALTER TABLE project_handovers ADD COLUMN IF NOT EXISTS "managerSignedAt" TIMESTAMPTZ`);
+      await sequelize.query(`ALTER TABLE project_handovers ADD COLUMN IF NOT EXISTS "managerSignedBy" VARCHAR(200)`);
+    } catch (migrationError) {
       if (!/does not exist/i.test(migrationError.message)) {
         console.log('project_support_requests.withCode migration note:', migrationError.message);
       }
@@ -1894,6 +1903,7 @@ module.exports = {
   ProjectFinanceRequest,
   ProjectInvoice,
   ProjectHandover,
+  ProductExecution,
   PlatformYear,
   ApiClient,
   ApiAccessLog,

@@ -38,6 +38,8 @@ const FOLLOW_AR = {
   planning: 'إعداد خطة التنفيذ', plan_review: 'الخطة بانتظار الاعتماد', active: 'قيد التنفيذ',
   completed: 'مُسلَّم — بانتظار اعتماد المدير', success: 'مكتمل — قصة نجاح', closed: 'مغلق'
 };
+// An approved product's execution (طلب إنشاء منتج).
+const PRODUCT_AR = { active: 'قيد التنفيذ', completed: 'اكتمل التنفيذ — بانتظار اعتماد المدير', success: 'مكتمل — اعتمد المدير الإنجاز', closed: 'مغلق' };
 
 const esc = (v) => String(v == null ? '' : v)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -257,9 +259,13 @@ const renderFinanceRequest = (project, fr, { approvedBefore = 0, spent = 0 } = {
 };
 
 // ═════════════════════ «ملف المشروع» ═════════════════════
-const renderProjectReport = (project, { entries = [], requests = [], invoices = [], summary = {}, number = '' }) => {
+// extraPages: appended pages (a product's file ends with its signed handover form).
+const renderProjectReport = (project, { entries = [], requests = [], invoices = [], summary = {}, number = '', extraPages = [] }) => {
   const plan = project.followPlan || {};
   const st = project.followStatus;
+  const product = project.kind === 'product';
+  const ST_AR = product ? PRODUCT_AR : FOLLOW_AR;
+  const pr = project.product || {};
   const final = ['completed', 'success', 'closed'].includes(st);
   const start = project.followPlanApprovedAt || project.followAssignedAt || project.approvedAt;
   const end = project.followCompletedAt || project.successAt || null;
@@ -270,8 +276,18 @@ const renderProjectReport = (project, { entries = [], requests = [], invoices = 
   const pct = (a, b) => (b > 0 ? Math.min(100, Math.round((a / b) * 100)) : 0);
   const budgetBase = s.approved || s.planned || 0;
 
-  const title = `ملف المشروع — ${project.projectTitle || who(project)}`;
-  const dates = [
+  const fileName = product ? 'ملف تنفيذ المنتج' : 'ملف المشروع';
+  const title = `${fileName} — ${project.projectTitle || who(project)}`;
+  const dates = product ? [
+    ['تقديم طلب إنشاء المنتج', project.createdAt],
+    ['الاعتماد النهائي من المدير — بدء التنفيذ', project.approvedAt],
+    ['أول خطوة موثّقة', steps[0]?.stepDate || steps[0]?.createdAt],
+    ['آخر خطوة موثّقة', steps.length ? (steps[steps.length - 1].stepDate || steps[steps.length - 1].createdAt) : null],
+    ['إتمام التنفيذ (الصورة النهائية)', project.followCompletedAt],
+    ['استلام المستفيد للمنتج (توقيع نموذج الاستلام)', project.handoverSignedAt],
+    ['توقيع المدير على نموذج الاستلام', project.handoverManagerAt],
+    ['اعتماد المدير لإنجاز المنتج', project.successAt]
+  ].filter(([, d]) => d) : [
     project.source === 'consultation'
       ? [`تحويل الفكرة إلى التنفيذ بعد استشارة براءات الاختراع ${project.sourceRef || ''}${project.engineerName ? ` (${project.engineerName})` : ''}`.replace(/\s+\)/, ')'), project.createdAt]
       : ['تقديم طلب الدعم', project.createdAt],
@@ -293,10 +309,10 @@ const renderProjectReport = (project, { entries = [], requests = [], invoices = 
   // Page 1: summary.
   const p1 = `<div class="page">
   ${band({
-    title: final ? 'ملف المشروع — التقرير الختامي' : 'ملف المشروع — تقرير المتابعة',
+    title: final ? `${fileName} — التقرير الختامي` : `${fileName} — تقرير المتابعة`,
     sub: project.projectTitle || who(project),
     meta: `${esc(number)}<br>${esc(fmtDay(new Date()))}`,
-    stamp: FOLLOW_AR[st] || '', stampTone: ['success', 'completed'].includes(st) ? '' : 'wait'
+    stamp: ST_AR[st] || '', stampTone: ['success', 'completed'].includes(st) ? '' : 'wait'
   })}
   <div class="body">
     <div class="kpis">
@@ -308,7 +324,21 @@ const renderProjectReport = (project, { entries = [], requests = [], invoices = 
     ${budgetBase ? `<div class="bar" title="المصروف من المعتمد"><i class="${s.spent > budgetBase + 0.009 ? 'over' : ''}" style="width:${pct(s.spent, budgetBase)}%"></i></div>
     <p class="note">صُرف ${pct(s.spent, budgetBase)}% من ${s.approved ? 'المبلغ المعتمد' : 'الميزانية المخططة'} — ${s.spent > budgetBase ? `تجاوز بمقدار ${sar(s.spent - budgetBase)}` : `المتبقي ${sar(budgetBase - s.spent)}`}${s.pending ? ` · بانتظار الاعتماد ${sar(s.pending)}` : ''}${s.unlinked ? ` · فواتير غير مربوطة بطلب: ${sar(s.unlinked)}` : ''}</p>` : ''}
 
-    <h2>بيانات المشروع</h2>
+    ${product ? `<h2>بيانات المنتج</h2>
+    <div class="two">
+      <table class="kv">
+        <tr><th>المنتج</th><td><b>${dash(project.projectTitle)}</b></td></tr>
+        <tr><th>رقم الطلب</th><td class="mono">${esc(number)}${pr.approvedVersion ? ` <small>— الإصدار المعتمد ${esc(pr.approvedVersion)}</small>` : ''}</td></tr>
+        <tr><th>نوع المنتج</th><td>${dash(pr.kind)}${pr.quantity ? ` <small>— الكمية ${esc(pr.quantity)}</small>` : ''}</td></tr>
+        <tr><th>الفئة المستفيدة</th><td>${dash(pr.audience)}</td></tr>
+      </table>
+      <table class="kv">
+        <tr><th>مسؤول التنفيذ</th><td>${dash(project.followEmployeeName)}${pr.section ? ` <small>— ${esc(pr.section)}</small>` : ''}</td></tr>
+        <tr><th>اعتمده</th><td>${dash(project.followPlanApprovedBy)}</td></tr>
+        <tr><th>المستفيد المستلم</th><td>${dash(who(project))}${project.entity ? ` <small>— ${esc(project.entity)}</small>` : ''}</td></tr>
+        <tr><th>الحالة</th><td>${esc(ST_AR[st] || '—')}</td></tr>
+      </table>
+    </div>` : `<h2>بيانات المشروع</h2>
     <div class="two">
       <table class="kv">
         <tr><th>المشروع</th><td><b>${dash(project.projectTitle)}</b></td></tr>
@@ -322,8 +352,8 @@ const renderProjectReport = (project, { entries = [], requests = [], invoices = 
         <tr><th>اعتمد الخطة</th><td>${dash(project.followPlanApprovedBy)}</td></tr>
         <tr><th>الحالة</th><td>${esc(FOLLOW_AR[st] || '—')}</td></tr>
       </table>
-    </div>
-    ${project.description ? `<div class="box"><b>وصف المشروع: </b>${esc(String(project.description).slice(0, 1500))}</div>` : ''}
+    </div>`}
+    ${project.description ? `<div class="box"><b>${product ? 'وصف المنتج' : 'وصف المشروع'}: </b>${esc(String(project.description).slice(0, 1500))}</div>` : ''}
 
     <h2>التواريخ والمدة</h2>
     <table class="grid">
@@ -347,23 +377,27 @@ const renderProjectReport = (project, { entries = [], requests = [], invoices = 
   // Page 2: the stages — the approved plan and what was documented.
   const planRows = (plan.steps || []).map((p, i) => `<tr><td class="c">${i + 1}</td><td><b>${esc(p.title)}</b>${p.desc ? `<br><small>${esc(p.desc)}</small>` : ''}</td><td class="c">${p.days ? daysAr(p.days) : '—'}</td></tr>`).join('');
   const stepItems = entries.map((e, i) => `<li data-n="${i + 1}" class="${e.kind === 'result' ? 'result' : ''}">
-      <h4>${esc(e.title || (e.kind === 'result' ? 'إقفال المشروع' : 'خطوة'))}</h4>
+      <h4>${esc(e.title || (e.kind === 'result' ? (product ? 'إتمام التنفيذ' : 'إقفال المشروع') : 'خطوة'))}</h4>
       <div class="when">${esc(fmtDay(e.stepDate || e.createdAt))}${e.authorName ? ` — ${esc(e.authorName)}` : ''}</div>
       ${e.body ? `<p>${esc(e.body)}</p>` : ''}
       ${e.photos?.length ? `<div class="thumbs">${e.photos.map(ph => `<img src="${ph.src}" alt="${esc(ph.name)}">`).join('')}</div>` : ''}
       ${e.docs?.length ? `<div class="docs">📎 ${e.docs.map(d => esc(d.name)).join('، ')}</div>` : ''}
     </li>`).join('');
+  // A product's final look: the photos of its «إتمام التنفيذ» entry.
+  const finalPics = product ? entries.filter(e => e.kind === 'result').flatMap(e => e.photos || []).slice(0, 6) : [];
   const p2 = `<div class="page">
   ${band({ title: 'مراحل التنفيذ', sub: project.projectTitle || who(project), meta: esc(number) })}
   <div class="body">
-    <h2>خطة التنفيذ المعتمدة <small>${plan.steps?.length || 0} خطوات${plannedDays ? ` · ${daysAr(plannedDays)}` : ''}${plan.total ? ` · ${sar(plan.total)}` : ''}</small></h2>
-    <table class="grid"><thead><tr><th>#</th><th>الخطوة</th><th>المدة</th></tr></thead>
+    <h2>${product ? 'مراحل التنفيذ في الطلب المعتمد' : 'خطة التنفيذ المعتمدة'} <small>${plan.steps?.length || 0} ${product ? 'مراحل' : 'خطوات'}${plannedDays ? ` · ${daysAr(plannedDays)}` : ''}${plan.total ? ` · ${product ? 'التكلفة المعتمدة ' : ''}${sar(plan.total)}` : ''}</small></h2>
+    <table class="grid"><thead><tr><th>#</th><th>${product ? 'المرحلة' : 'الخطوة'}</th><th>المدة</th></tr></thead>
       <tbody>${planRows || '<tr><td colspan="3" class="c nil">لا توجد خطة معتمدة</td></tr>'}</tbody></table>
     ${plan.needs ? `<div class="box"><b>الاحتياجات: </b>${esc(plan.needs)}</div>` : ''}
 
     <h2>الخطوات الموثّقة والصور <small>${entries.length} ${entries.length === 1 ? 'سجل' : 'سجلات'}</small></h2>
     ${stepItems ? `<ol class="steps">${stepItems}</ol>` : '<p class="nil">لم تُوثَّق خطوات بعد.</p>'}
 
+    ${product && finalPics.length ? `<h2>الشكل النهائي للمنتج <small>صور التوثيق النهائي</small></h2>
+    <div class="appendix">${finalPics.map(ph => `<figure><img src="${ph.src}" alt=""><figcaption>${esc(ph.name || '')}</figcaption></figure>`).join('')}</div>` : ''}
     ${project.followOutcome || project.followAwards || project.successStory ? `<h2>النتائج</h2>
     ${project.followOutcome ? `<div class="box"><b>ملخص ما نُفّذ: </b>${esc(project.followOutcome)}</div>` : ''}
     ${project.followAwards ? `<div class="box ok"><b>الجوائز والنتائج المتميزة: </b>${esc(project.followAwards)}</div>` : ''}
@@ -416,7 +450,7 @@ const renderProjectReport = (project, { entries = [], requests = [], invoices = 
 
     <div class="signs">
       <div><b>مسؤول التنفيذ</b><p>الاسم: <em>${esc(project.followEmployeeName || '')}</em></p><p>التوقيع:</p><p>التاريخ:</p></div>
-      <div><b>المدير</b><p>الاسم:</p><p>التوقيع:</p><p>التاريخ:</p></div>
+      <div><b>المدير</b><p>الاسم:${project.acceptedBy ? ` <em>${esc(project.acceptedBy)}</em>` : ''}</p><p>التوقيع:</p><p>التاريخ:${project.successAt && product ? ` <em>${esc(fmtDay(project.successAt))}</em>` : ''}</p></div>
       <div><b>الختم</b></div>
     </div>
     ${foot(title)}
@@ -435,7 +469,7 @@ const renderProjectReport = (project, { entries = [], requests = [], invoices = 
   </div>
 </div>` : '';
 
-  return shell(title, [p1, p2, p3, p4].filter(Boolean));
+  return shell(title, [p1, p2, p3, p4, ...extraPages].filter(Boolean));
 };
 
 module.exports = { renderFinanceRequest, renderProjectReport, CATS, PURCHASE, FIN_STATUS, sar, pfrNo, ymdRiyadh,

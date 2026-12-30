@@ -62,6 +62,7 @@ router.get('/admin/:id/report',                  adminAuth, requireManager, fin.
 router.get('/admin/:id/handover',                adminAuth, requireManager, hand.adminGet);
 router.post('/admin/:id/handover/signed',        adminAuth, requireManager, hand.adminSigned);
 router.post('/admin/:id/handover/reopen',        adminAuth, requireManager, hand.adminReopen);
+router.post('/admin/:id/handover/manager-sign',  adminAuth, requireManager, hand.adminManagerSign);
 router.get('/admin/:id/handover/document',       adminAuth, requireManager, hand.adminDocument);
 
 module.exports = router;

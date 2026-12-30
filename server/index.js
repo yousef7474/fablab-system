@@ -125,6 +125,8 @@ app.use('/api/execution-plans', require('./routes/executionPlanRoutes'));
 app.use('/api/plan-progress', require('./routes/planProgressRoutes'));
 app.use('/api/financial-requests', require('./routes/financialRequestRoutes'));
 app.use('/api/product-requests', require('./routes/productRequestRoutes'));
+// Execution of the approved products (steps, finance, handover, final file).
+app.use('/api/product-executions', require('./routes/productExecutionRoutes'));
 app.use('/api/meeting-requests', require('./routes/meetingRequestRoutes'));
 app.use('/api/online-meetings', require('./routes/onlineMeetingRoutes'));
 app.use('/api/consultations', require('./routes/consultationRoutes'));

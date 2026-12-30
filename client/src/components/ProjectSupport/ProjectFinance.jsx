@@ -243,7 +243,7 @@ const RequestEditor = ({ draft, setDraft, busy, onSave, onCancel, summary }) => 
 };
 
 // ── «الفواتير» — the form ──
-const InvoiceForm = ({ api, id, inv, setInv, busy, approved, perRequest, onSave, onCancel }) => (
+const InvoiceForm = ({ api, id, root = BASE, fileName = 'ملف المشروع', inv, setInv, busy, approved, perRequest, onSave, onCancel }) => (
   <section className="psb-decide pf-editor" aria-labelledby="pf-inv-h">
     <h4 id="pf-inv-h">🧾 إضافة فاتورة</h4>
     <div className="pf-inv-grid">
@@ -268,8 +268,8 @@ const InvoiceForm = ({ api, id, inv, setInv, busy, approved, perRequest, onSave,
       </select>
     </label>
     <label className="fu-field"><span>الوصف</span><input className="tq-in" value={inv.description} maxLength={2000} placeholder="ما الذي اشتُري بهذه الفاتورة" onChange={(e) => setInv(v => ({ ...v, description: e.target.value }))} /></label>
-    <small className="fu-hint">أرفق <b>صورة الفاتورة أو ملفها PDF</b> (مطلوب) — تظهر في ملف المشروع النهائي.</small>
-    <Uploader api={api} url={`${BASE}/mine/${id}/files`} files={inv.files} setFiles={(fn) => setInv(v => ({ ...v, files: typeof fn === 'function' ? fn(v.files) : fn }))} disabled={busy} label="📎 إرفاق الفاتورة" accept="image/*,application/pdf" />
+    <small className="fu-hint">أرفق <b>صورة الفاتورة أو ملفها PDF</b> (مطلوب) — تظهر في {fileName} النهائي.</small>
+    <Uploader api={api} url={`${root}/mine/${id}/files`} files={inv.files} setFiles={(fn) => setInv(v => ({ ...v, files: typeof fn === 'function' ? fn(v.files) : fn }))} disabled={busy} label="📎 إرفاق الفاتورة" accept="image/*,application/pdf" />
     <div className="tq-actions">
       <button type="button" className="tq-btn sm ok" disabled={busy || !inv.vendor.trim() || !(Number(inv.amount) > 0) || !inv.invoiceDate || !inv.files.length} onClick={onSave}>{busy ? 'جارٍ الحفظ…' : 'حفظ الفاتورة'}</button>
       <button type="button" className="tq-btn sm ghost" disabled={busy} onClick={onCancel}>إلغاء</button>
@@ -363,15 +363,18 @@ const RequestCard = ({ api, mode, base, fileBase, f, per, canEdit, busy, open, o
   );
 };
 
-const ProjectFinance = ({ api, mode, id, st, onChanged }) => {
+// base: the API root ('/project-followups', or '/product-executions' for an
+// approved product — the same finance requests, invoices and final file).
+const ProjectFinance = ({ api, mode, id, st, onChanged, base: root = BASE, product = false }) => {
+  const fileName = product ? 'ملف تنفيذ المنتج' : 'ملف المشروع';
   const [d, setD] = useState(null);
   const [tab, setTab] = useState('requests');
   const [openId, setOpenId] = useState(null);
   const [draft, setDraft] = useState(null);
   const [inv, setInv] = useState(null);
   const [busy, setBusy] = useState(false);
-  const base = mode === 'manager' ? `${BASE}/admin/${id}` : `${BASE}/mine/${id}`;
-  const fileBase = mode === 'manager' ? `${BASE}/admin/files` : `${BASE}/mine/files`;
+  const base = mode === 'manager' ? `${root}/admin/${id}` : `${root}/mine/${id}`;
+  const fileBase = mode === 'manager' ? `${root}/admin/files` : `${root}/mine/files`;
 
   const load = useCallback(async () => {
     try {
@@ -416,8 +419,8 @@ const ProjectFinance = ({ api, mode, id, st, onChanged }) => {
       <div className="pf-head">
         <h4 id="pf-h">💰 المالية والفواتير</h4>
         <div className="pf-head-tools">
-          <button type="button" className="tq-btn sm" onClick={() => printHtml(api, reportUrl, 'جارٍ تجهيز ملف المشروع…')}>📁 ملف المشروع الكامل</button>
-          <button type="button" className="tq-btn sm ghost" onClick={() => download(api, `${reportUrl}?format=pdf`, 'ملف المشروع.pdf')}>⬇ PDF</button>
+          <button type="button" className="tq-btn sm" onClick={() => printHtml(api, reportUrl, `جارٍ تجهيز ${fileName}…`)}>📁 {fileName} الكامل</button>
+          <button type="button" className="tq-btn sm ghost" onClick={() => download(api, `${reportUrl}?format=pdf`, `${fileName}.pdf`)}>⬇ PDF</button>
         </div>
       </div>
       <Budget s={s} />
@@ -429,7 +432,7 @@ const ProjectFinance = ({ api, mode, id, st, onChanged }) => {
         </div>
       )}
       {draft && <RequestEditor draft={draft} setDraft={setDraft} busy={busy} summary={s} onSave={saveDraft} onCancel={() => setDraft(null)} />}
-      {inv && <InvoiceForm api={api} id={id} inv={inv} setInv={setInv} busy={busy} approved={approved} perRequest={s.perRequest} onSave={saveInvoice} onCancel={() => setInv(null)} />}
+      {inv && <InvoiceForm api={api} id={id} root={root} fileName={fileName} inv={inv} setInv={setInv} busy={busy} approved={approved} perRequest={s.perRequest} onSave={saveInvoice} onCancel={() => setInv(null)} />}
 
       <div className="pf-tabs" role="tablist" aria-label="المالية">
         <button type="button" role="tab" aria-selected={tab === 'requests'} className={tab === 'requests' ? 'is-on' : ''} onClick={() => setTab('requests')}>الطلبات المالية <span>{shown.length}</span>{s.counts.pending > 0 && <i className="pf-dot" aria-label="بانتظار الاعتماد" />}</button>
@@ -448,7 +451,7 @@ const ProjectFinance = ({ api, mode, id, st, onChanged }) => {
               onSigned={(fileId) => run(() => api.post(`${base}/finance/${f.financeId}/signed`, { fileId }), 'أُرفقت')} />
           ))}
         </div>
-      ) : <div className="tq-empty">{mode === 'employee' ? (canEdit ? 'لا توجد طلبات مالية بعد — أنشئ طلبًا عند حاجة المشروع لأي قطع أو خامات أو خدمات.' : 'لا توجد طلبات مالية') : 'لم يرسل المسؤول طلبات مالية لهذا المشروع بعد'}</div>)}
+      ) : <div className="tq-empty">{mode === 'employee' ? (canEdit ? `لا توجد طلبات مالية بعد — أنشئ طلبًا عند حاجة ${product ? 'المنتج' : 'المشروع'} لأي قطع أو خامات أو خدمات.` : 'لا توجد طلبات مالية') : `لم يرسل المسؤول طلبات مالية ${product ? 'لهذا المنتج' : 'لهذا المشروع'} بعد`}</div>)}
 
       {tab === 'invoices' && (d.invoices.length ? (
         <div className="pf-table-wrap">

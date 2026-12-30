@@ -16,6 +16,7 @@ import { useHostTheme } from '../TrainingKits/KitParts';
 import { TrainingKitApprovals } from '../TrainingKits/ManagerKits';
 import { PlanApprovals } from '../ExecutionPlans/ManagerPlans';
 import { ManagerRequestsTab, REQUEST_OPEN, PRODUCT_OPEN, OTHER_REQUEST_TYPES } from '../Requests/ManagerRequests';
+import ProductExecutionBoard from '../Products/ProductExecution';
 import './Approvals.css';
 
 // Segmented switcher for the manager's Approvals tab. Instead of
@@ -32,6 +33,8 @@ import './Approvals.css';
 // closed yet: waiting for a decision or an assignment, or in progress.
 const notApproved = (d) => (Array.isArray(d) ? d.filter(x => !['approved', 'draft'].includes(x.status)).length : 0);
 const FOLLOW_WAITING = { url: '/project-followups/admin/counts', pick: (d) => d?.waiting || 0 };
+// Approved products' execution: deliveries to accept, finance requests, handovers to sign.
+const PRODUCT_EXEC_WAITING = { url: '/product-executions/admin/counts', pick: (d) => d?.badge || 0 };
 const TABS = [
   { id: 'overtime',  ar: 'الساعات الإضافية',  en: 'Overtime',           icon: '🕓', color: '#d97706', solid: '#b45309', endpoint: '/overtime/pending' },
   { id: 'visit',     ar: 'زيارات فاب لاب',    en: 'FabLab Visits',      icon: '🏢', color: '#0ea5e9', solid: '#0369a1', endpoint: '/fablab-visits/pending' },
@@ -51,7 +54,8 @@ const TABS = [
   // workshop is sent — design, meetings) on one board, pending first; the
   // badge sums the ones not closed yet. Product requests have their own tab.
   { id: 'requests',  ar: 'الطلبات (الورش والمالية والتصميم)', en: 'Requests', icon: '📨', color: '#6366f1', solid: '#4338ca', endpoint: REQUEST_OPEN },
-  { id: 'products',  ar: 'طلبات إنشاء المنتجات', en: 'Product Requests', icon: '🧩', color: '#c026d3', solid: '#a21caf', endpoint: PRODUCT_OPEN },
+  // طلبات إنشاء المنتجات + the approved products' execution (تنفيذ المنتجات).
+  { id: 'products',  ar: 'طلبات إنشاء المنتجات', en: 'Product Requests', icon: '🧩', color: '#c026d3', solid: '#a21caf', endpoint: [PRODUCT_OPEN, PRODUCT_EXEC_WAITING] },
   // Archive isn't a "queue" — it's the audit trail of every request
   // ever sent to the manager, so no pending-count endpoint. Rendered
   // as an ordinary tab that shows the historical list w/ reprint.
@@ -106,6 +110,38 @@ const SupportQueues = ({ theme, onCount }) => {
       {view === 'requests'
         ? <SupportReviewBoard api={api} mode="manager" theme={theme} onCount={onReq} />
         : <FollowUpBoard api={api} mode="manager" hub theme={theme} onCount={onExec} />}
+    </div>
+  );
+};
+
+// المنتجات: the requests + the approved products' execution.
+const PRODUCTS_KEY = 'approvalsHubProducts';
+const ProductQueues = ({ theme, onCount }) => {
+  const [view, setViewState] = useState(() => { try { return localStorage.getItem(PRODUCTS_KEY) === 'exec' ? 'exec' : 'requests'; } catch { return 'requests'; } });
+  const setView = (v) => { setViewState(v); try { localStorage.setItem(PRODUCTS_KEY, v); } catch { /* ignore */ } };
+  const [n, setN] = useState({ requests: 0, exec: 0 });
+  useEffect(() => {
+    let live = true;
+    Promise.all([countOf(PRODUCT_OPEN), countOf(PRODUCT_EXEC_WAITING)]).then(([a, b]) => { if (live) setN({ requests: a, exec: b }); });
+    return () => { live = false; };
+  }, []);
+  const upd = useCallback((k) => (v) => setN(s => (s[k] === v ? s : { ...s, [k]: v })), []);
+  const onReq = useMemo(() => upd('requests'), [upd]);
+  const onExec = useMemo(() => upd('exec'), [upd]);
+  useEffect(() => { onCount?.(n.requests + n.exec); }, [n, onCount]);
+  return (
+    <div>
+      <div className="ap-sub-switch" role="tablist" aria-label="المنتجات">
+        <button type="button" role="tab" aria-selected={view === 'requests'} className={view === 'requests' ? 'on' : ''} onClick={() => setView('requests')}>
+          📝 طلبات إنشاء المنتجات {n.requests > 0 && <b>{n.requests}</b>}
+        </button>
+        <button type="button" role="tab" aria-selected={view === 'exec'} className={view === 'exec' ? 'on' : ''} onClick={() => setView('exec')}>
+          🛠 تنفيذ المنتجات المعتمدة {n.exec > 0 && <b>{n.exec}</b>}
+        </button>
+      </div>
+      {view === 'requests'
+        ? <ManagerRequestsTab types={PRODUCT_TYPES} onCount={onReq} />
+        : <ProductExecutionBoard api={api} mode="manager" theme={theme} onCount={onExec} />}
     </div>
   );
 };
@@ -207,7 +243,7 @@ const ApprovalsHub = ({ sub, onTotal }) => {
         {active === 'kits'      && <TrainingKitApprovals />}
         {active === 'plans'     && <PlanApprovals />}
         {active === 'requests'  && <ManagerRequestsTab types={OTHER_REQUEST_TYPES} onCount={onRequests} />}
-        {active === 'products'  && <ManagerRequestsTab types={PRODUCT_TYPES} onCount={onProducts} />}
+        {active === 'products'  && <ProductQueues theme={theme} onCount={onProducts} />}
         {active === 'decisions' && <RequestDecisionLog api={api} base="/decision-log/admin" theme={theme} />}
         {active === 'archive'   && <ApprovalArchiveTab />}
       </div>

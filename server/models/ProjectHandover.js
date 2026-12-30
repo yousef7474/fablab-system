@@ -36,6 +36,11 @@ const ProjectHandover = sequelize.define('ProjectHandover', {
   // Signatures drawn on the screen (PNG data URLs)
   beneficiarySignature: { type: DataTypes.TEXT, allowNull: true },
   delivererSignature: { type: DataTypes.TEXT, allowNull: true },
+  // The manager's signature (after the receiver signed) — required on a
+  // product's handover, optional on a supported project's.
+  managerSignature: { type: DataTypes.TEXT, allowNull: true },
+  managerSignedAt: { type: DataTypes.DATE, allowNull: true },
+  managerSignedBy: { type: DataTypes.STRING(200), allowNull: true },
   // 'digital' (signature pad) | 'paper' (printed, signed, scan uploaded)
   signedVia: { type: DataTypes.STRING(10), allowNull: true },
   signedAt: { type: DataTypes.DATE, allowNull: true },

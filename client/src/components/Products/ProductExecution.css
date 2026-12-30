@@ -1,0 +1,25 @@
+/* تنفيذ المنتجات المعتمدة — on top of the follow-up board styles (fu-, pf-, ph-). */
+.pe-detail > * + * { margin-top: 12px; }
+.pe-facts { margin-top: 4px; }
+.pe-check { padding: 12px 14px; border-radius: 14px; border: 1px solid var(--tq-line); background: var(--tq-card-2); }
+.pe-check-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13.5px; }
+.pe-check-head span { font-weight: 800; color: var(--tq-brand); }
+.pe-bar { height: 6px; border-radius: 99px; background: var(--tq-line); margin: 8px 0 10px; overflow: hidden; }
+.pe-bar i { display: block; height: 100%; border-radius: 99px; background: var(--tq-green); transition: width .3s; }
+.pe-check ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 14px; font-size: 13px; }
+.pe-check li { display: flex; gap: 6px; align-items: baseline; color: var(--tq-muted); }
+.pe-check li span { flex: none; width: 16px; text-align: center; font-weight: 800; }
+.pe-check li.ok { color: var(--tq-ink); }
+.pe-check li.ok span { color: var(--tq-green); }
+.pe-check li small { color: var(--tq-muted); }
+.pe-phases { margin: 8px 0 0; padding-inline-start: 22px; display: grid; gap: 4px; font-size: 13px; }
+.pe-phases small { color: var(--tq-muted); }
+.pe-ben-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 12px; }
+.pe-ben-form .pe-span { grid-column: 1 / -1; align-items: center; flex-wrap: wrap; }
+.fu-thumbs { margin: 6px 0 4px; }
+.pe-embedded { margin-top: 4px; }
+/* «طلباتي | تنفيذ المنتجات» switch in the employee's «إنشاء منتج» tab */
+.pr-views { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; border: 1px solid var(--tk-line, #e2e8f0); background: var(--tk-panel-3, #f8fafc); margin-bottom: 14px; }
+.pr-views button { border: 0; background: transparent; padding: 8px 14px; border-radius: 10px; font: inherit; font-size: 13.5px; font-weight: 700; color: var(--tk-ink-2, #475569); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.pr-views button.on { background: var(--tk-panel, #fff); color: var(--tk-ink, #0f172a); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+.pr-views b { min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--tk-red, #e11d48); color: #fff; font-size: 11.5px; line-height: 20px; text-align: center; }

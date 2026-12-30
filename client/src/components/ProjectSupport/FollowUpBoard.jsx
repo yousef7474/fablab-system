@@ -65,7 +65,8 @@ const download = async (api, url, name) => {
 };
 
 // Files picked for a step / the outcome: uploaded at once, attached on save.
-const FilePicker = ({ api, id, files, setFiles, disabled }) => {
+// (Also used by the product execution — root '/product-executions'.)
+export const FilePicker = ({ api, id, files, setFiles, disabled, root = BASE, accept, label = '📎 إرفاق ملفات' }) => {
   const [busy, setBusy] = useState(0);
   const pick = async (e) => {
     const list = Array.from(e.target.files || []);
@@ -74,7 +75,7 @@ const FilePicker = ({ api, id, files, setFiles, disabled }) => {
       if (file.size > 25 * 1048576) { toast.error(`«${file.name}» أكبر من 25 MB`); continue; }
       setBusy(n => n + 1);
       try {
-        const { data } = await api.post(`${BASE}/mine/${id}/files`, file, {
+        const { data } = await api.post(`${root}/mine/${id}/files`, file, {
           headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name), 'X-File-Type': file.type || 'application/octet-stream' }
         });
         setFiles(fs => [...fs, data]);
@@ -85,8 +86,8 @@ const FilePicker = ({ api, id, files, setFiles, disabled }) => {
   return (
     <div className="fu-files-pick">
       <label className={`tq-btn sm ${disabled ? 'is-off' : ''}`}>
-        📎 إرفاق ملفات
-        <input type="file" multiple hidden disabled={disabled} onChange={pick} />
+        {label}
+        <input type="file" multiple hidden disabled={disabled} accept={accept} onChange={pick} />
       </label>
       {busy > 0 && <small>جارٍ الرفع…</small>}
       {files.map(f => (
@@ -98,13 +99,15 @@ const FilePicker = ({ api, id, files, setFiles, disabled }) => {
   );
 };
 
-const Timeline = ({ api, entries, fileUrl, canDelete, onDelete, fresh = [] }) => {
+// thumb(f): optional — the step's photos shown as thumbnails.
+const isPic = (f) => /^image\//i.test(String(f?.mime || ''));
+export const Timeline = ({ api, entries, fileUrl, canDelete, onDelete, fresh = [], thumb, resultIcon = '🏆' }) => {
   if (!entries.length) return <div className="tq-empty">لا توجد خطوات موثّقة بعد</div>;
   return (
     <ol className="fu-timeline">
       {entries.map((e, i) => (
         <li key={e.entryId} className={`fu-entry ${e.kind === 'result' ? 'is-result' : ''} ${fresh.includes(e.entryId) ? 'is-new' : ''}`}>
-          <span className="fu-dot" aria-hidden="true">{e.kind === 'result' ? '🏆' : i + 1}</span>
+          <span className="fu-dot" aria-hidden="true">{e.kind === 'result' ? resultIcon : i + 1}</span>
           <div className="fu-entry-body">
             <div className="fu-entry-head">
               <b>{e.title}</b>
@@ -112,6 +115,7 @@ const Timeline = ({ api, entries, fileUrl, canDelete, onDelete, fresh = [] }) =>
               <small>{e.stepDate ? `${fmt(e.stepDate)} · ` : ''}وُثّقت {fmtT(e.createdAt)}{e.authorName ? ` — ${e.authorName}` : ''}</small>
             </div>
             {e.body && <p className="fu-text">{e.body}</p>}
+            {thumb && (e.files || []).some(isPic) && <div className="ph-thumbs fu-thumbs">{e.files.filter(isPic).map(f => <React.Fragment key={f.fileId}>{thumb(f)}</React.Fragment>)}</div>}
             {(e.files || []).length > 0 && (
               <div className="psb-files">
                 {e.files.map(f => (

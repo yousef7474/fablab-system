@@ -17,7 +17,9 @@ import './ProjectHandover.css';
  *   • Printed: page 1 = personal data + declaration + signatures, page 2 =
  *     the items, notes and photos (when there are any).
  *
- * API: /project-followups/{mine|admin}/:id/handover…
+ * API: /project-followups/{mine|admin}/:id/handover… — or `base` (an
+ * approved product: /product-executions). A product's form is also signed
+ * by the manager (optional on a supported project's).
  */
 
 const BASE = '/project-followups';
@@ -32,7 +34,9 @@ const ACKS = [
   ['trained', 'تلقيت شرحًا لطريقة تشغيله واستخدامه والعناية به.', false, 'شرح التشغيل والعناية'],
   ['responsibility', 'أتحمّل مسؤولية المحافظة على المشروع واستخدامه فيما نُفِّذ من أجله بعد استلامه.', true, 'تحمّل مسؤولية المحافظة عليه']
 ];
-const ACTION = { created: 'أُنشئ النموذج', signed: 'وُقّع', scan_replaced: 'استُبدلت النسخة الموقّعة', reopened: 'أُعيد فتحه للتعديل' };
+const ACTION = { created: 'أُنشئ النموذج', signed: 'وُقّع', scan_replaced: 'استُبدلت النسخة الموقّعة', reopened: 'أُعيد فتحه للتعديل', manager_signed: 'وقّع المدير' };
+// «المشروع» → «المنتج» for a product's form.
+const wording = (product) => (t) => (product ? String(t).replace(/المشروع/g, 'المنتج').replace(/مشروع/g, 'منتج') : t);
 
 // ── A signature drawn with a finger / pen / mouse → PNG data URL ──
 const SignaturePad = ({ label, hint, onChange, disabled }) => {
@@ -103,7 +107,7 @@ const SignaturePad = ({ label, hint, onChange, disabled }) => {
 };
 
 // An uploaded photo, fetched with the session's token.
-const Thumb = ({ api, url, name }) => {
+export const Thumb = ({ api, url, name }) => {
   const [src, setSrc] = useState(null);
   useEffect(() => {
     let u = null; let live = true;
@@ -124,7 +128,7 @@ const toForm = (h) => ({
 });
 
 // ── The editor (officer, draft) ──
-const Editor = ({ api, id, form, setForm, beneficiary, busy, onSave, onCancel }) => {
+const Editor = ({ api, id, root, product, form, setForm, beneficiary, busy, onSave, onCancel }) => {
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const setItem = (i, k, v) => setForm(f => ({ ...f, items: f.items.map((it, j) => (j === i ? { ...it, [k]: v } : it)) }));
   const delegate = form.receiverType === 'delegate';
@@ -137,7 +141,9 @@ const Editor = ({ api, id, form, setForm, beneficiary, busy, onSave, onCancel })
           <button type="button" role="radio" aria-checked={delegate} className={delegate ? 'on' : ''} onClick={() => set('receiverType', 'delegate')}>مفوَّض عنه</button>
         </div>
         {!delegate ? (
-          <p className="ph-muted">يستلم <b>{beneficiary.name}</b> صاحب الطلب — تُطبع بياناته الشخصية (الهوية والجوال والبريد والمدينة) من طلب الدعم.</p>
+          product
+            ? <p className="ph-muted">يستلم <b>{beneficiary.name || '—'}</b>{beneficiary.entity ? ` — ${beneficiary.entity}` : ''} — تُطبع بياناته من بطاقة «المستفيد المستلم» أعلى صفحة التنفيذ.</p>
+            : <p className="ph-muted">يستلم <b>{beneficiary.name}</b> صاحب الطلب — تُطبع بياناته الشخصية (الهوية والجوال والبريد والمدينة) من طلب الدعم.</p>
         ) : (
           <div className="ph-grid">
             <label className="pf-f">اسم المستلم <i>*</i><input className="tq-in" value={form.receiverName} onChange={(e) => set('receiverName', e.target.value)} /></label>
@@ -180,7 +186,7 @@ const Editor = ({ api, id, form, setForm, beneficiary, busy, onSave, onCancel })
       <div className="ph-block">
         <h5>ملاحظات وصور الاستلام <small>اختيارية — تظهر في الصفحة الثانية</small></h5>
         <textarea className="tq-in" rows={2} value={form.notes} onChange={(e) => set('notes', e.target.value)} placeholder="مثال: سُلّم مع حقيبة حمل وكابل إضافي، وطُلب من المستفيد شحنه قبل أول تشغيل" />
-        <Uploader api={api} url={`${BASE}/mine/${id}/files`} files={form.photos} setFiles={(fn) => setForm(f => ({ ...f, photos: typeof fn === 'function' ? fn(f.photos) : fn }))} accept="image/*" label="📷 صور الاستلام" disabled={busy} />
+        <Uploader api={api} url={`${root}/mine/${id}/files`} files={form.photos} setFiles={(fn) => setForm(f => ({ ...f, photos: typeof fn === 'function' ? fn(f.photos) : fn }))} accept="image/*" label="📷 صور الاستلام" disabled={busy} />
       </div>
 
       <div className="tq-actions">
@@ -191,15 +197,16 @@ const Editor = ({ api, id, form, setForm, beneficiary, busy, onSave, onCancel })
   );
 };
 
-const ProjectHandover = ({ api, mode, id, st, onChanged }) => {
+const ProjectHandover = ({ api, mode, id, st, onChanged, base: root = BASE }) => {
   const [d, setD] = useState(null);
   const [form, setForm] = useState(null);
   const [signing, setSigning] = useState(null);
   const [paper, setPaper] = useState(null);
   const [reopen, setReopen] = useState(null);
+  const [mgrSig, setMgrSig] = useState(undefined); // undefined = closed · null/dataURL = the pad
   const [busy, setBusy] = useState(false);
-  const base = mode === 'manager' ? `${BASE}/admin/${id}` : `${BASE}/mine/${id}`;
-  const fileBase = mode === 'manager' ? `${BASE}/admin/files` : `${BASE}/mine/files`;
+  const base = mode === 'manager' ? `${root}/admin/${id}` : `${root}/mine/${id}`;
+  const fileBase = mode === 'manager' ? `${root}/admin/files` : `${root}/mine/files`;
 
   const load = useCallback(async () => {
     try {
@@ -229,6 +236,9 @@ const ProjectHandover = ({ api, mode, id, st, onChanged }) => {
 
   const h = d.handover;
   const signed = h?.status === 'signed';
+  const product = d.project?.kind === 'product';
+  const T = wording(product);
+  const waitManager = signed && product && !h.managerSignature;
   const canEdit = mode === 'employee' && d.canEdit;
   const docUrl = `${base}/handover/document`;
   const receiver = h ? (h.receiverType === 'delegate' ? h.receiverName || '—' : d.beneficiary.name) : '';
@@ -258,13 +268,17 @@ const ProjectHandover = ({ api, mode, id, st, onChanged }) => {
     if (data) setReopen(null);
   };
   const signOk = signing && signing.acks.received && signing.acks.responsibility && typeof signing.media === 'boolean' && signing.ben && signing.del;
+  const managerSign = async () => {
+    const data = await run(() => api.post(`${base}/handover/manager-sign`, { signature: mgrSig }), 'وُقّع النموذج');
+    if (data) { setMgrSig(undefined); onChanged?.(); }
+  };
 
   return (
     <section className="pp-box ph" aria-labelledby="ph-h">
       <div className="pf-head">
-        <h4 id="ph-h">✍ نموذج استلام المشروع {h && <span className="pf-no">{h.number}</span>}</h4>
+        <h4 id="ph-h">✍ {T('نموذج استلام المشروع')} {h && <span className="pf-no">{h.number}</span>}</h4>
         <div className="pf-head-tools">
-          {h && <span className={`tq-pill ${signed ? 'green' : 'amber'}`}>{signed ? `✓ موقّع ${h.signedVia === 'digital' ? 'إلكترونيًا' : 'ورقيًا'}` : 'بانتظار توقيع المستلم'}</span>}
+          {h && <span className={`tq-pill ${signed && !waitManager ? 'green' : 'amber'}`}>{waitManager ? '✓ وقّع المستلم — بانتظار توقيع المدير' : signed ? `✓ موقّع ${h.signedVia === 'digital' ? 'إلكترونيًا' : 'ورقيًا'}${h.managerSignature ? ' · وقّعه المدير' : ''}` : 'بانتظار توقيع المستلم'}</span>}
           {h && <button type="button" className="tq-btn sm" onClick={() => printHtml(api, docUrl, 'جارٍ تجهيز نموذج الاستلام…')}>🖨 طباعة</button>}
           {h && <button type="button" className="tq-btn sm ghost" onClick={() => download(api, `${docUrl}?format=pdf`, `نموذج استلام ${h.number}.pdf`)}>⬇ PDF</button>}
         </div>
@@ -272,9 +286,11 @@ const ProjectHandover = ({ api, mode, id, st, onChanged }) => {
 
       {!h && (
         <div className="ph-empty">
-          <p>عند تسليم المشروع لصاحبه يوقّع على <b>نموذج الاستلام</b>: بياناته الشخصية وإقرار الاستلام والتوقيع في الصفحة الأولى، وكشف البنود والصور في الثانية. يوقّع على الشاشة مباشرة، أو على النسخة المطبوعة وتُرفع صورتها.</p>
+          {product
+            ? <p>عند تسليم المنتج للمستفيد يوقّع على <b>نموذج الاستلام</b>: بياناته وإقرار الاستلام في الصفحة الأولى، وكشف البنود والصور في الثانية — على الشاشة مباشرة أو على النسخة المطبوعة. ثم يوقّعه المدير لاعتماد التسليم، ويُضاف إلى الملف النهائي للمنتج.</p>
+            : <p>عند تسليم المشروع لصاحبه يوقّع على <b>نموذج الاستلام</b>: بياناته الشخصية وإقرار الاستلام والتوقيع في الصفحة الأولى، وكشف البنود والصور في الثانية. يوقّع على الشاشة مباشرة، أو على النسخة المطبوعة وتُرفع صورتها.</p>}
           {canEdit ? <button type="button" className="tq-btn sm primary" disabled={busy} onClick={create}>{busy ? '…' : '+ إنشاء نموذج الاستلام'}</button>
-            : <small className="ph-muted">{mode === 'manager' ? 'لم يُنشئ مسؤول التنفيذ نموذج الاستلام بعد.' : d.open ? '' : 'يُنشأ بعد اعتماد خطة التنفيذ.'}</small>}
+            : <small className="ph-muted">{mode === 'manager' ? `لم يُنشئ ${product ? 'مسؤول القسم' : 'مسؤول التنفيذ'} نموذج الاستلام بعد.` : d.open ? '' : 'يُنشأ بعد اعتماد خطة التنفيذ.'}</small>}
         </div>
       )}
 
@@ -282,7 +298,7 @@ const ProjectHandover = ({ api, mode, id, st, onChanged }) => {
         <div className="tq-note amber"><b>أعاد {lastReopen.by} فتح النموذج · {fmt(lastReopen.at)}: </b>{lastReopen.reason} — عدّله ثم يوقّع المستلم من جديد.</div>
       )}
 
-      {h && form && canEdit && <Editor api={api} id={id} form={form} setForm={setForm} beneficiary={d.beneficiary} busy={busy} onSave={save} onCancel={() => setForm(null)} />}
+      {h && form && canEdit && <Editor api={api} id={id} root={root} product={product} form={form} setForm={setForm} beneficiary={d.beneficiary} busy={busy} onSave={save} onCancel={() => setForm(null)} />}
 
       {h && !form && (
         <>
@@ -302,15 +318,32 @@ const ProjectHandover = ({ api, mode, id, st, onChanged }) => {
 
           {signed && (
             <div className="ph-signed">
-              <div className="tq-note green"><b>✓ استلم {receiver} المشروع ووقّع النموذج {h.signedVia === 'digital' ? 'على الشاشة' : 'ورقيًا'} · {fmt(h.signedAt)}</b>
-                {h.signedVia === 'digital' && <> — أقرّ بـ: {ACKS.filter(([k]) => h.acks?.[k]).map(a => a[3]).join('، ')}. {h.mediaConsent === true ? 'يوافق على استخدام صور المشروع في الإعلام.' : h.mediaConsent === false ? 'لا يوافق على استخدام صور المشروع في الإعلام.' : ''}</>}
+              <div className="tq-note green"><b>✓ استلم {receiver} {T('المشروع')} ووقّع النموذج {h.signedVia === 'digital' ? 'على الشاشة' : 'ورقيًا'} · {fmt(h.signedAt)}</b>
+                {h.signedVia === 'digital' && <> — أقرّ بـ: {ACKS.filter(([k]) => h.acks?.[k]).map(a => a[3]).join('، ')}. {h.mediaConsent === true ? T('يوافق على استخدام صور المشروع في الإعلام.') : h.mediaConsent === false ? T('لا يوافق على استخدام صور المشروع في الإعلام.') : ''}</>}
               </div>
-              {h.signedVia === 'digital' && (
+              {(h.signedVia === 'digital' || h.managerSignature) && (
                 <div className="ph-sigs">
-                  <figure><img src={h.beneficiarySignature} alt={`توقيع ${receiver}`} /><figcaption>المستلم — {receiver}</figcaption></figure>
-                  <figure><img src={h.delivererSignature} alt={`توقيع ${h.employeeName}`} /><figcaption>المسلِّم — {h.employeeName}</figcaption></figure>
+                  {h.signedVia === 'digital' && <figure><img src={h.beneficiarySignature} alt={`توقيع ${receiver}`} /><figcaption>المستلم — {receiver}</figcaption></figure>}
+                  {h.signedVia === 'digital' && <figure><img src={h.delivererSignature} alt={`توقيع ${h.employeeName}`} /><figcaption>المسلِّم — {h.employeeName}</figcaption></figure>}
+                  {h.managerSignature && <figure><img src={h.managerSignature} alt={`توقيع ${h.managerSignedBy}`} /><figcaption>المدير — {h.managerSignedBy} · {fmt(h.managerSignedAt)}</figcaption></figure>}
                 </div>
               )}
+              {waitManager && mode === 'employee' && <div className="tq-note amber">بانتظار توقيع المدير على النموذج لاعتماد التسليم — وصله إشعار بذلك.</div>}
+              {mode === 'manager' && !h.managerSignature && (mgrSig === undefined ? (
+                <div className={`tq-note ${product ? 'amber' : ''}`}>
+                  {product ? <b>مطلوب توقيعك على نموذج الاستلام لاعتماد تسليم المنتج — ثم يكتمل الملف النهائي. </b> : <span>يمكنك توقيع النموذج بصفتك المدير (اختياري). </span>}
+                  <button type="button" className={`tq-btn sm ${product ? 'ok' : ''}`} onClick={() => setMgrSig(null)}>✍ توقيع المدير</button>
+                </div>
+              ) : (
+                <div className="ph-sign" role="group" aria-label="توقيع المدير">
+                  <p className="ph-decl">أعتمد تسليم {T('المشروع')} <b>«{d.project.title}»</b> إلى <b>{receiver}</b> وفق نموذج الاستلام {h.number}.</p>
+                  <div className="ph-pads"><SignaturePad label="توقيع المدير" onChange={(v) => setMgrSig(v)} disabled={busy} /></div>
+                  <div className="tq-actions">
+                    <button type="button" className="tq-btn sm ok" disabled={busy || !mgrSig} onClick={managerSign}>{busy ? 'جارٍ الحفظ…' : '✓ اعتماد التوقيع'}</button>
+                    <button type="button" className="tq-btn sm ghost" disabled={busy} onClick={() => setMgrSig(undefined)}>إلغاء</button>
+                  </div>
+                </div>
+              ))}
               {h.signedFile && (
                 <div className="fu-files-pick">
                   <button type="button" className="fu-chip ph-file" onClick={() => download(api, `${fileBase}/${h.signedFile.fileId}`, h.signedFile.name)}>📄 النسخة الموقّعة — {h.signedFile.name}</button>
@@ -320,7 +353,7 @@ const ProjectHandover = ({ api, mode, id, st, onChanged }) => {
                 <button type="button" className="tq-btn sm ghost" onClick={() => setReopen('')}>↺ إعادة فتح النموذج للتعديل</button>
               ) : (
                 <div className="ph-reopen">
-                  <label className="pf-f" htmlFor="ph-reopen">سبب إعادة الفتح <i>*</i> <small>— يصل لمسؤول التنفيذ، وتُمسح التوقيعات</small></label>
+                  <label className="pf-f" htmlFor="ph-reopen">سبب إعادة الفتح <i>*</i> <small>— يصل {product ? 'لمسؤول القسم' : 'لمسؤول التنفيذ'}، وتُمسح التوقيعات</small></label>
                   <textarea id="ph-reopen" className="tq-in" rows={2} value={reopen} onChange={(e) => setReopen(e.target.value)} />
                   <div className="tq-actions">
                     <button type="button" className="tq-btn sm danger" disabled={busy || reopen.trim().length < 5} onClick={doReopen}>إعادة الفتح</button>
@@ -356,17 +389,17 @@ const ProjectHandover = ({ api, mode, id, st, onChanged }) => {
 
           {signing && (
             <div className="ph-sign" role="group" aria-label="التوقيع على نموذج الاستلام">
-              <p className="ph-decl">أقرّ أنا <b>{receiver}</b>{h.receiverType === 'delegate' ? <> — بالنيابة عن المستفيد <b>{d.beneficiary.name}</b></> : ' — صاحب المشروع'} باستلام المشروع <b>«{d.project.title}»</b> ({h.items.length} {h.items.length === 1 ? 'بند' : 'بنود'}) بتاريخ {fmt(h.handoverDate)}، وبما يلي:</p>
+              <p className="ph-decl">أقرّ أنا <b>{receiver}</b>{h.receiverType === 'delegate' ? <> — بالنيابة عن المستفيد <b>{d.beneficiary.name}</b></> : product ? ' — المستفيد' : ' — صاحب المشروع'} باستلام {T('المشروع')} <b>«{d.project.title}»</b> ({h.items.length} {h.items.length === 1 ? 'بند' : 'بنود'}) بتاريخ {fmt(h.handoverDate)}، وبما يلي:</p>
               <div className="ph-acks">
                 {ACKS.map(([k, t, req]) => (
                   <label key={k} className="ph-ack">
                     <input type="checkbox" checked={signing.acks[k]} onChange={(e) => setSigning(s => ({ ...s, acks: { ...s.acks, [k]: e.target.checked } }))} />
-                    <span>{t}{req && <i> *</i>}</span>
+                    <span>{T(t)}{req && <i> *</i>}</span>
                   </label>
                 ))}
               </div>
               <div className="ph-media">
-                <span>استخدام صور المشروع في إعلام فاب لاب الأحساء <i>*</i></span>
+                <span>{T('استخدام صور المشروع في إعلام فاب لاب الأحساء')} <i>*</i></span>
                 <div className="tq-seg" role="radiogroup" aria-label="استخدام صور المشروع في الإعلام">
                   <button type="button" role="radio" aria-checked={signing.media === true} className={signing.media === true ? 'on' : ''} onClick={() => setSigning(s => ({ ...s, media: true }))}>أوافق</button>
                   <button type="button" role="radio" aria-checked={signing.media === false} className={signing.media === false ? 'on' : ''} onClick={() => setSigning(s => ({ ...s, media: false }))}>لا أوافق</button>
@@ -374,7 +407,7 @@ const ProjectHandover = ({ api, mode, id, st, onChanged }) => {
               </div>
               <div className="ph-pads">
                 <SignaturePad label={`توقيع المستلم — ${receiver}`} onChange={(v) => setSigning(s => ({ ...s, ben: v }))} disabled={busy} />
-                <SignaturePad label={`توقيع المسلِّم — ${h.employeeName || 'مسؤول التنفيذ'}`} hint="يوقّع مسؤول التنفيذ هنا" onChange={(v) => setSigning(s => ({ ...s, del: v }))} disabled={busy} />
+                <SignaturePad label={`توقيع المسلِّم — ${h.employeeName || (product ? 'مسؤول القسم' : 'مسؤول التنفيذ')}`} hint={product ? 'يوقّع مسؤول القسم هنا' : 'يوقّع مسؤول التنفيذ هنا'} onChange={(v) => setSigning(s => ({ ...s, del: v }))} disabled={busy} />
               </div>
               <div className="tq-actions">
                 <button type="button" className="tq-btn sm ok" disabled={busy || !signOk} onClick={sign}>{busy ? 'جارٍ الحفظ…' : '✓ اعتماد التوقيع والاستلام'}</button>
@@ -388,10 +421,10 @@ const ProjectHandover = ({ api, mode, id, st, onChanged }) => {
               <ol className="ph-steps">
                 <li><button type="button" className="tq-btn sm" onClick={() => printHtml(api, docUrl, 'جارٍ تجهيز نموذج الاستلام…')}>🖨 اطبع النموذج</button> — يوقّع المستلم في الصفحة الأولى ويؤشّر على الإقرارات.</li>
                 <li>صوّر النموذج الموقّع أو امسحه ضوئيًا وارفعه:
-                  <Uploader api={api} url={mode === 'manager' ? `${base}/files` : `${BASE}/mine/${id}/files`} files={paper.files} setFiles={(fn) => setPaper(p => ({ ...p, files: typeof fn === 'function' ? fn(p.files) : fn }))} multiple={false} accept="image/*,application/pdf" label="📎 رفع النسخة الموقّعة" disabled={busy} />
+                  <Uploader api={api} url={mode === 'manager' ? `${base}/files` : `${root}/mine/${id}/files`} files={paper.files} setFiles={(fn) => setPaper(p => ({ ...p, files: typeof fn === 'function' ? fn(p.files) : fn }))} multiple={false} accept="image/*,application/pdf" label="📎 رفع النسخة الموقّعة" disabled={busy} />
                 </li>
                 <li>
-                  <span>هل وافق على استخدام صور المشروع في الإعلام؟ <small>(كما أشّر في النموذج)</small></span>
+                  <span>{T('هل وافق على استخدام صور المشروع في الإعلام؟')} <small>(كما أشّر في النموذج)</small></span>
                   <div className="tq-seg" role="radiogroup" aria-label="موافقة الإعلام">
                     <button type="button" role="radio" aria-checked={paper.media === true} className={paper.media === true ? 'on' : ''} onClick={() => setPaper(p => ({ ...p, media: true }))}>وافق</button>
                     <button type="button" role="radio" aria-checked={paper.media === false} className={paper.media === false ? 'on' : ''} onClick={() => setPaper(p => ({ ...p, media: false }))}>لم يوافق</button>

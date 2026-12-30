@@ -13,9 +13,10 @@ const { sequelize } = require('../config/database');
 const { ProjectSupportRequest, ProjectFollowUpFile, ProjectHandover, Admin, Employee, Notification } = require('../models');
 const { sendMail, esc } = require('./reviewFlow');
 const { canMail } = require('../utils/onlineMeetingEmail');
-const { formatRequestNumber } = require('./projectSupportRequestController');
+// A supported project, or an approved product (routes under /api/product-executions).
+const SRC = require('../utils/execSource');
 const { generatePdfFromHtml } = require('../utils/pdfGenerator');
-const { renderHandover, phrNo, COND } = require('../utils/projectHandoverDoc');
+const { renderHandover, handoverPages, phrNo, COND } = require('../utils/projectHandoverDoc');
 
 const TAG = 'استلام المشاريع المدعومة';
 // The form exists once execution started (plan approved).
@@ -36,8 +37,8 @@ const isImage = (f) => /^image\/(png|jpe?g|gif|webp)/i.test(String(f.mime || '')
 const SIG = /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/;
 const okSig = (v) => typeof v === 'string' && v.length > 200 && v.length < 600000 && SIG.test(v);
 
-const mine = (req) => ProjectSupportRequest.findOne({ where: { requestId: req.params.id, followEmployeeId: req.employee.employeeId, approvalStatus: 'approved' } });
-const managed = (req) => ProjectSupportRequest.findOne({ where: { requestId: req.params.id, approvalStatus: 'approved' } });
+const mine = (req) => SRC.mine(req);
+const managed = (req) => SRC.managed(req);
 const handoverOf = (r, transaction) => ProjectHandover.findOne({ where: { requestId: r.requestId }, transaction });
 
 const cleanItems = (items) => (Array.isArray(items) ? items : []).slice(0, 40).map((it, i) => ({
@@ -55,7 +56,8 @@ const missingOf = (r, h) => {
     if (!str(h.receiverName, 200)) out.push('اسم المستلم المفوَّض');
     if (!str(h.receiverNationalId, 30)) out.push('رقم هوية المستلم المفوَّض');
     if (!str(h.receiverRelation, 120)) out.push('صلة المستلم بالمستفيد');
-  } else if (!who(r)) out.push('اسم المستفيد');
+  } else if (!who(r)) out.push(SRC.isProduct(r) ? 'اسم المستفيد المستلم (بطاقة «المستفيد المستلم» في صفحة التنفيذ)' : 'اسم المستفيد');
+  if (SRC.isProduct(r) && !str(r.phoneNumber, 30) && !str(r.nationalId, 30)) out.push('جوال المستفيد أو رقم هويته');
   if (!h.handoverDate) out.push('تاريخ الاستلام');
   if (!(Array.isArray(h.items) && h.items.length)) out.push('بند واحد على الأقل في كشف الاستلام');
   return out;
@@ -73,13 +75,15 @@ const payload = async (r, h, side) => {
       number: phrNo(j.handoverNumber),
       photos: (j.photoIds || []).map(id => byId.get(id)).filter(Boolean),
       signedFile: j.signedFileId ? byId.get(j.signedFileId) || null : null,
-      missing: j.status === 'draft' ? missingOf(r, j) : []
+      missing: j.status === 'draft' ? missingOf(r, j) : [],
+      // The manager signs a product's form after the receiver (optional on a project's).
+      managerSignNeeded: SRC.isProduct(r) && j.status === 'signed' && !j.managerSignature
     };
   }
   return {
     handover,
-    beneficiary: { name: who(r), nationalId: r.nationalId, phoneNumber: r.phoneNumber, email: r.email, city: r.city, nationality: r.nationality },
-    project: { title: r.projectTitle, number: formatRequestNumber(r.requestNumber), followStatus: r.followStatus, followEmployeeName: r.followEmployeeName },
+    beneficiary: { name: who(r), nationalId: r.nationalId, phoneNumber: r.phoneNumber, email: r.email, city: r.city, nationality: r.nationality, entity: r.entity || null },
+    project: { kind: SRC.isProduct(r) ? 'product' : 'project', title: r.projectTitle, number: SRC.noOf(r), followStatus: r.followStatus, followEmployeeName: r.followEmployeeName },
     open: OPEN.includes(r.followStatus),
     canEdit: side === 'mine' && OPEN.includes(r.followStatus) && (!h || h.status === 'draft')
   };
@@ -97,12 +101,15 @@ const mailOfficer = async (r, subject, html) => {
 const announceSigned = (r, h, via) => {
   const name = r.projectTitle || who(r);
   const receiver = h.receiverType === 'delegate' ? `${h.receiverName} (مفوَّض عن ${who(r)})` : who(r);
-  notify({ type: 'psr_handover', tone: 'good', actorName: h.employeeName || r.followEmployeeName, employeeId: h.employeeId,
-    title: `✍ استُلم المشروع ${formatRequestNumber(r.requestNumber)} — وقّع ${receiver} نموذج الاستلام`,
-    body: `«${name}» — ${via === 'digital' ? 'وُقّع إلكترونيًا' : 'وُقّع ورقيًا ورُفعت نسخته'}. تجده في «دعم تنفيذ المشاريع» ← المشروع ← «نموذج استلام المشروع».` });
-  managersMail(`استُلم المشروع — ${name} (${phrNo(h.handoverNumber)})`,
-    `<p>سلّم <b>${esc(h.employeeName || r.followEmployeeName || 'مسؤول التنفيذ')}</b> المشروع <b>«${esc(name)}»</b> (${esc(formatRequestNumber(r.requestNumber))}) إلى <b>${esc(receiver)}</b>، ووُقّع نموذج الاستلام ${via === 'digital' ? 'إلكترونيًا على المنصة' : 'ورقيًا ورُفعت نسخته الموقّعة'}.</p>
-     <p>تجده في «متابعة المشاريع المدعومة» ← المشروع ← «نموذج استلام المشروع».</p>`);
+  const P = SRC.isProduct(r);
+  const L = SRC.L(r);
+  notify({ type: P ? 'product_exec_handover' : 'psr_handover', tone: 'good', actorName: h.employeeName || r.followEmployeeName, employeeId: h.employeeId,
+    title: `✍ استُلم ${L.the} ${SRC.noOf(r)} — وقّع ${receiver} نموذج الاستلام${P ? ' · بانتظار توقيعك' : ''}`,
+    body: `«${name}» — ${via === 'digital' ? 'وُقّع إلكترونيًا' : 'وُقّع ورقيًا ورُفعت نسخته'}. تجده في ${L.board} ← ${L.the} ← «نموذج الاستلام».` });
+  managersMail(`استُلم ${L.the} — ${name} (${phrNo(h.handoverNumber)})`,
+    `<p>سلّم <b>${esc(h.employeeName || r.followEmployeeName || 'مسؤول التنفيذ')}</b> ${L.the} <b>«${esc(name)}»</b> (${esc(SRC.noOf(r))}) إلى <b>${esc(receiver)}</b>، ووُقّع نموذج الاستلام ${via === 'digital' ? 'إلكترونيًا على المنصة' : 'ورقيًا ورُفعت نسخته الموقّعة'}.</p>
+     ${P ? '<p><b>مطلوب توقيعك على نموذج الاستلام</b> لاعتماد التسليم — ثم يكتمل الملف النهائي للمنتج.</p>' : ''}
+     <p>تجده في ${P ? L.where : '«متابعة المشاريع المدعومة»'} ← ${L.the} ← «نموذج الاستلام».</p>`);
 };
 
 // ═════════════════════ Both sides ═════════════════════
@@ -135,7 +142,7 @@ exports.mySave = async (req, res) => {
   try {
     const r = await mine(req);
     if (!r) return bad(res, 404, 'Not found', 'المشروع غير موجود أو لم يُسند إليك');
-    if (!OPEN.includes(r.followStatus)) return bad(res, 409, 'Not started', 'يُنشأ نموذج الاستلام بعد اعتماد خطة التنفيذ');
+    if (!OPEN.includes(r.followStatus)) return bad(res, 409, 'Not started', SRC.isProduct(r) ? 'متابعة هذا المنتج مغلقة' : 'يُنشأ نموذج الاستلام بعد اعتماد خطة التنفيذ');
     const b = req.body || {};
     let created = false;
     await sequelize.transaction(async (transaction) => {
@@ -148,7 +155,7 @@ exports.mySave = async (req, res) => {
           handoverNumber: (Number(max) || 0) + 1, requestId: r.requestId,
           employeeId: req.employee.employeeId, employeeName: req.employee.name,
           handoverDate: todayRiyadh(), place: 'فاب لاب الأحساء',
-          items: [{ id: 'i1', name: r.projectTitle || 'المشروع', qty: 1, condition: 'good', notes: '' }],
+          items: [{ id: 'i1', name: r.projectTitle || SRC.L(r).the, qty: Number(r.product?.quantity) > 0 ? Number(r.product.quantity) : 1, condition: 'good', notes: '' }],
           history: [{ at: new Date().toISOString(), by: req.employee.name, action: 'created' }]
         }, { transaction });
         created = true;
@@ -202,8 +209,8 @@ exports.mySign = async (req, res) => {
     if (missing.length) return bad(res, 400, 'Incomplete', `أكمل قبل التوقيع: ${missing.join('، ')}`, { missing });
     const b = req.body || {};
     const acks = { received: b.acks?.received === true, tested: b.acks?.tested === true, trained: b.acks?.trained === true, responsibility: b.acks?.responsibility === true };
-    if (!acks.received || !acks.responsibility) return bad(res, 400, 'Acknowledge', 'يجب أن يقرّ المستلم باستلام المشروع كاملًا وبتحمّل مسؤولية المحافظة عليه');
-    if (typeof b.mediaConsent !== 'boolean') return bad(res, 400, 'Media consent', 'اختر: هل يوافق المستلم على استخدام صور المشروع في إعلام فاب لاب؟');
+    if (!acks.received || !acks.responsibility) return bad(res, 400, 'Acknowledge', `يجب أن يقرّ المستلم باستلام ${SRC.L(r).the} كاملًا وبتحمّل مسؤولية المحافظة عليه`);
+    if (typeof b.mediaConsent !== 'boolean') return bad(res, 400, 'Media consent', `اختر: هل يوافق المستلم على استخدام صور ${SRC.L(r).the} في إعلام فاب لاب؟`);
     if (!okSig(b.beneficiarySignature)) return bad(res, 400, 'Receiver signature', 'توقيع المستلم مطلوب — يوقّع في المربع على الشاشة');
     if (!okSig(b.delivererSignature)) return bad(res, 400, 'Officer signature', 'توقيعك (المسلِّم) مطلوب');
     await h.update({
@@ -212,7 +219,7 @@ exports.mySign = async (req, res) => {
       history: pushHistory(h, { by: req.employee.name, action: 'signed', via: 'digital' })
     });
     announceSigned(r, h, 'digital');
-    res.json({ ...(await payload(r, h, 'mine')), messageAr: '✓ وُقّع نموذج الاستلام — أُبلغ المدير' });
+    res.json({ ...(await payload(r, h, 'mine')), messageAr: SRC.isProduct(r) ? '✓ وُقّع نموذج الاستلام — أُبلغ المدير ليوقّعه' : '✓ وُقّع نموذج الاستلام — أُبلغ المدير' });
   } catch (err) { fail(res, 'mySign')(err); }
 };
 
@@ -267,6 +274,7 @@ exports.adminReopen = async (req, res) => {
       if (h.signedFileId) await ProjectFollowUpFile.update({ attachedTo: `handover-old:${h.handoverId}` }, { where: { fileId: h.signedFileId }, transaction });
       await h.update({
         status: 'draft', signedVia: null, signedAt: null, signedFileId: null, beneficiarySignature: null, delivererSignature: null, acks: {},
+        managerSignature: null, managerSignedAt: null, managerSignedBy: null,
         history: pushHistory(h, { by: mgrName(req), action: 'reopened', reason })
       }, { transaction });
     });
@@ -276,6 +284,27 @@ exports.adminReopen = async (req, res) => {
        <p>عدّل النموذج ثم اطلب من المستلم توقيعه من جديد.</p>`);
     res.json({ ...(await payload(r, h, 'admin')), messageAr: 'أُعيد فتح النموذج وأُبلغ مسؤول التنفيذ' });
   } catch (err) { fail(res, 'adminReopen')(err); }
+};
+
+// POST /admin/:id/handover/manager-sign { signature } — the manager signs
+// the form after the receiver did (required for a product, optional for a
+// supported project); DELETE clears it (to sign again).
+exports.adminManagerSign = async (req, res) => {
+  try {
+    const r = await managed(req);
+    if (!r) return bad(res, 404, 'Not found', 'غير موجود');
+    const h = await handoverOf(r);
+    if (!h || h.status !== 'signed') return bad(res, 409, 'Not signed', 'يوقّع المدير بعد توقيع المستلم على نموذج الاستلام');
+    if (h.managerSignature) return bad(res, 409, 'Already signed', 'وقّعت النموذج بالفعل');
+    if (!okSig(req.body?.signature)) return bad(res, 400, 'Signature', 'ارسم توقيعك في المربع');
+    await h.update({
+      managerSignature: req.body.signature, managerSignedAt: new Date(), managerSignedBy: mgrName(req),
+      history: pushHistory(h, { by: mgrName(req), action: 'manager_signed' })
+    });
+    mailOfficer(r, `وقّع المدير نموذج استلام ${SRC.L(r).the} — ${r.projectTitle || who(r)}`,
+      `<p>مرحباً {name}،</p><p>وقّع <b>${esc(mgrName(req))}</b> نموذج استلام ${SRC.L(r).the} <b>«${esc(r.projectTitle || who(r))}»</b> (${esc(phrNo(h.handoverNumber))}) — اكتمل التسليم، ويشمله الملف النهائي.</p>`);
+    res.json({ ...(await payload(r, h, 'admin')), messageAr: '✓ وُقّع نموذج الاستلام من المدير' });
+  } catch (err) { fail(res, 'adminManagerSign')(err); }
 };
 
 // GET …/:id/handover/document[?format=pdf] — the printable form.
@@ -290,7 +319,7 @@ const document = (side) => async (req, res) => {
     const byId = new Map(files.map(f => [f.fileId, f]));
     const photos = ids.map(id => byId.get(id)).filter(f => f && isImage(f))
       .map(f => ({ src: `data:${f.mime};base64,${Buffer.from(f.content).toString('base64')}`, name: f.name }));
-    const html = renderHandover({ ...r.toJSON(), number: formatRequestNumber(r.requestNumber) }, h.toJSON(), { photos });
+    const html = renderHandover({ ...r.toJSON(), number: SRC.noOf(r) }, h.toJSON(), { photos });
     if (req.query.format === 'pdf') {
       const pdf = await generatePdfFromHtml(html, { landscape: false, format: 'A4', timeout: 120000 });
       res.set('Content-Type', 'application/pdf');
@@ -305,9 +334,21 @@ const document = (side) => async (req, res) => {
 exports.myDocument = document('mine');
 exports.adminDocument = document('admin');
 
+// The handover pages with their photos (a product's final file ends with them).
+exports.pagesFor = async (r) => {
+  const h = await handoverOf(r);
+  if (!h) return { h: null, pages: [] };
+  const ids = (h.photoIds || []).slice(0, MAX_PHOTOS);
+  const files = ids.length ? await ProjectFollowUpFile.findAll({ where: { fileId: ids, requestId: r.requestId } }) : [];
+  const byId = new Map(files.map(f => [f.fileId, f]));
+  const photos = ids.map(id => byId.get(id)).filter(f => f && isImage(f))
+    .map(f => ({ src: `data:${f.mime};base64,${Buffer.from(f.content).toString('base64')}`, name: f.name }));
+  return { h, pages: handoverPages({ ...(r.toJSON ? r.toJSON() : r), number: SRC.noOf(r) }, h.toJSON(), { photos }).pages };
+};
+
 // For the board / report: { [requestId]: { status, signedAt, number } }.
 exports.statsFor = async (ids) => {
   if (!ids.length) return {};
-  const rows = await ProjectHandover.findAll({ where: { requestId: ids }, attributes: ['requestId', 'status', 'signedAt', 'handoverNumber', 'seenByManagerAt'] });
-  return Object.fromEntries(rows.map(h => [h.requestId, { status: h.status, signedAt: h.signedAt, number: phrNo(h.handoverNumber), unseen: h.status === 'signed' && !h.seenByManagerAt }]));
+  const rows = await ProjectHandover.findAll({ where: { requestId: ids }, attributes: ['requestId', 'status', 'signedAt', 'handoverNumber', 'seenByManagerAt', 'managerSignedAt'] });
+  return Object.fromEntries(rows.map(h => [h.requestId, { status: h.status, signedAt: h.signedAt, number: phrNo(h.handoverNumber), unseen: h.status === 'signed' && !h.seenByManagerAt, managerSignedAt: h.managerSignedAt }]));
 };

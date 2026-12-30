@@ -16,7 +16,8 @@ const {
 } = require('../models');
 const { sendMail, commentBox, esc } = require('./reviewFlow');
 const { canMail } = require('../utils/onlineMeetingEmail');
-const { formatRequestNumber } = require('./projectSupportRequestController');
+// A supported project, or an approved product (routes under /api/product-executions).
+const SRC = require('../utils/execSource');
 const { generatePdfFromHtml } = require('../utils/pdfGenerator');
 const DOC = require('../utils/projectFileDoc');
 
@@ -141,13 +142,13 @@ exports.statsFor = async (ids) => {
 };
 
 // ── Access ──
-const mine = (req) => ProjectSupportRequest.findOne({ where: { requestId: req.params.id, followEmployeeId: req.employee.employeeId, approvalStatus: 'approved' } });
-const managed = (req) => ProjectSupportRequest.findOne({ where: { requestId: req.params.id, approvalStatus: 'approved' } });
+const mine = (req) => SRC.mine(req);
+const managed = (req) => SRC.managed(req);
 const activeOnly = (res, r) => {
   if (r.followStatus === 'active') return true;
   bad(res, 409, 'Not active', ['planning', 'plan_review'].includes(r.followStatus)
     ? 'تُقدَّم الطلبات المالية والفواتير بعد اعتماد خطة التنفيذ'
-    : r.followStatus === 'completed' ? 'أُقفل المشروع وسُلّم للمدير — لا يمكن إضافة طلبات أو فواتير الآن' : 'متابعة هذا المشروع مغلقة');
+    : r.followStatus === 'completed' ? `أُقفل ${SRC.L(r).the} وسُلّم للمدير — لا يمكن إضافة طلبات أو فواتير الآن` : `متابعة ${SRC.L(r).the} مغلقة`);
   return false;
 };
 // Uploaded files of this project not yet attached anywhere.
@@ -209,13 +210,13 @@ const submitted = async (req, r, fr) => {
   const title = r.projectTitle || who(r);
   await notify({
     type: 'pfr_submitted', tone: 'warn', actorName: req.employee.name, employeeId: req.employee.employeeId,
-    title: `${req.employee.name} أرسل طلبًا ماليًا ${no} لمشروع «${title}» — ${sar(fr.total)}`,
-    body: `${fr.items.length} ${fr.items.length === 1 ? 'بند' : 'بنود'}${fr.purpose ? ` — ${fr.purpose.slice(0, 200)}` : ''}. اعتمده من «الاعتمادات والطلبات ← دعم تنفيذ المشاريع».`
+    title: `${req.employee.name} أرسل طلبًا ماليًا ${no} ${SRC.L(r).forThe} «${title}» — ${sar(fr.total)}`,
+    body: `${fr.items.length} ${fr.items.length === 1 ? 'بند' : 'بنود'}${fr.purpose ? ` — ${fr.purpose.slice(0, 200)}` : ''}. اعتمده من ${SRC.L(r).where}.`
   });
   managersMail(`طلب مالي للاعتماد ${no} — ${title} — ${sar(fr.total)}`,
-    `<p>أرسل <b>${esc(req.employee.name)}</b> طلبًا ماليًا لمشروع <b>«${esc(title)}»</b> (${formatRequestNumber(r.requestNumber)}) لاعتمادك:</p>
+    `<p>أرسل <b>${esc(req.employee.name)}</b> طلبًا ماليًا ${SRC.L(r).forThe} <b>«${esc(title)}»</b> (${SRC.noOf(r)}) لاعتمادك:</p>
      ${itemsTable(fr)}${commentBox('الغرض من الطلب:', fr.purpose)}
-     <p>راجعه واعتمده أو أعده من «الاعتمادات والطلبات ← دعم تنفيذ المشاريع» في لوحة المدير — ويمكنك طباعة النموذج وتوقيعه من هناك.</p>`).catch(() => {});
+     <p>راجعه واعتمده أو أعده من ${SRC.L(r).where} في لوحة المدير — ويمكنك طباعة النموذج وتوقيعه من هناك.</p>`).catch(() => {});
 };
 
 // POST /mine/:id/finance { title, items, purpose, neededBy, purchaseMethod, vatMode, submit }
@@ -350,7 +351,7 @@ exports.myAddInvoice = async (req, res) => {
     const per = financeId ? payload.summary.perRequest.find(p => p.financeId === financeId) : null;
     if (per?.over) {
       await notify({ type: 'pfr_over', tone: 'warn', actorName: req.employee.name, employeeId: req.employee.employeeId,
-        title: `تجاوزت فواتير ${per.number} المبلغ المعتمد — مشروع «${r.projectTitle || who(r)}»`,
+        title: `تجاوزت فواتير ${per.number} المبلغ المعتمد — ${SRC.L(r).aProject} «${r.projectTitle || who(r)}»`,
         body: `المعتمد ${sar(per.approved)} · المصروف ${sar(per.spent)}.` });
     }
     res.status(201).json({ ...payload, messageAr: per?.over ? `أُضيفت الفاتورة — تنبيه: تجاوز المصروف على ${per.number} المبلغ المعتمد` : 'أُضيفت الفاتورة' });
@@ -394,9 +395,9 @@ exports.adminDecide = async (req, res) => {
     const no = pfrNo(fr.financeNumber);
     const title = r.projectTitle || who(r);
     const msg = {
-      approved: [`اعتُمد الطلب المالي ${no} — ${title}`, `<p>مرحباً {name}،</p><p>اعتمد <b>${esc(mgrName(req))}</b> الطلب المالي <b>${no}</b> لمشروع «${esc(title)}» بمبلغ <b>${sar(fr.total)}</b>. يمكنك الآن طلب القطع، ثم أضف فواتيرها في «المالية والفواتير» بالمشروع.</p>${commentBox('ملاحظة المدير:', note)}`],
-      returned: [`مطلوب تعديل الطلب المالي ${no} — ${title}`, `<p>مرحباً {name}،</p><p>أعاد <b>${esc(mgrName(req))}</b> الطلب المالي <b>${no}</b> لمشروع «${esc(title)}» لتعديله:</p>${commentBox('المطلوب:', note)}<p>عدّله من «المالية والفواتير» في المشروع ثم أعد إرساله.</p>`],
-      rejected: [`رُفض الطلب المالي ${no} — ${title}`, `<p>مرحباً {name}،</p><p>رفض <b>${esc(mgrName(req))}</b> الطلب المالي <b>${no}</b> لمشروع «${esc(title)}».</p>${commentBox('السبب:', note)}`]
+      approved: [`اعتُمد الطلب المالي ${no} — ${title}`, `<p>مرحباً {name}،</p><p>اعتمد <b>${esc(mgrName(req))}</b> الطلب المالي <b>${no}</b> ${SRC.L(r).forThe} «${esc(title)}» بمبلغ <b>${sar(fr.total)}</b>. يمكنك الآن طلب القطع، ثم أضف فواتيرها في «المالية والفواتير» بالمشروع.</p>${commentBox('ملاحظة المدير:', note)}`],
+      returned: [`مطلوب تعديل الطلب المالي ${no} — ${title}`, `<p>مرحباً {name}،</p><p>أعاد <b>${esc(mgrName(req))}</b> الطلب المالي <b>${no}</b> ${SRC.L(r).forThe} «${esc(title)}» لتعديله:</p>${commentBox('المطلوب:', note)}<p>عدّله من «المالية والفواتير» في المشروع ثم أعد إرساله.</p>`],
+      rejected: [`رُفض الطلب المالي ${no} — ${title}`, `<p>مرحباً {name}،</p><p>رفض <b>${esc(mgrName(req))}</b> الطلب المالي <b>${no}</b> ${SRC.L(r).forThe} «${esc(title)}».</p>${commentBox('السبب:', note)}`]
     }[status];
     mailEmployee(r, msg[0], msg[1]).catch(() => {});
     res.json({ ...(await financePayload(r)), canEdit: false, messageAr: { approved: `اعتُمد ${no} — يمكن للمسؤول طلب القطع`, returned: `أُعيد ${no} للمسؤول للتعديل`, rejected: `رُفض ${no}` }[status] });
@@ -442,7 +443,7 @@ const financeDocument = (side) => async (req, res) => {
     const fr = await ProjectFinanceRequest.findOne({ where: { financeId: req.params.fid, requestId: r.requestId } });
     if (!fr) return bad(res, 404, 'Not found', 'الطلب المالي غير موجود');
     const { requests, invoices } = await loadFinance(r);
-    const html = DOC.renderFinanceRequest({ ...r.toJSON(), number: formatRequestNumber(r.requestNumber) }, financeJson(fr), { approvedBefore: r2(requests.filter(x => x.status === 'approved' && x.financeId !== fr.financeId).reduce((a, x) => a + Number(x.total), 0)), spent: r2(invoices.reduce((a, iv) => a + Number(iv.amount), 0)) });
+    const html = DOC.renderFinanceRequest({ ...r.toJSON(), number: SRC.noOf(r) }, financeJson(fr), { approvedBefore: r2(requests.filter(x => x.status === 'approved' && x.financeId !== fr.financeId).reduce((a, x) => a + Number(x.total), 0)), spent: r2(invoices.reduce((a, iv) => a + Number(iv.amount), 0)) });
     await send(req, res, html, `${pfrNo(fr.financeNumber)}.pdf`);
   } catch (err) { fail(res, 'financeDocument')(err); }
 };
@@ -458,19 +459,23 @@ const report = (side) => async (req, res) => {
       ProjectFollowUpEntry.findAll({ where: { requestId: r.requestId }, order: [['stepDate', 'ASC'], ['createdAt', 'ASC']] }),
       ProjectFollowUpFile.findAll({ where: { requestId: r.requestId } }),
       loadFinance(r),
-      ProjectHandover.findOne({ where: { requestId: r.requestId }, attributes: ['status', 'signedAt', 'receiverType', 'receiverName'] })
+      ProjectHandover.findOne({ where: { requestId: r.requestId }, attributes: ['status', 'signedAt', 'receiverType', 'receiverName', 'managerSignedAt'] })
     ]);
+    // A product's final file ends with its handover form (signed by the
+    // beneficiary, the section head and the manager).
+    const extraPages = SRC.isProduct(r) ? (await require('./projectHandoverController').pagesFor(r)).pages : [];
     const byId = new Map(files.map(f => [f.fileId, f]));
     const pic = (ids, limit = 8) => ids.map(id => byId.get(id)).filter(f => f && isImage(f)).slice(0, limit).map(f => ({ src: dataUri(f), name: f.name }));
     const other = (ids) => ids.map(id => byId.get(id)).filter(f => f && !isImage(f)).map(f => ({ name: f.name, size: f.size }));
-    const html = DOC.renderProjectReport({ ...r.toJSON(), handoverSignedAt: handover?.status === 'signed' ? handover.signedAt : null }, {
+    const html = DOC.renderProjectReport({ ...r.toJSON(), handoverSignedAt: handover?.status === 'signed' ? handover.signedAt : null, handoverManagerAt: handover?.managerSignedAt || null }, {
       entries: entries.map(e => ({ ...e.toJSON(), photos: pic((e.files || []).map(f => f.fileId)), docs: other((e.files || []).map(f => f.fileId)) })),
       requests: fin.requests.map(financeJson),
       invoices: fin.invoices.map(iv => ({ ...invoiceJson(iv), photos: pic((iv.files || []).map(f => f.fileId), 2), docs: other((iv.files || []).map(f => f.fileId)) })),
       summary: fin.summary,
-      number: formatRequestNumber(r.requestNumber)
+      number: SRC.noOf(r),
+      extraPages
     });
-    await send(req, res, html, `ملف المشروع ${formatRequestNumber(r.requestNumber)}.pdf`);
+    await send(req, res, html, `${SRC.L(r).file} ${SRC.noOf(r)}.pdf`);
   } catch (err) { fail(res, 'report')(err); }
 };
 exports.myReport = report('mine');

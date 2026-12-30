@@ -7,6 +7,7 @@ import { errorText } from '../TrainingKits/kitApi';
 import ProductRequestEditor from './ProductRequestEditor';
 import { PRODUCT_KIND } from './prKind';
 import { blankState, analyze, money } from './productModel';
+import ProductExecutionBoard from './ProductExecution';
 import '../TrainingKits/TrainingKits.css';
 import './Products.css';
 
@@ -22,6 +23,10 @@ const EmployeeProductRequests = ({ portalTarget, theme }) => {
   const [editing, setEditing] = useState(null); // full request object
   const [viewing, setViewing] = useState(null); // requestId
   const [creating, setCreating] = useState(false);
+  // «طلباتي» | «تنفيذ المنتجات» (the approved ones: steps, finance, handover)
+  const [view, setView] = useState('requests');
+  const [execTodo, setExecTodo] = useState(0);
+  const [execTotal, setExecTotal] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -34,6 +39,12 @@ const EmployeeProductRequests = ({ portalTarget, theme }) => {
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+  // Approved products (also those re-sent as a new version after approval).
+  useEffect(() => {
+    employeeApi.get('/product-executions/mine/count')
+      .then(({ data }) => { setExecTotal(data.total || 0); setExecTodo(data.active || 0); })
+      .catch(() => {});
+  }, [docs]);
 
   const openEditor = async (id) => {
     try {
@@ -89,8 +100,24 @@ const EmployeeProductRequests = ({ portalTarget, theme }) => {
 
   const newBtn = <button type="button" className="tk-btn primary" onClick={create} disabled={creating}>＋ {creating ? 'جارٍ الإنشاء…' : 'منتج جديد'}</button>;
 
+  const views = execTotal > 0 && (
+    <div className="pr-views" role="tablist" aria-label="عرض">
+      <button type="button" role="tab" aria-selected={view === 'requests'} className={view === 'requests' ? 'on' : ''} onClick={() => setView('requests')}>📝 طلباتي</button>
+      <button type="button" role="tab" aria-selected={view === 'exec'} className={view === 'exec' ? 'on' : ''} onClick={() => setView('exec')}>🛠 تنفيذ المنتجات المعتمدة {execTodo > 0 && <b>{execTodo}</b>}</button>
+    </div>
+  );
+  if (view === 'exec' && execTotal > 0) {
+    return (
+      <div className="tk" data-theme={theme} dir="rtl">
+        {views}
+        <ProductExecutionBoard api={employeeApi} mode="employee" theme={theme} onCount={setExecTodo} embedded />
+      </div>
+    );
+  }
+
   return (
     <div className="tk" data-theme={theme} dir="rtl">
+      {views}
       <div className="tk-tab-head">
         <div>
           <h3>🧩 إنشاء منتج</h3>

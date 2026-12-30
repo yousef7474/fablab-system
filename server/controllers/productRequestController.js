@@ -60,6 +60,9 @@ const flow = createReviewFlow({
     (data.attachments || []).forEach(f => { const row = byId.get(f.fileId); if (row) add(`المرفقات/${safeName(row.name)}`, row.content); });
   },
   onEvent,
+  // The manager's final approval starts the execution (تنفيذ المنتجات):
+  // the author documents it step by step, then the handover and final file.
+  onApproved: (o) => require('./productExecutionController').onApproved(o),
   // The author may edit a sent or approved request at any time and send it
   // again as a new version (with a note on what changed): it goes back to
   // the project manager, then the manager; the reviewers keep seeing the
@@ -77,7 +80,7 @@ const flow = createReviewFlow({
     logTag: 'product',
     zipName: 'product-request',
     notReady: 'اكتب اسم المنتج قبل الإرسال',
-    approvedNote: '<p>يمكن البدء في تصنيع المنتج وفق الخطة والتكلفة المعتمدة.</p>'
+    approvedNote: '<p>يمكن البدء في تصنيع المنتج وفق الخطة والتكلفة المعتمدة. وثّق التنفيذ خطوة بخطوة من «إنشاء منتج ← تنفيذ المنتجات»: الخطوات والصور، والطلبات المالية والفواتير، ثم الصورة النهائية ونموذج استلام المستفيد.</p>'
   }
 });
 
