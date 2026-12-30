@@ -11,6 +11,7 @@ import { WR_KIND } from '../Requests/workshop/wrKind';
 import { PRODUCT_KIND } from '../Products/prKind';
 import { MEETING_KIND } from '../Requests/meeting/mtKind';
 import { MEDIA_KIND } from '../Requests/media/mediaKind';
+import { FR_KIND } from '../Requests/finance/frKind';
 import MediaReview from '../Requests/media/MediaReview';
 import AssignedTasksBoard from '../Tasks/AssignedTasksBoard';
 import SupportReviewBoard from '../ProjectSupport/SupportReviewBoard';
@@ -38,6 +39,9 @@ const TYPES = [
   { key: 'kits', kind: KIT_KIND, label: 'الحقائب التدريبية', plural: 'الحقائب', none: 'لا توجد حقائب' },
   { key: 'plans', kind: PLAN_KIND, label: 'الخطط التنفيذية', plural: 'الخطط', none: 'لا توجد خطط' },
   { key: 'workshops', kind: WR_KIND, label: 'طلبات الورش', plural: 'طلبات الورش', none: 'لا توجد طلبات ورش' },
+  // The finance form of a workshop (issued from its kit, sent by the
+  // section head): she reviews it before the manager's final approval.
+  { key: 'finance', kind: FR_KIND, label: 'نماذج المالية للورش', plural: 'نماذج المالية', none: 'لا توجد نماذج مالية' },
   { key: 'products', kind: PRODUCT_KIND, label: 'طلبات المنتجات', plural: 'طلبات المنتجات', none: 'لا توجد طلبات منتجات' },
   { key: 'meetings', kind: MEETING_KIND, label: 'اللقاءات التقنية', plural: 'مقترحات اللقاءات', none: 'لا توجد مقترحات لقاءات' },
   // The design request has its own line: she approves the brief first,

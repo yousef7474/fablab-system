@@ -62,7 +62,7 @@ const extraFor = (kind) => (kind === WR_KIND ? madeWorkshop : undefined);
 // and may edit the human resources, then approves.
 const financePart = (theme) => ({
   title: '✏️ بنود المدير — التكلفة والتسعير، والتمويل والصرف',
-  note: 'عبّأ الموظف الطلب حتى «الضيافة والبنود الأخرى» — أو صدر تلقائيًا من نموذج المالية للحقيبة عند اعتماد طلب ورشة منها وتحويلها إلى ورشة (وفيه قيمة التسجيل وتاريخ الحاجة والمبررات من طلب الورشة). أكمل ما بقي من التسعير والتمويل، ولك تعديل بنود الموارد البشرية والضيافة بالكامل — ثم اعتمد الطلب: يُفتح طلب تصميم الإعلان المرفق به للمشرف العام على الإعلام.',
+  note: 'عبّأ الموظف الطلب حتى «الضيافة والبنود الأخرى» — أو صدر تلقائيًا من نموذج المالية للحقيبة عند اعتماد طلب ورشة منها وتحويلها إلى ورشة (وفيه قيمة التسجيل وتاريخ الحاجة والمبررات من طلب الورشة). أكمل ما بقي من التسعير والتمويل، ولك تعديل بنود الموارد البشرية والضيافة بالكامل — ثم اعتمد الطلب: يصبح طلب تصميم الإعلان جاهزًا لمنفذ الطلب، معبأً بتكلفة البرنامج المعتمدة، فيرسله إلى صفحة الإدارة.',
   missing: (data) => managerMissing(data).map(x => x.text),
   render: ({ doc, data, onDone }) => (
     <FinanceRequestEditor api={api} theme={theme} doc={{ ...doc, data }} onClose={onDone}
@@ -78,7 +78,7 @@ const Review = ({ kind, id, theme, onClose, onChanged }) => (kind === MEDIA_KIND
 
 const searchText = (kind, d) => `${d.title || ''} ${d.author?.name || ''} ${kind.fmtNo(d.number)}`.toLowerCase();
 
-// kind.managerOnly (طلبات الصرف): older requests still at pm_review wait for the manager too.
+// pm_review is the project manager's (also a workshop's finance form).
 const waitsForManager = (d, kind) => ['manager_review', 'brief_manager'].includes(d.status) || (!!kind?.managerOnly && d.status === 'pm_review');
 const MATCH = {
   approved: (d) => d.status === 'approved',

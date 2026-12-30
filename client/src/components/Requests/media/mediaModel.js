@@ -55,11 +55,11 @@ export const STATUS = {
   intake: { label: 'في صفحة الإدارة — بانتظار التحويل للإعلام', tone: 'violet', holder: 'صفحة الإدارة' },
   design: { label: 'لدى المشرف العام على الإعلام', tone: 'cyan', holder: 'المشرف العام على الإعلام' },
   admin_check: { label: 'التصميم النهائي لدى صفحة الإدارة', tone: 'violet', holder: 'صفحة الإدارة' },
-  employee_check: { label: 'بانتظار مراجعة منفذ الطلب', tone: 'amber', holder: 'منفذ الطلب' },
+  employee_check: { label: 'لدى منفذ الطلب للتأكد من التصميم', tone: 'amber', holder: 'منفذ الطلب' },
   pm_review: { label: 'لدى مسؤول إدارة المشاريع', tone: 'amber', holder: 'مسؤول إدارة المشاريع' },
   manager_review: { label: 'لدى المدير للاعتماد', tone: 'cyan', holder: 'المدير' },
   returned_employee: { label: 'معاد لمنفذ الطلب للتعديل', tone: 'red', holder: 'منفذ الطلب' },
-  approved: { label: 'معتمد', tone: 'mint', holder: '' }
+  approved: { label: 'معتمد — جاهز للنشر', tone: 'mint', holder: 'صفحة الإدارة' }
 };
 export const statusOf = (doc) => STATUS[doc?.status] || STATUS.draft;
 
@@ -69,7 +69,8 @@ export const STAGES = [
   { key: 'brief', label: 'الاعتماد المبدئي', icon: '📋', statuses: ['brief_pm', 'brief_manager'] },
   { key: 'intake', label: 'صفحة الإدارة', icon: '📥', statuses: ['intake'] },
   { key: 'designer', label: 'المشرف العام على الإعلام', icon: '🎨', statuses: ['design'] },
-  { key: 'check', label: 'مراجعة التصميم', icon: '👁', statuses: ['admin_check', 'employee_check'] },
+  { key: 'check', label: 'صفحة الإدارة', icon: '👁', statuses: ['admin_check'] },
+  { key: 'confirm', label: 'منفذ الطلب للتأكد', icon: '✍', statuses: ['employee_check'] },
   { key: 'pm', label: 'مسؤول إدارة المشاريع', icon: '📋', statuses: ['pm_review'] },
   { key: 'manager', label: 'المدير', icon: '✓', statuses: ['manager_review'] }
 ];
@@ -93,13 +94,13 @@ export const eventInfo = (e) => {
     case 'auto_forwarded': return { label: 'حُوّل مباشرة إلى المشرف العام على الإعلام — معتمد مع مصدره', icon: '📤', tone: 'violet' };
     case 'admin_returned': return { label: 'أعادت صفحة الإدارة الطلب لمنفذ الطلب لاستكمال بياناته', icon: '↩', tone: 'red' };
     case 'design_delivered': return { label: `سلّم التصميم النهائي — الإصدار ${e.designVersion}`, icon: '🎨', tone: 'violet' };
-    case 'design_approved': return { label: `اعتمدت صفحة الإدارة التصميم (الإصدار ${e.designVersion}) — أُرسل لمسؤول إدارة المشاريع`, icon: '✓', tone: 'mint' };
+    case 'design_approved': return { label: `اعتمدت صفحة الإدارة التصميم (الإصدار ${e.designVersion}) — ${e.statusAfter === 'pm_review' ? 'أُرسل لمسؤول إدارة المشاريع' : 'أُرسل لمنفذ الطلب للتأكد من صلاحيته'}`, icon: '✓', tone: 'mint' };
     case 'design_rejected': return { label: `أعادت صفحة الإدارة التصميم (الإصدار ${e.designVersion}) للمشرف للتعديل`, icon: '↩', tone: 'red' };
     case 'employee_approved_final': return { label: `اعتمد التصميم (الإصدار ${e.designVersion}) — الطلب معتمد مع الحقيبة التدريبية`, icon: '★', tone: 'mint' };
-    case 'employee_approved': return { label: `اعتمد التصميم (الإصدار ${e.designVersion}) وأرسله لمسؤول إدارة المشاريع`, icon: '✓', tone: 'mint' };
-    case 'employee_rejected': return { label: `رفض التصميم (الإصدار ${e.designVersion}) وأعاده للمصمم`, icon: '↩', tone: 'red' };
+    case 'employee_approved': return { label: `أكّد صلاحية التصميم (الإصدار ${e.designVersion}) وأرسله لمسؤول إدارة المشاريع`, icon: '✓', tone: 'mint' };
+    case 'employee_rejected': return { label: `رفض التصميم (الإصدار ${e.designVersion}) وأعاده للمشرف العام على الإعلام`, icon: '↩', tone: 'red' };
     case 'pm_approved': return { label: 'اعتماد مسؤول إدارة المشاريع — أُرسل للمدير', icon: '✓', tone: 'mint' };
-    case 'manager_approved': return { label: 'الاعتماد النهائي من المدير', icon: '★', tone: 'mint' };
+    case 'manager_approved': return { label: 'الاعتماد النهائي من المدير — عاد لصفحة الإدارة جاهزًا للنشر', icon: '★', tone: 'mint' };
     case 'pm_returned':
     case 'manager_returned':
       return { label: `${e.type === 'pm_returned' ? 'إعادة من مسؤول إدارة المشاريع' : 'إعادة من المدير'} ${e.returnTo === 'employee' ? 'إلى منفذ الطلب لتعديل البيانات' : 'إلى المشرف العام على الإعلام لتعديل التصميم'}`, icon: '↩', tone: 'red' };

@@ -19,12 +19,13 @@ const SHOW = (f, k) => {
 
 /**
  * A media design request for any of its roles:
- *   employee  — sees the line; edits when it is with them (and checks a
- *               delivered design on the old line, employee_check)
+ *   employee  — sees the line; edits when it is with them, and confirms
+ *               the design the admin page approved (employee_check →
+ *               PM, or back to the supervisor)
  *   designer  — the admin page (لوحة الإدارة): forwards a request to the
  *               media supervisor or returns it to the employee, reminds the
- *               supervisor, checks his final design (approve → PM, or back
- *               to him), and can upload a design on his behalf
+ *               supervisor, checks his final design (approve → the section
+ *               head, or back to him), and can upload a design on his behalf
  *   desk      — the media supervisor's link: uploads the final design and
  *               delivers it to the admin page (routes passed in `routes`)
  *   pm        — مسؤول إدارة المشاريع: the brief (approve → manager, or
@@ -178,15 +179,14 @@ const MediaReview = ({ api, role, routes, requestId, portalTarget, theme = 'dark
   const actionPanel = () => {
     if (!doc) return null;
     if (role === 'employee' && doc.status === 'employee_check') {
-      const withKit = !!doc.data?.source?.kitApproved;
       return (
         <section className="mr-act" aria-labelledby="mr-act-t">
-          <h3 id="mr-act-t">راجع التصميم — الإصدار {doc.designVersion}</h3>
-          <p className="tk-muted-s" style={{ margin: 0 }}>تحقق من كل التفاصيل (الاسم، التاريخ، الوقت، الأعمار، الرسوم، الصور). {withKit ? 'الطلب معتمد مع الحقيبة التدريبية، فاعتمادك للتصميم هو الخطوة الأخيرة' : 'اعتمادك يرسل الطلب إلى مسؤول إدارة المشاريع ثم المدير'}، والرفض يعيده للمصمم مع ملاحظاتك.</p>
+          <h3 id="mr-act-t">تأكد من صلاحية التصميم — الإصدار {doc.designVersion}</h3>
+          <p className="tk-muted-s" style={{ margin: 0 }}>راجعته صفحة الإدارة وأرسلته إليك. التصميم في تبويب «التصميم» — تحقق من كل التفاصيل (الاسم، التاريخ، الوقت، الأعمار، الرسوم، الصور). اعتمادك يرسل الطلب إلى مسؤول إدارة المشاريع ثم المدير، والرفض يعيده للمشرف العام على الإعلام مع ملاحظاتك.</p>
           <AutoArea rows={3} value={comment} onChange={setComment} placeholder="ملاحظاتك — مطلوبة عند الرفض، واختيارية عند الاعتماد" aria-label="ملاحظاتك على التصميم" />
           <div className="row">
-            <button type="button" className="tk-btn ok" disabled={busy} onClick={() => check('approve')}>{withKit ? '✓ اعتماد التصميم نهائيًا' : '✓ اعتماد التصميم وإرساله لمسؤول إدارة المشاريع'}</button>
-            <button type="button" className="tk-btn warn" disabled={busy} onClick={() => check('reject')}>↩ رفض وإعادته للمصمم مع الملاحظات</button>
+            <button type="button" className="tk-btn ok" disabled={busy} onClick={() => check('approve')}>✓ التصميم صالح — إرساله لمسؤول إدارة المشاريع</button>
+            <button type="button" className="tk-btn warn" disabled={busy} onClick={() => check('reject')}>↩ رفض وإعادته للمشرف مع الملاحظات</button>
           </div>
         </section>
       );
@@ -224,10 +224,10 @@ const MediaReview = ({ api, role, routes, requestId, portalTarget, theme = 'dark
       return (
         <section className="mr-act" aria-labelledby="mr-act-t">
           <h3 id="mr-act-t">راجع التصميم النهائي — الإصدار {doc.designVersion}</h3>
-          <p className="tk-muted-s" style={{ margin: 0 }}>التصميم في تبويب «التصميم». تحقق من كل التفاصيل (الاسم، التاريخ، الوقت، الأعمار، الرسوم، الصور). اعتمادك يرسله إلى مسؤول إدارة المشاريع ثم المدير، والإعادة ترجعه للمشرف مع ملاحظاتك.</p>
+          <p className="tk-muted-s" style={{ margin: 0 }}>التصميم في تبويب «التصميم». تحقق من كل التفاصيل (الاسم، التاريخ، الوقت، الأعمار، الرسوم، الصور). اعتمادك يرسله إلى منفذ الطلب (مسؤول القسم) للتأكد من صلاحيته، ثم مسؤول إدارة المشاريع ثم المدير. الإعادة ترجعه للمشرف مع ملاحظاتك.</p>
           <AutoArea rows={3} value={comment} onChange={setComment} placeholder="ملاحظاتك — مطلوبة عند الإعادة" aria-label="ملاحظاتك على التصميم" />
           <div className="row">
-            <button type="button" className="tk-btn ok" disabled={busy} onClick={() => checkDesign('approve')}>✓ اعتماد وإرسال لمسؤول إدارة المشاريع</button>
+            <button type="button" className="tk-btn ok" disabled={busy} onClick={() => checkDesign('approve')}>✓ اعتماد وإرسال لمنفذ الطلب للتأكد</button>
             <button type="button" className="tk-btn warn" disabled={busy} onClick={() => checkDesign('return')}>↩ إعادة للمشرف للتعديل</button>
           </div>
         </section>

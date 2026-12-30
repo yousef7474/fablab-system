@@ -63,6 +63,9 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
   const doc = docIn || {};
   const [ownData, setData] = useState(() => normalize(embedded ? embed.data : doc.data));
   const data = embedded ? embed.data : ownData;
+  // Issued from a workshop request (the kit's finance form): the section
+  // head sends it to the project manager, then the manager approves it.
+  const viaPm = !embedded && data?.source?.kind === 'workshop';
   const [save, setSave] = useState({ state: 'idle', at: null });
   const [hints, setHints] = useState(() => { try { return localStorage.getItem(HINTS_KEY) !== '0'; } catch { return true; } });
   const [active, setActive] = useState('fr-s-header');
@@ -332,7 +335,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
     try {
       if (!(await persist())) throw new Error('save');
       const { data: updated } = await api.post(R.submit(id), { note: note.trim() });
-      toast.success(`أُرسل طلب الصرف إلى المدير — الإصدار ${updated.currentVersion}`);
+      toast.success(`أُرسل طلب الصرف إلى ${viaPm ? 'مسؤول إدارة المشاريع' : 'المدير'} — الإصدار ${updated.currentVersion}`);
       setSubmitOpen(false);
       onSubmitted?.(updated);
     } catch (err) {
@@ -670,7 +673,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
     const fee = mediaFromFinance(data).cost;
     return (
       <section className="tk-sec" id="fr-s-ad">
-        {secHead('6', 'طلب تصميم الإعلان', 'هل يحتاج البرنامج إعلانًا؟ إن احتاج، عبّئ طلب التصميم هنا — عند اعتماد المدير لطلب الصرف يُرسل مباشرة إلى المشرف العام على الإعلام لتنفيذ التصميم، بتكلفة البرنامج المعتمدة.', 'ad')}
+        {secHead('6', 'طلب تصميم الإعلان', 'هل يحتاج البرنامج إعلانًا؟ إن احتاج، عبّئ طلب التصميم هنا — عند اعتماد المدير لطلب الصرف يصبح طلب التصميم جاهزًا لك، مرتبطًا به ومعبأً بتكلفة البرنامج المعتمدة، فتراجعه وترسله إلى صفحة الإدارة.', 'ad')}
         <div className="tk-panel">
           <span className="tk-lbl" id="fr-ad-wanted-lbl">هل يحتاج البرنامج إعلانًا؟ <span className="tk-req" aria-hidden="true">*</span></span>
           <div className="fr-ad-pick" id="fr-ad-wanted" role="radiogroup" aria-labelledby="fr-ad-wanted-lbl">
@@ -683,7 +686,7 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
           {ad.wanted === 'yes' && (
             <div className="tk-note cyan fr-ad-path">
               <span className="tk-note-ico">🧭</span>
-              <div><b>مسار الطلب</b>اعتماد المدير لطلب الصرف ← المشرف العام على الإعلام (التصميم) ← صفحة الإدارة ← مسؤول إدارة المشاريع ← المدير. تتابعه من «الطلبات ← طلبات التصميم».</div>
+              <div><b>مسار الطلب</b>اعتماد طلب الصرف نهائيًا ← طلب التصميم جاهز لك فترسله ← صفحة الإدارة ← المشرف العام على الإعلام (التصميم) ← صفحة الإدارة ← أنت للتأكد من صلاحيته ← مسؤول إدارة المشاريع ← المدير ← صفحة الإدارة (جاهز للنشر). تتابعه من «الطلبات ← طلبات التصميم».</div>
             </div>
           )}
         </div>
@@ -801,6 +804,9 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
           </div>
         )}
         {embedded && locked && <div className="tk-wrap"><div className="tk-note cyan"><span className="tk-note-ico">🔒</span><div><b>الحقيبة قيد المراجعة</b>النموذج للاطلاع فقط.</div></div></div>}
+        {ownRequest && viaPm && doc.status === 'draft' && (
+          <div className="tk-wrap"><div className="tk-note cyan"><span className="tk-note-ico">🧾</span><div><b>نموذج المالية للورشة</b>صدر من الحقيبة {data.source?.kitNo || ''} عند اعتماد طلب الورشة {data.source?.wrNo || ''} ومعبأ ببياناتها. راجعه ثم أرسله إلى مسؤول إدارة المشاريع، ثم يعتمده المدير نهائيًا — وبعد اعتماده يصبح طلب التصميم جاهزًا لك.</div></div></div>
+        )}
         {ownRequest && (returnedFrom || locked) && (
           <div className="tk-wrap" style={{ display: 'grid', gap: 10 }}>
             {returnedFrom && (
@@ -813,9 +819,11 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
                 </div>
               </div>
             )}
-            {locked && doc.status !== 'approved' && <div className="tk-note cyan"><span className="tk-note-ico">🔒</span><div><b>الطلب عند المدير للمراجعة</b>يكمل المدير التسعير والتمويل والصرف ثم يعتمده. لا يمكن تعديله حتى يصدر القرار.</div></div>}
+            {locked && doc.status !== 'approved' && (doc.status === 'pm_review'
+              ? <div className="tk-note cyan"><span className="tk-note-ico">🔒</span><div><b>الطلب عند مسؤول إدارة المشاريع للمراجعة</b>بعد اعتمادها يصل إلى المدير ليكمل التسعير والتمويل والصرف ويعتمده نهائيًا. لا يمكن تعديله حتى يصدر القرار.</div></div>
+              : <div className="tk-note cyan"><span className="tk-note-ico">🔒</span><div><b>الطلب عند المدير للمراجعة</b>يكمل المدير التسعير والتمويل والصرف ثم يعتمده. لا يمكن تعديله حتى يصدر القرار.</div></div>)}
             {doc.status === 'approved' && <div className="tk-note mint"><span className="tk-note-ico">✓</span><div><b>اعتمد المدير الطلب</b>{data.ad.wanted === 'yes'
-              ? 'وأُرسل «طلب تصميم الإعلان» المرفق به مباشرة إلى المشرف العام على الإعلام — تابعه من «الطلبات ← طلبات التصميم».'
+              ? 'وأصبح «طلب التصميم» جاهزًا لك في «الطلبات ← طلبات التصميم»: مرتبط بهذا الطلب ومعبأ ببياناته وتكلفته المعتمدة — راجعه وأرسله إلى صفحة الإدارة.'
               : 'يمكنك ربطه بطلب تصميم: عند تعبئة طلب التصميم اختر «طلب صرف معتمد» فتُؤخذ منه تكلفة البرنامج وبياناته.'}</div></div>}
           </div>
         )}
@@ -862,8 +870,10 @@ const FinanceRequestEditor = ({ api, doc: docIn, portalTarget, theme = 'dark', o
         {submitOpen && (
           <Modal onClose={() => !sending && setSubmitOpen(false)} labelledBy="fr-submit-title">
             <h3 id="fr-submit-title">{resubmission ? `إعادة إرسال طلب الصرف — الإصدار ${doc.currentVersion + 1}` : 'إرسال طلب الصرف للمراجعة'}</h3>
-            <p>يُرسل طلب الصرف لـ«{h.title}» (تكلفة البرنامج <b>{money(C.cost)} ر.س</b>) إلى <b>المدير مباشرة</b>: يحدد التسعير والتمويل والصرف، وله تعديل الموارد البشرية والضيافة، ثم يعتمده ويطبعه ويوقّعه. لا يمكن تعديله أثناء المراجعة.</p>
-            {data.ad.wanted === 'yes' && <p>📣 ومعه <b>طلب تصميم الإعلان</b>: عند اعتماد المدير يُرسل مباشرة إلى المشرف العام على الإعلام.</p>}
+            {viaPm
+              ? <p>يُرسل نموذج المالية لـ«{h.title}» (تكلفة البرنامج <b>{money(C.cost)} ر.س</b>) إلى <b>مسؤول إدارة المشاريع</b> للمراجعة، ثم إلى <b>المدير</b>: يحدد التسعير والتمويل والصرف، وله تعديل الموارد البشرية والضيافة، ثم يعتمده نهائيًا. لا يمكن تعديله أثناء المراجعة.</p>
+              : <p>يُرسل طلب الصرف لـ«{h.title}» (تكلفة البرنامج <b>{money(C.cost)} ر.س</b>) إلى <b>المدير مباشرة</b>: يحدد التسعير والتمويل والصرف، وله تعديل الموارد البشرية والضيافة، ثم يعتمده ويطبعه ويوقّعه. لا يمكن تعديله أثناء المراجعة.</p>}
+            {data.ad.wanted === 'yes' && <p>📣 ومعه <b>طلب تصميم الإعلان</b>: عند الاعتماد النهائي يصبح طلب التصميم جاهزًا لك معبأً بتكلفة البرنامج، فترسله إلى صفحة الإدارة.</p>}
             <div className="tk-stat-row">
               <b>{A.pct}%</b>
               <div>

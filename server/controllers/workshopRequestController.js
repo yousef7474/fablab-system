@@ -5,10 +5,12 @@
 // workshops system. See reviewFlow.js.
 //
 // The manager's approval — when the kit becomes a workshop — also issues
-// the kit's finance form as a financial request straight to the manager
-// (issueFinance below): the manager approves it (and may edit the human
-// resources), and its approval opens the design request from the kit's
-// media form for the media supervisor (financialRequestController.onApproved).
+// the kit's finance form as a financial request (issueFinance below): a
+// draft for the section head, filled in from the kit and the workshop,
+// which they check and send — project manager, then manager (who may edit
+// the human resources). Its approval makes the design request from the
+// kit's media form, a draft the section head sends to the admin page
+// (financialRequestController.onApproved).
 // A request only sent (still in review, returned, deleted) issues nothing.
 const { literal } = require('sequelize');
 const { WorkshopRequest, WorkshopRequestVersion, WorkshopRequestFile, TrainingKit, TrainingKitVersion, TrainingKitFile, Workshop, FinancialRequest, FinancialRequestFile, Employee, Settings, sequelize } = require('../models');
@@ -17,7 +19,7 @@ const { fmtReqNo } = require('../utils/financialRequestDoc');
 const { financeMissing } = require('../utils/trainingKitForms');
 const { itemsFromKit } = require('../utils/workshopObjectives');
 const { goalAxes } = require('../utils/objectiveCheck');
-const { createReviewFlow } = require('./reviewFlow');
+const { createReviewFlow, sendMail, esc } = require('./reviewFlow');
 const financeFlow = require('./financialRequestController');
 
 const has = (v) => String(v == null ? '' : v).trim() !== '';
@@ -182,6 +184,7 @@ const issueFinance = async ({ doc, data: wrData, employee, transaction }) => {
   const fr = await financeFlow._issue({
     employeeId: doc.employeeId,
     data: issued,
+    asDraft: true,
     note: `صدر تلقائيًا عند اعتماد طلب الورشة ${wrNo} من الحقيبة ${kitNo} وإنشاء الورشة.`,
     actorName: employee?.name || '',
     issuedVia: `طلب الورشة ${wrNo}`,
@@ -204,6 +207,14 @@ const issueFinance = async ({ doc, data: wrData, employee, transaction }) => {
     }
   });
   await doc.update({ financeRequest: { id: fr.requestId, no: fmtReqNo(fr.requestNumber) } }, { transaction });
+  // The section head checks and sends it: an email once the approval is saved.
+  const who = await Employee.findByPk(doc.employeeId, { attributes: ['name', 'email'], transaction });
+  transaction.afterCommit(() => {
+    if (!who?.email) return;
+    sendMail('طلبات الصرف المالي', who.email, `نموذج المالية لورشة «${title}» جاهز للإرسال`.slice(0, 200),
+      `<p>مرحباً ${esc(who.name || '')}،</p><p>اعتُمد طلب الورشة ${wrNo} وأُنشئت الورشة، وصدر <b>نموذج المالية</b> (${fmtReqNo(fr.requestNumber)}) من الحقيبة ${kitNo} معبأً ببيانات الورشة.</p>
+       <p>افتح «الطلبات ← طلبات الصرف» في لوحة الموظف: راجعه ثم أرسله إلى مسؤول إدارة المشاريع، ثم يعتمده المدير. بعد اعتماده يصبح طلب التصميم جاهزًا لك.</p>`);
+  });
 };
 
 // The manager's approval creates the workshop from the approved version,
@@ -264,7 +275,7 @@ const onApproved = async ({ doc, version, reviewer, transaction }) => {
     createdById: reviewer.id
   }, { transaction });
   await doc.update({ workshopId: workshop.workshopId }, { transaction });
-  // The kit is now a workshop: its finance form goes to the manager.
+  // The kit is now a workshop: its finance form, a draft for the section head.
   const author = await Employee.findByPk(doc.employeeId, { attributes: ['employeeId', 'name'], transaction });
   await issueFinance({ doc, data: d, employee: author, transaction });
 };

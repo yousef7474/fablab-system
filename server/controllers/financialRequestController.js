@@ -4,11 +4,14 @@
 // request («طلب تصميم الإعلان», data.ad), and sends it straight to the
 // manager (no project manager stage), who fills «التكلفة والتسعير» and
 // «التمويل والصرف», may edit the human resources and hospitality fully,
-// then approves, prints and signs it. On approval the design request goes
-// straight to the media supervisor (mediaRequestController.createApprovedDesign).
-// A training kit's finance form is issued here automatically when a
-// workshop request is sent from the kit (workshopRequestController
-// issueFinance → _issue; data.source.kind 'workshop').
+// then approves, prints and signs it.
+// A training kit's finance form is issued here when the kit becomes a
+// workshop (workshopRequestController issueFinance → _issue, asDraft;
+// data.source.kind 'workshop'): a draft the section head checks and sends
+// to the project manager, then the manager approves it.
+// On approval the design request is made from data.ad, filled in with the
+// approved programme cost, as a draft for the section head to send to the
+// admin page (mediaRequestController.createApprovedDesign).
 // See reviewFlow.js (managerOnly, managerEdit).
 const { FinancialRequestVersion, FinancialRequest, FinancialRequestFile } = require('../models');
 const { renderFinanceDocument, fmtReqNo, managerMissing, computeFinance, feeText } = require('../utils/financialRequestDoc');
@@ -45,11 +48,10 @@ const checkSubmit = async (d) => {
   return { status: 400, message: 'The advertisement part is incomplete', messageAr: `أكمل «طلب تصميم الإعلان» قبل الإرسال: ${miss.slice(0, 4).join('، ')}${miss.length > 4 ? '…' : ''}` };
 };
 
-// On the manager's approval: the design request, approved with the
-// financial request, straight to the media supervisor. One issued from a
-// workshop request may still lack the workshop's times: its design
-// request is made anyway and waits as a draft for the employee to complete
-// (createApprovedDesign).
+// On the manager's approval: the design request, made from the financial
+// request (cost = the approved registration fee), as a draft its author
+// checks — and completes (a workshop's times may be missing) — then sends
+// to the admin page (createApprovedDesign).
 const fromWorkshop = (data) => data?.source?.kind === 'workshop';
 const onApproved = async ({ doc, version, reviewer, transaction }) => {
   const data = version?.data || doc.data || {};
@@ -95,7 +97,10 @@ const flow = createReviewFlow({
   titleOf,
   fileIdsOf,
   validData: (data) => !!data.header && Array.isArray(data.projects),
-  managerOnly: true,
+  // Issued from a workshop request (the kit's finance form): through the
+  // project manager first. The others go straight to the manager.
+  managerOnly: (data) => data?.source?.kind !== 'workshop',
+  pmScopeSql: `"FinancialRequest"."data"#>>'{source,kind}' = 'workshop'`,
   managerEdit: { keys: ['staff', 'hospitality', 'pricing', 'funding'], check: managerMissing },
   checkSubmit,
   onApproved,
@@ -124,7 +129,7 @@ const flow = createReviewFlow({
     notReady: 'اكتب اسم البرنامج أو النشاط قبل الإرسال',
     managerEditNote: 'يعبّئ المدير «التكلفة والتسعير» و«التمويل والصرف» (ما لم يُعبّأ منها)، ويمكنه تعديل بنود الموارد البشرية والضيافة، ثم يعتمد الطلب.',
     approvedNote: (d) => `<p>يطبع المدير الطلب ويوقّعه ويختمه، ثم يُحال إلى الإدارة المالية للصرف.</p>${d.data?.ad?.wanted === 'yes'
-      ? '<p>وأُرسل «طلب تصميم الإعلان» المرفق به مباشرة إلى المشرف العام على الإعلام لتنفيذ التصميم، بتكلفة البرنامج المعتمدة — تابعه من «الطلبات ← طلبات التصميم».</p>'
+      ? '<p>وأصبح «طلب التصميم» جاهزًا في «الطلبات ← طلبات التصميم»: مرتبط بطلب الصرف ومعبأ ببيانات البرنامج وتكلفته المعتمدة — راجعه وأكمل ما ينقصه ثم أرسله إلى صفحة الإدارة.</p>'
       : '<p>يمكنك ربطه بطلب تصميم: عند تعبئة طلب التصميم اختر هذا الطلب، فتُؤخذ منه تكلفة البرنامج وبياناته.</p>'}`
   }
 });

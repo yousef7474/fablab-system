@@ -19,9 +19,10 @@ const MATCH = {
   all: () => true
 };
 const EMPTY = {
-  intake: ['لا توجد فرص تصميم جديدة', 'يصل الطلب هنا بعد اعتماد المدير (أو مباشرة إن كان معتمدًا مع حقيبة تدريبية)، مع بريد تذكير.'],
+  intake: ['لا توجد فرص تصميم جديدة', 'يصل الطلب هنا حين يرسله مسؤول القسم بعد الاعتماد النهائي لنموذج المالية (مرتبطًا به ومعبأً بتكلفته)، أو بعد اعتماد المدير المبدئي، مع بريد تذكير.'],
   design: ['لا توجد طلبات لدى المشرف العام على الإعلام', ''],
-  check: ['لا توجد تصاميم بانتظار مراجعتك', 'يعود الطلب هنا فور رفع المشرف التصميم النهائي.']
+  check: ['لا توجد تصاميم بانتظار مراجعتك', 'يعود الطلب هنا فور رفع المشرف التصميم النهائي.'],
+  approved: ['لا توجد تصاميم جاهزة للنشر', 'يعود الطلب هنا بعد الاعتماد النهائي من المدير، جاهزًا للنشر على وسائل التواصل الاجتماعي.']
 };
 const searchText = (x) => `${x.title || ''} ${x.author?.name || ''} ${MEDIA_KIND.fmtNo(x.number)}`.toLowerCase();
 const deskUrl = (token) => `${window.location.origin}/media-desk/${token}`;
@@ -85,10 +86,12 @@ const FlowSettings = ({ onClose }) => {
 };
 
 // Admin dashboard tab «طلبات التصميم» — the admin page of the design line.
-// A request arrives after the manager approves it (or straight away when
-// it was approved with its training kit); the admin forwards it to the
-// media supervisor (email + his link), then checks the final design he
-// uploads: approve → project manager → manager, or back to him.
+// A request arrives when the section head sends it (linked to an approved
+// financial request, or after the manager's approval of the brief); the
+// admin forwards it to the media supervisor (email + his link), then checks
+// the final design he uploads: approve → the same section head confirms it
+// → project manager → manager → back here, ready for social media; or back
+// to him. Old requests can be deleted here (soft delete).
 const MediaDesignQueue = () => {
   const theme = useHostTheme();
   const [items, setItems] = useState([]);
@@ -116,6 +119,17 @@ const MediaDesignQueue = () => {
   useEffect(() => { checkSettings(); }, [checkSettings]);
   const closeSettings = useCallback(() => { setSettingsOpen(false); checkSettings(); }, [checkSettings]);
 
+  const remove = async (x) => {
+    if (!window.confirm(`حذف طلب التصميم ${MEDIA_KIND.fmtNo(x.number)} «${x.title || 'بلا عنوان'}»؟ يختفي من كل الصفحات (الموظف، الإعلام، إدارة المشاريع، المدير).`)) return;
+    try {
+      await api.delete(R.kit(x.id));
+      toast.success('حُذف طلب التصميم');
+      load();
+    } catch (err) {
+      toast.error(errorText(err, 'تعذّر حذف الطلب'));
+    }
+  };
+
   const counts = useMemo(() => Object.fromEntries(Object.keys(MATCH).map(k => [k, items.filter(MATCH[k]).length])), [items]);
   const q = search.trim().toLowerCase();
   const shown = items.filter(x => MATCH[filter](x) && (!q || searchText(x).includes(q)));
@@ -125,7 +139,7 @@ const MediaDesignQueue = () => {
       <div className="tk-tab-head">
         <div>
           <h3>📣 طلبات التصميم</h3>
-          <p>تصل هنا طلبات تصميم الإعلانات بعد اعتماد المدير (أو مباشرة إن كانت معتمدة مع الحقيبة التدريبية). اطّلع على الطلب ثم حوّله إلى المشرف العام على الإعلام؛ يرفع التصميم النهائي من رابطه الخاص فيعود إليك للمراجعة، ثم يُرسل لمسؤول إدارة المشاريع ثم المدير للاعتماد النهائي.</p>
+          <p>يرسل مسؤول القسم طلب التصميم بعد الاعتماد النهائي لنموذج المالية (مرتبطًا به ومعبأً بتكلفة البرنامج). اطّلع عليه ثم حوّله إلى المشرف العام على الإعلام؛ يرفع التصميم من صفحته أو رابطه الخاص فيعود إليك للمراجعة، ثم تُرسله لمسؤول القسم للتأكد من صلاحيته، فيُرسله لمسؤول إدارة المشاريع ثم المدير. بعد الاعتماد النهائي يعود هنا في «جاهزة للنشر».</p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <input className="tk-in" style={{ maxWidth: 260 }} placeholder="بحث بالنشاط أو الموظف أو الرقم…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="بحث" />
@@ -142,15 +156,25 @@ const MediaDesignQueue = () => {
         { key: 'intake', label: 'فرص تصميم جديدة', count: counts.intake },
         { key: 'design', label: 'لدى المشرف العام على الإعلام', count: counts.design },
         { key: 'check', label: 'تصاميم بانتظار مراجعتي', count: counts.check },
-        { key: 'review', label: 'لدى الاعتماد أو المنفذ', count: counts.review },
-        { key: 'approved', label: 'المعتمدة', count: counts.approved },
+        { key: 'review', label: 'لدى منفذ الطلب أو الاعتماد', count: counts.review },
+        { key: 'approved', label: '✓ جاهزة للنشر', count: counts.approved },
         { key: 'all', label: 'الكل', count: counts.all }
       ]} />
       {loading ? <div className="tk-doc-loading">جارٍ التحميل…</div> : (
-        <KitList kits={shown} kind={MEDIA_KIND} showAuthor onOpen={(x) => setOpen(x.id)} empty={{
+        <>
+        {filter === 'approved' && shown.length > 0 && (
+          <div className="tk-note mint" style={{ marginBottom: 12 }}>
+            <span className="tk-note-ico">📣</span>
+            <div><b>معتمدة نهائيًا من المدير — جاهزة للنشر على وسائل التواصل الاجتماعي</b>افتح الطلب لتنزيل التصميم النهائي المعتمد.</div>
+          </div>
+        )}
+        <KitList kits={shown} kind={MEDIA_KIND} showAuthor onOpen={(x) => setOpen(x.id)}
+          cardAction={(x) => <button type="button" className="tk-btn sm ghost icon tk-card-del" onClick={() => remove(x)} aria-label={`حذف «${x.title || 'بلا عنوان'}»`} title="حذف طلب التصميم">🗑</button>}
+          empty={{
           title: (EMPTY[filter] || ['لا توجد طلبات هنا'])[0],
           text: (EMPTY[filter] || [])[1] || ''
         }} />
+        </>
       )}
       {open && <MediaReview api={api} role="designer" requestId={open} theme={theme} onClose={() => { setOpen(null); load(); }} onChanged={load} />}
       {settingsOpen && <div className="tk" data-theme={theme} dir="rtl"><FlowSettings onClose={closeSettings} /></div>}

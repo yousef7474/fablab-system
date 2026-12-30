@@ -2,18 +2,20 @@
 // line, separate from the kits' review flow.
 //
 //   draft ──employee sends──▶ brief_pm ──PM──▶ brief_manager ──manager──▶ intake
-//     (a request approved with its training kit or its financial request
-//     goes straight to design — createApprovedDesign below)
+//     (linked to an approved financial request — the one made from it on
+//     approval, createApprovedDesign below, or picked in the form — the
+//     brief was approved with it: draft ──employee sends──▶ intake)
 //   intake (admin page, reminder email) ──forward──▶ design (the media
 //     supervisor's link /media-desk/:token, email) ──delivers vN──▶ admin_check
-//   admin_check ──admin approves──▶ pm_review ──PM──▶ manager_review ──manager──▶ approved
+//   admin_check ──admin approves──▶ employee_check (the same section head
+//     confirms it) ──▶ pm_review ──PM──▶ manager_review ──manager──▶ approved
+//     (back on the admin page: approved, ready for social media)
 //   admin_check ──admin returns (notes)──▶ design
+//   employee_check ──employee rejects (notes)──▶ design
 //   brief_* / intake ──return (notes)──▶ returned_employee ──employee re-sends──▶ brief_pm
 //     (or intake once the manager approved the brief)
 //   pm_review / manager_review ──return to the designer──▶ design, or to the
 //     employee ──▶ returned_employee
-//   employee_check — the old line (designer → employee check), kept for
-//     requests sent before it changed.
 //
 // Every step is a MediaRequestEvent (who, when, note, design version,
 // files) — the whole line, visible to the employee, the admin page, the
@@ -404,12 +406,14 @@ exports.mySubmit = async (req, res) => {
     const note = String(req.body?.note || '').trim();
     const resend = d.status === 'returned_employee' || (await MediaRequestEvent.count({ where: { requestId: d.requestId } })) > 0;
     if (resend && !note) return bad(res, 400, 'Describe what you changed', 'اكتب ما الذي عدّلته في الطلب قبل إعادة إرساله');
-    const withKit = !!d.data?.source?.kitApproved;
-    // Approved with a training kit or a financial request: the brief was
-    // approved with it — straight to the media supervisor.
-    const approvedWith = withKit || !!d.data?.source?.financeApproved;
+    const src = d.data?.source || {};
+    const withKit = !!src.kitApproved;
+    // Linked to an approved financial request (made from it, or picked in
+    // the form — applyFinance checked it is approved) or an approved kit:
+    // the brief was approved with it — straight to the admin page.
+    const approvedWith = withKit || !!src.financeApproved || !!src.financeId;
     const briefOk = approvedWith || (await MediaRequestEvent.count({ where: { requestId: d.requestId, type: 'brief_manager_approved' } })) > 0;
-    const to = approvedWith ? 'design' : briefOk ? 'intake' : 'brief_pm';
+    const to = briefOk ? 'intake' : 'brief_pm';
     const pm = to === 'brief_pm' ? await pmEmployee() : null;
     if (to === 'brief_pm' && !pm) return bad(res, 409, 'No project manager is set', 'لم يُحدَّد مسؤول إدارة المشاريع بعد — تواصل مع المدير', { code: 'NO_PM' });
     const type = resend ? 'resubmitted' : 'submitted';
@@ -419,27 +423,23 @@ exports.mySubmit = async (req, res) => {
         type, actorRole: 'employee', actorName: req.employee.name, actorId: req.employee.employeeId,
         note: note || null, data: d.data, statusAfter: to
       }, transaction);
-      if (to === 'design') {
-        await addEvent(d, { type: 'auto_forwarded', actorRole: 'employee', actorName: req.employee.name, actorId: req.employee.employeeId, note: approvedNote(d.data?.source), statusAfter: 'design' }, transaction);
-      }
-      await d.update({ status: to, submittedAt: new Date(), lastNote: note || null, lastEventType: to === 'design' ? 'auto_forwarded' : type, ...(to === 'design' && !d.forwardedAt ? { forwardedAt: new Date() } : {}) }, { transaction });
+      await d.update({ status: to, submittedAt: new Date(), lastNote: note || null, lastEventType: type }, { transaction });
     });
     const name = d.title || 'طلب تصميم';
-    if (to === 'design') {
-      mailSupervisor(d, { note: [approvedNote(d.data?.source), note].filter(Boolean).join('\n') });
-    } else if (to === 'brief_pm') {
+    if (to === 'brief_pm') {
       sendMail(pm.email, `طلب تصميم إعلان للاعتماد — ${name}`,
         `<p>مرحباً ${esc(pm.name)}،</p><p>أرسل <b>${esc(req.employee.name)}</b> طلب تصميم الإعلان <b>«${esc(name)}»</b> (${fmtMediaNo(d.requestNumber)}) لاعتمادك قبل تحويله لفريق الإعلام.</p>
          ${commentBox('ملاحظة:', note)}<p>افتحي «لوحة إدارة المشاريع» ← «طلبات التصميم».</p>`);
       notify(['pm'], 'media_submitted', `${req.employee.name} أرسل طلب تصميم إعلان للاعتماد — ${name}`, d, note, req.employee.name);
     } else {
-      mailIntake(d, withKit ? 'معتمد مع الحقيبة التدريبية' : 'بعد اعتماد المدير وتعديل منفذ الطلب');
+      mailIntake(d, approvedWith ? approvedNote(d.data?.source) : 'بعد اعتماد المدير وتعديل منفذ الطلب');
     }
     res.json(await full(d));
   } catch (err) { fail(res, 'mySubmit')(err); }
 };
 
-// The employee checks the delivered design: approve → PM, reject → designer.
+// The section head confirms the design the admin page approved: approve →
+// the project manager, reject (notes) → back to the media supervisor.
 exports.myCheck = async (req, res) => {
   try {
     const d = await MediaRequest.findOne({ where: { requestId: req.params.id, employeeId: req.employee.employeeId }, include: [withAuthor] });
@@ -449,26 +449,29 @@ exports.myCheck = async (req, res) => {
     if (!approve && req.body?.decision !== 'reject') return bad(res, 400, 'Choose approve or reject', 'اختر اعتماد التصميم أو رفضه');
     const comment = String(req.body?.comment || '').trim();
     if (!approve && !comment) return bad(res, 400, 'Write what needs changing', 'اكتب الملاحظات المطلوب تعديلها في التصميم');
-    // A request sent from an approved training kit was approved with the
-    // kit: the employee's acceptance of the design is the last step.
-    const withKit = !!d.data?.source?.kitApproved;
-    const pm = approve && !withKit ? await pmEmployee() : null;
-    if (approve && !withKit && !pm) return bad(res, 409, 'No project manager is set', 'لم يُحدَّد مسؤول إدارة المشاريع بعد — تواصل مع المدير', { code: 'NO_PM' });
-    const to = approve ? (withKit ? 'approved' : 'pm_review') : 'design';
-    const type = approve ? (withKit ? 'employee_approved_final' : 'employee_approved') : 'employee_rejected';
+    const pm = approve ? await pmEmployee() : null;
+    if (approve && !pm) return bad(res, 409, 'No project manager is set', 'لم يُحدَّد مسؤول إدارة المشاريع بعد — تواصل مع المدير', { code: 'NO_PM' });
+    const to = approve ? 'pm_review' : 'design';
+    const type = approve ? 'employee_approved' : 'employee_rejected';
     await sequelize.transaction(async (transaction) => {
       await lockRequest(d.requestId, transaction);
       await addEvent(d, {
         type, actorRole: 'employee', actorName: req.employee.name, actorId: req.employee.employeeId,
         note: comment || null, designVersion: d.designVersion, statusAfter: to
       }, transaction);
-      await d.update({ status: to, lastNote: comment || null, lastEventType: type, ...(to === 'approved' ? { approvedAt: new Date() } : {}) }, { transaction });
+      await d.update({ status: to, lastNote: comment || null, lastEventType: type }, { transaction });
     });
-    if (approve && !withKit) {
-      const name = d.title || 'طلب تصميم';
-      sendMail(pm.email, `طلب تصميم للمراجعة — ${name}`,
-        `<p>مرحباً ${esc(pm.name)}،</p><p>اعتمد <b>${esc(req.employee.name)}</b> تصميم الطلب <b>«${esc(name)}»</b> (${fmtMediaNo(d.requestNumber)} — التصميم الإصدار ${d.designVersion}) وأرسله لمراجعتك.</p>
-         ${commentBox('ملاحظة:', comment)}<p>افتحي «لوحة إدارة المشاريع» من لوحة الموظف لمراجعته.</p>`);
+    const name = d.title || 'طلب تصميم';
+    if (approve) {
+      sendMail(pm.email, `تصميم إعلان للمراجعة — ${name}`,
+        `<p>مرحباً ${esc(pm.name)}،</p><p>راجع <b>${esc(req.employee.name)}</b> (منفذ الطلب) تصميم <b>«${esc(name)}»</b> (${fmtMediaNo(d.requestNumber)} — التصميم الإصدار ${d.designVersion}) بعد صفحة الإدارة، وأكّد صلاحيته وأرسله لمراجعتك.</p>
+         ${commentBox('ملاحظة:', comment)}<p>افتحي «لوحة إدارة المشاريع» ← «طلبات التصميم».</p>`);
+      notify(['pm'], 'media_design_ready', `تصميم إعلان بانتظار مراجعتك — ${name}`, d, comment, req.employee.name);
+    } else {
+      mailSupervisor(d, { note: comment, returned: true, from: req.employee.name });
+      const S = await flowSettings();
+      sendMail(emails(S.adminEmail), `أعاد منفذ الطلب التصميم للتعديل — ${name}`,
+        `<p>أعاد <b>${esc(req.employee.name)}</b> تصميم <b>«${esc(name)}»</b> (${fmtMediaNo(d.requestNumber)} — الإصدار ${d.designVersion}) إلى ${esc(S.supervisorName)} للتعديل، وتصلك النسخة المعدلة للمراجعة.</p>${commentBox('ملاحظات منفذ الطلب:', comment)}${button(adminLink(S), 'فتح صفحة الإدارة')}`);
     }
     res.json(await full(d));
   } catch (err) { fail(res, 'myCheck')(err); }
@@ -636,7 +639,8 @@ exports.designRemind = async (req, res) => {
     res.json({ ok: true, mailed, mailEnabled: !!process.env.SENDGRID_API_KEY });
   } catch (err) { fail(res, 'designRemind')(err); }
 };
-// admin_check: approve the final design → PM, or return it to the supervisor.
+// admin_check: approve the final design → the same section head confirms
+// it (employee_check), or return it to the supervisor.
 exports.designCheck = async (req, res) => {
   try {
     const d = await sentRequest(req.params.id);
@@ -646,16 +650,13 @@ exports.designCheck = async (req, res) => {
     if (!approve && req.body?.decision !== 'return') return bad(res, 400, 'Choose approve or return', 'اختر الاعتماد أو الإعادة');
     const note = String(req.body?.comment || '').trim().slice(0, 4000);
     if (!approve && !note) return bad(res, 400, 'Write what needs changing', 'اكتب الملاحظات المطلوب تعديلها في التصميم');
-    const pm = approve ? await pmEmployee() : null;
-    if (approve && !pm) return bad(res, 409, 'No project manager is set', 'لم يُحدَّد مسؤول إدارة المشاريع بعد', { code: 'NO_PM' });
     const actor = adminActor(req);
-    await step(d, { type: approve ? 'design_approved' : 'design_rejected', ...actor, note: note || null, returnTo: approve ? null : 'designer' }, approve ? 'pm_review' : 'design');
+    await step(d, { type: approve ? 'design_approved' : 'design_rejected', ...actor, note: note || null, returnTo: approve ? null : 'designer' }, approve ? 'employee_check' : 'design');
     const name = d.title || 'طلب تصميم';
     if (approve) {
-      sendMail(pm.email, `تصميم إعلان للمراجعة — ${name}`,
-        `<p>مرحباً ${esc(pm.name)}،</p><p>اعتمدت صفحة الإدارة التصميم النهائي (الإصدار ${d.designVersion}) لطلب <b>«${esc(name)}»</b> (${fmtMediaNo(d.requestNumber)}) وأرسلته لمراجعتك.</p>
-         ${commentBox('ملاحظة:', note)}<p>افتحي «لوحة إدارة المشاريع» ← «طلبات التصميم».</p>`);
-      notify(['pm'], 'media_design_ready', `تصميم إعلان بانتظار مراجعتك — ${name}`, d, note, actor.actorName);
+      sendMail(d.author?.email, `تصميم طلبك جاهز لمراجعتك — ${name}`,
+        `<p>مرحباً ${esc(d.author?.name)}،</p><p>راجعت صفحة الإدارة التصميم النهائي (الإصدار ${d.designVersion}) لطلبك <b>«${esc(name)}»</b> (${fmtMediaNo(d.requestNumber)}) وأرسلته إليك للتأكد من صلاحيته.</p>
+         ${commentBox('ملاحظة:', note)}<p>افتح «الطلبات» ← «طلبات التصميم» في لوحة الموظف: اعتمده ليُرسل إلى مسؤول إدارة المشاريع ثم المدير، أو أعده للمشرف العام على الإعلام مع ملاحظاتك.</p>`);
     } else {
       mailSupervisor(d, { note, returned: true, from: actor.actorName });
     }
@@ -865,8 +866,8 @@ const decide = (stage) => async (req, res) => {
       const to2 = [d.author?.email, pm?.email].filter(Boolean);
       if (approved) {
         const S = await flowSettings();
-        sendMail([...to2, ...emails(S.adminEmail), ...emails(S.supervisorEmail)], `اعتُمد تصميم الإعلان — ${name}`,
-          `<p>اعتمد <b>${esc(actor.actorName)}</b> تصميم <b>«${esc(name)}»</b> (${no} — التصميم الإصدار ${d.designVersion}) اعتمادًا نهائيًا.</p>${commentBox('ملاحظة:', dec.comment)}<p>التصميم النهائي محفوظ مع الطلب ويمكن تنزيله وطباعته من «طلبات التصميم».</p>`);
+        sendMail([...to2, ...emails(S.adminEmail), ...emails(S.supervisorEmail)], `اعتُمد تصميم الإعلان — جاهز للنشر — ${name}`,
+          `<p>اعتمد <b>${esc(actor.actorName)}</b> تصميم <b>«${esc(name)}»</b> (${no} — التصميم الإصدار ${d.designVersion}) اعتمادًا نهائيًا.</p>${commentBox('ملاحظة:', dec.comment)}<p>عاد الطلب إلى صفحة الإدارة ← «طلبات التصميم» ← «جاهزة للنشر»: التصميم النهائي معتمد وجاهز للنشر على وسائل التواصل الاجتماعي، ويمكن تنزيله من هناك.</p>${button(adminLink(S), 'فتح صفحة الإدارة')}`);
       } else {
         sendMail(to2, `مطلوب تعديل على طلب التصميم — ${name}`,
           `<p>أعاد <b>${esc(actor.actorName)}</b> طلب التصميم <b>«${esc(name)}»</b> (${no}) ${dec.returnTo === 'designer' ? 'إلى المشرف العام على الإعلام لتعديل التصميم' : 'إلى منفذ الطلب لتعديل بياناته'}.</p>${commentBox('الملاحظات:', dec.comment)}<p>بعد التعديل يمر التصميم على صفحة الإدارة ثم مسؤول إدارة المشاريع ثم المدير.</p>`);
@@ -881,35 +882,35 @@ exports.pmDecide = decide('pm');
 exports.adminList = listFor((req) => (req.query.scope === 'pending' ? { status: { [Op.in]: ['manager_review', 'brief_manager'] } } : req.query.scope === 'approved' ? { status: 'approved' } : {}));
 exports.adminDecide = decide('manager');
 
-// Manager only. A soft delete (deletedAt): gone from every screen, the
-// row, its events and files stay in the database.
+// The manager, and the admin page («طلبات التصميم» — old requests). A soft
+// delete (deletedAt): gone from every screen, the row, its events and
+// files stay in the database.
 exports.adminDelete = async (req, res) => {
   try {
     const d = await MediaRequest.findByPk(req.params.id);
     if (!d) return notFound(res);
     await d.destroy();
-    console.log(`media deleted ${fmtMediaNo(d.requestNumber)} (${d.requestId}) by admin ${req.admin?.adminId}`);
+    console.log(`media deleted ${fmtMediaNo(d.requestNumber)} (${d.requestId}) by admin ${req.admin?.adminId} (${req.admin?.role || ''})`);
     res.json({ ok: true });
   } catch (err) { fail(res, 'adminDelete')(err); }
 };
 
 // ─────────────── A design request approved with its source ───────────────
 //
-// A training kit («نموذج التصميم الإعلامي للحقيبة») and a financial
-// request («طلب تصميم الإعلان» in it) carry their design request. When the
-// manager approves the kit / financial request, the design request is
-// created here, already approved, with «تكلفة البرنامج» from the approved
-// registration fee, and goes straight to the media supervisor (status
-// design, email with his link) — no second review of the brief, no stop at
-// the admin page. Without dates (optional in a kit) it waits as a draft:
-// the employee adds them and sends it, and it goes straight to the
-// supervisor too (mySubmit). After the design:
-// صفحة الإدارة ← مسؤول إدارة المشاريع ← المدير.
+// A financial request («طلب تصميم الإعلان» in it — for a workshop, the
+// kit's media form) carries its design request. When the manager approves
+// the financial request, the design request is created here: linked to it,
+// «تكلفة البرنامج» from the approved registration fee, the rest of the
+// form and its images from it — a draft for the section head, who checks
+// and completes it (a workshop's times) and sends it. Sent, it goes
+// straight to the admin page (the brief was approved with the financial
+// request — mySubmit), then: المشرف العام على الإعلام ← صفحة الإدارة ←
+// منفذ الطلب ← مسؤول إدارة المشاريع ← المدير.
 const approvedNote = (src = {}) => (src.kitApproved
-  ? `معتمد مع الحقيبة التدريبية ${src.kitNo || ''} — حُوّل مباشرة إلى ${SUPERVISOR}.`
-  : src.financeApproved
-    ? `معتمد مع طلب الصرف ${src.financeNo || ''} — حُوّل مباشرة إلى ${SUPERVISOR}.`
-    : '').replace(/\s+—/, ' —');
+  ? `معتمد مع الحقيبة التدريبية ${src.kitNo || ''}.`
+  : (src.financeApproved || src.financeId)
+    ? `مرتبط بطلب الصرف المعتمد ${src.financeNo || ''} — التكلفة والبيانات منه.`
+    : '').replace(/\s+([—.])/, ' $1');
 
 /**
  * Inside the approval's transaction.
@@ -922,7 +923,6 @@ exports.createApprovedDesign = async ({ employeeId, authorName, title, form: raw
   const ready = !mediaMissing({ ...raw, images: images.length ? images : files.map((f, i) => ({ fileId: `f${i}`, name: f.name })) }).length;
   await sequelize.query("SELECT pg_advisory_xact_lock(hashtext('media-request-number'))", { transaction });
   const [rows] = await sequelize.query('SELECT COALESCE(MAX("requestNumber"), 0) + 1 AS next FROM media_requests', { transaction });
-  const now = new Date();
   const form = { ...raw, images: [] };
   const d = await MediaRequest.create({
     requestNumber: Number(rows?.[0]?.next) || 1,
@@ -930,11 +930,10 @@ exports.createApprovedDesign = async ({ employeeId, authorName, title, form: raw
     title: String(title || form.activity || '').trim().slice(0, 250) || null,
     data: { v: 1, form, source },
     completion: ready ? 100 : completionOf(raw),
-    status: ready ? 'design' : 'draft',
-    submittedAt: ready ? now : null,
-    forwardedAt: ready ? now : null,
-    lastEventType: ready ? 'auto_forwarded' : null,
-    lastNote: ready ? `من ${via} المعتمد` : `من ${via} المعتمد — أكمل التواريخ والأوقات ثم أرسله، فيصل مباشرة إلى ${SUPERVISOR}`
+    status: 'draft',
+    lastNote: ready
+      ? `من ${via} المعتمد — راجع بياناته ثم أرسله إلى صفحة الإدارة`
+      : `من ${via} المعتمد — أكمل ما ينقصه (التواريخ والأوقات) ثم أرسله إلى صفحة الإدارة`
   }, { transaction });
   for (const f of files) {
     const row = await MediaRequestFile.create({
@@ -945,16 +944,12 @@ exports.createApprovedDesign = async ({ employeeId, authorName, title, form: raw
   }
   const data = { v: 1, form, source };
   await d.update({ data }, { transaction });
-  if (!ready) return d;
-  await addEvent(d, {
-    type: 'submitted', actorRole: 'employee', actorName: authorName || null, actorId: employeeId,
-    note: `أُرسل تلقائيًا من ${via} بعد اعتماده من ${reviewerName || 'المدير'} — بيانات الإعلان معتمدة معه.`,
-    data, statusAfter: 'design'
-  }, transaction);
-  await addEvent(d, { type: 'auto_forwarded', actorRole: 'manager', actorName: reviewerName || 'المدير', note: approvedNote(source), statusAfter: 'design' }, transaction);
-  // After the approval is saved: the supervisor's email, the admin page's heads-up.
+  // After the approval is saved: the section head hears the design request is ready.
+  const who = await Employee.findByPk(employeeId, { attributes: ['name', 'email'], transaction });
   transaction.afterCommit(() => {
-    mailSupervisor(d, { note: approvedNote(source) }).catch(err => console.error('media supervisor mail failed:', err.message));
+    sendMail(who?.email, `طلب التصميم جاهز للإرسال — ${d.title || 'طلب تصميم'}`,
+      `<p>مرحباً ${esc(who?.name || authorName || '')}،</p><p>اعتمد ${esc(reviewerName || 'المدير')} ${esc(via)}، وأصبح <b>طلب التصميم</b> (${fmtMediaNo(d.requestNumber)}) جاهزًا لك: مرتبط به ومعبأ ببيانات البرنامج وتكلفته المعتمدة${source?.kitNo ? ` ونموذج التصميم الإعلامي للحقيبة ${esc(source.kitNo)}` : ''}.</p>
+       <p>${ready ? 'راجع بياناته' : 'أكمل ما ينقصه (التواريخ والأوقات)'} ثم أرسله إلى صفحة الإدارة، لتحويله إلى ${SUPERVISOR}.</p>${OPEN_EMP}`);
   });
   return d;
 };

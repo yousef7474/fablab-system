@@ -15,8 +15,9 @@ export const FR_KIND = {
   docTab: '📄 طلب الصرف',
   archive: '«طلبات الصرف المعتمدة»',
   approvedMine: ' يطبعه المدير ويوقّعه ثم يُحال للصرف — ويمكنك ربطه بطلب التصميم.',
-  // No project manager stage: a sent request goes straight to the manager.
-  managerOnly: true,
+  // A request from a plan goes straight to the manager (manager_review);
+  // the finance form of a workshop (from its kit) goes through the
+  // project manager first (pm_review is hers) — the server decides.
   normalize,
   diff: diffData,
   // Quotations and other documents.

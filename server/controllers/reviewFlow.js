@@ -37,7 +37,12 @@
 //   managerOnly          — optional (financial requests): no project manager
 //                          stage. A sent document goes straight to the
 //                          manager (manager_review); older ones still at
-//                          pm_review are the manager's too.
+//                          pm_review are the manager's too. Or a function
+//                          (data) → boolean, per document (financial
+//                          requests: those issued from a workshop request go
+//                          through the PM — pm_review is then the PM's).
+//                          pmScopeSql: the SQL condition of the documents
+//                          the PM sees then (the others never reach her).
 //   managerEdit          — optional { keys, check(data), at? }: during review
 //                          the manager fills / edits these parts of the
 //                          data (PUT …/admin/…/:id/data) — written to the
@@ -77,8 +82,10 @@
 //                          finance request here.
 //   _issue(o)            — (returned) creates a document already sent, for
 //                          another flow: { employeeId, data, note, actorName,
-//                          transaction, attach? } → the new doc (version 1,
-//                          pm_review — or manager_review with managerOnly).
+//                          transaction, attach?, asDraft? } → the new doc
+//                          (version 1, pm_review — or manager_review with
+//                          managerOnly); asDraft: a draft its author checks
+//                          and sends (no version yet, nobody is told).
 //                          attach(doc, transaction) → the final data, after
 //                          copying files to the new doc (before version 1 is
 //                          frozen). The manager is told after the commit.
@@ -98,7 +105,7 @@
 const path = require('path');
 const sgMail = require('@sendgrid/mail');
 const JSZip = require('jszip');
-const { Op } = require('sequelize');
+const { Op, literal } = require('sequelize');
 const { sequelize } = require('../config/database');
 const { Employee, Settings, Notification, Admin } = require('../models');
 
@@ -173,7 +180,9 @@ const createReviewFlow = (cfg) => {
   const notFound = (res) => bad(res, 404, 'Not found', `${w.the} غير ${g('موجودة', 'موجود')}`);
   const withAuthor = { model: Employee, as: 'author', attributes: ['employeeId', 'name', 'section', 'email'] };
   const direct = !!cfg.directManager;
-  const mgrOnly = !!cfg.managerOnly;
+  // No PM stage: for every document (true), or per document (a function).
+  const mgrOnly = cfg.managerOnly === true;
+  const mgrOnlyOf = (data) => (typeof cfg.managerOnly === 'function' ? !!cfg.managerOnly(data || {}) : mgrOnly);
   // Statuses the manager decides on.
   const MGR_STATUSES = mgrOnly ? ['manager_review', 'pm_review'] : ['manager_review'];
   // Clears the review hold (training kits only have the columns).
@@ -497,8 +506,9 @@ const createReviewFlow = (cfg) => {
         return bad(res, 400, 'Describe what you changed', 'اكتب ما الذي عدّلته في هذا الإصدار قبل إعادة الإرسال');
       }
       const wasAt = d.status;
-      const pm = mgrOnly ? null : await pmEmployee();
-      if (!pm && !mgrOnly) {
+      const skipPm = mgrOnlyOf(d.data);
+      const pm = skipPm ? null : await pmEmployee();
+      if (!pm && !skipPm) {
         return bad(res, 409, 'No project manager is set', 'لم يُحدَّد مسؤول إدارة المشاريع بعد — تواصل مع المدير', { code: 'NO_PM' });
       }
       const versionNumber = d.currentVersion + 1;
@@ -509,19 +519,19 @@ const createReviewFlow = (cfg) => {
         }, { transaction });
         // Sent again after a withdrawn approval: the notes were addressed.
         const resent = cfg.withdraw && d.withdrawal && !d.withdrawal.resentAt ? { withdrawal: { ...d.withdrawal, resentAt: new Date().toISOString(), resentVersion: versionNumber } } : {};
-        await d.update({ status: mgrOnly ? 'manager_review' : 'pm_review', returnedBy: null, currentVersion: versionNumber, submittedAt: new Date(), title: titleOf(d.data, req.employee), ...extra(d.data), ...unlock, ...resent }, { transaction });
+        await d.update({ status: skipPm ? 'manager_review' : 'pm_review', returnedBy: null, currentVersion: versionNumber, submittedAt: new Date(), title: titleOf(d.data, req.employee), ...extra(d.data), ...unlock, ...resent }, { transaction });
         if (cfg.onSubmitted) await cfg.onSubmitted({ doc: d, versionNumber, employee: req.employee, transaction });
       });
       if (cfg.onEvent) cfg.onEvent('submitted', { doc: d, version: versionNumber, actor: req.employee.name });
       // Sent again while it waited for the manager: it goes back to the PM first.
-      if (cfg.editInReview && wasAt === 'manager_review' && !mgrOnly) {
+      if (cfg.editInReview && wasAt === 'manager_review' && !skipPm) {
         Notification.create({
           audience: 'manager', type: cfg.resentType || `${w.logTag}_resent`, tone: 'info', actorName: req.employee.name, employeeId: d.employeeId,
           title: `${g('عُدّلت', 'عُدّل')} ${w.the_} قبل ${g('اعتمادها', 'اعتماده')} — ${d.title || w.a} (${req.employee.name})`.slice(0, 300),
           body: `${noOf(d)} — الإصدار ${versionNumber} حلّ محل الإصدار ${versionNumber - 1} الذي كان بانتظار اعتمادك، ${g('وتعود', 'ويعود')} إلى مسؤول إدارة المشاريع أولًا.${note ? ` ما تغيّر: ${note}` : ''}`.slice(0, 2000)
         }).catch(() => {});
       }
-      if (mgrOnly) {
+      if (skipPm) {
         tellManager(d, { versionNumber, actorName: req.employee.name, note });
         return res.json(await full(d));
       }
@@ -559,23 +569,29 @@ const createReviewFlow = (cfg) => {
   };
 
   // Another flow issues a document already sent (see _issue above).
-  const issue = async ({ employeeId, data, note = '', actorName = '', issuedVia = '', transaction, attach }) => {
+  const issue = async ({ employeeId, data, note = '', actorName = '', issuedVia = '', transaction, attach, asDraft = false }) => {
     await sequelize.query(`SELECT pg_advisory_xact_lock(hashtext('${lock}'))`, { transaction });
     const number = await assignNumber(transaction);
     const now = new Date();
+    const skipPm = mgrOnlyOf(data);
     const d = await Doc.create({
       [NO]: number, employeeId, title: titleOf(data), data, ...extra(data),
-      completion: 100, status: mgrOnly ? 'manager_review' : 'pm_review', currentVersion: 1, submittedAt: now
+      completion: 100,
+      ...(asDraft
+        ? { status: 'draft', currentVersion: 0, submittedAt: null }
+        : { status: skipPm ? 'manager_review' : 'pm_review', currentVersion: 1, submittedAt: now })
     }, { transaction });
     let final = data;
     if (attach) {
       final = await attach(d, transaction);
       await d.update({ data: final }, { transaction });
     }
+    // A draft: its author checks it and sends it (mySubmit).
+    if (asDraft) return d;
     await Version.create({ [ID]: d[ID], versionNumber: 1, data: final, completion: 100, note: note || null, submittedAt: now }, { transaction });
     transaction.afterCommit(() => {
       if (cfg.onEvent) cfg.onEvent('submitted', { doc: d, version: 1, actor: actorName });
-      if (mgrOnly) tellManager(d, { versionNumber: 1, actorName, note, issuedVia });
+      if (skipPm) tellManager(d, { versionNumber: 1, actorName, note, issuedVia });
     });
     return d;
   };
@@ -601,9 +617,12 @@ const createReviewFlow = (cfg) => {
   // Reviewers see a document once it has been sent at least once.
   const reviewDoc = (id) => Doc.findOne({ where: { [ID]: id, currentVersion: { [Op.gt]: 0 } }, include: [withAuthor] });
 
+  // With a per-document PM stage the PM sees only the documents that go
+  // through her.
+  const pmScope = typeof cfg.managerOnly === 'function' && cfg.pmScopeSql ? literal(cfg.pmScopeSql) : null;
   const pmList = async (req, res) => {
     try {
-      const where = { currentVersion: { [Op.gt]: 0 } };
+      const where = { currentVersion: { [Op.gt]: 0 }, ...(pmScope ? { [Op.and]: [pmScope] } : {}) };
       if (req.query.scope === 'queue') where.status = 'pm_review';
       const docs = await Doc.findAll({ where, attributes: { exclude: ['data'] }, include: [withAuthor], order: [['updatedAt', 'DESC']] });
       res.json(docs.map(summary));
@@ -904,7 +923,7 @@ const createReviewFlow = (cfg) => {
       });
       if (cfg.onEvent) cfg.onEvent('withdrawn', { doc: d, comment, actor: reviewer.name });
       const name = d.title || w.a;
-      const pm = mgrOnly ? null : await pmEmployee();
+      const pm = mgrOnlyOf(d.data) ? null : await pmEmployee();
       const to = [...new Set([d.author?.email, pm?.email].filter(Boolean))];
       sendMail(w.mailTag, to, `سُحب اعتماد ${w.the} للتعديل — ${name}`,
         `<p>سحب <b>${esc(reviewer.name)}</b> اعتماد ${w.the_} <b>«${esc(name)}»</b> (${noOf(d)} — الإصدار المعتمد ${approvedVersion}) لملاحظات تحتاج إلى تعديل:</p>${commentBox('الملاحظات المطلوب تعديلها:', comment)}
@@ -976,7 +995,11 @@ const createReviewFlow = (cfg) => {
 
   return {
     myList, myCreate, myGet, mySave, myDelete, myTrash, myRestore, myUpload, myDeleteFile, myFile, mySubmit, myDocument, myZip,
-    pmList, pmGet: direct ? reviewGetFor('pm') : reviewGet, pmDecide, pmFile: reviewFile, reviewDocument, reviewZip,
+    pmList, pmGet: direct ? reviewGetFor('pm') : (pmScope ? async (req, res) => {
+      const d = await reviewDoc(req.params.id).catch(() => null);
+      if (d && mgrOnlyOf(d.data)) return notFound(res);
+      return reviewGet(req, res);
+    } : reviewGet), pmDecide, pmFile: reviewFile, reviewDocument, reviewZip,
     adminList, adminGet: direct ? reviewGetFor('manager') : reviewGet, adminDecide, adminFile: reviewFile, adminDelete, adminEdit, adminWithdraw,
     pmRelease: releaseFor('pm'), adminRelease: releaseFor('manager'),
     pmClaim: claimFor('pm'), adminClaim: claimFor('manager'),

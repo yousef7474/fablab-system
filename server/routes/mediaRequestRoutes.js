@@ -36,6 +36,8 @@ router.post('/design/requests/:id/return',     adminAuth, ctrl.designReturn);
 router.post('/design/requests/:id/remind',     adminAuth, ctrl.designRemind);
 router.post('/design/requests/:id/check',      adminAuth, ctrl.designCheck);
 router.get('/design/requests/:id/document',    adminAuth, ctrl.reviewDocument);
+// The admin page deletes old requests (soft delete, as the manager's).
+router.delete('/design/requests/:id',          adminAuth, ctrl.adminDelete);
 
 // ── Project manager (مسؤول إدارة المشاريع) — an employee login ──
 router.get('/pm/requests',                     employeeAuth, ctrl.requirePM, ctrl.pmList);
