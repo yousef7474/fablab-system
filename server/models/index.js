@@ -1198,6 +1198,15 @@ const syncDatabase = async () => {
     await sequelize.sync({ alter: true });
     console.log('✅ Database synchronized successfully.');
 
+    // Invoices read automatically: the vendor's VAT number, the lines, the audit.
+    try {
+      await sequelize.query(`ALTER TABLE project_invoices ADD COLUMN IF NOT EXISTS "vendorTaxNumber" VARCHAR(20)`);
+      await sequelize.query(`ALTER TABLE project_invoices ADD COLUMN IF NOT EXISTS "items" JSON`);
+      await sequelize.query(`ALTER TABLE project_invoices ADD COLUMN IF NOT EXISTS "aiExtract" JSON`);
+    } catch (migrationError) {
+      console.log('project_invoices AI columns migration note:', migrationError.message);
+    }
+
     // Registrations: the reason given when accepting.
     try {
       await sequelize.query(`ALTER TABLE registrations ADD COLUMN IF NOT EXISTS "approvalReason" TEXT`);

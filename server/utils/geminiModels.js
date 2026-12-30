@@ -40,15 +40,17 @@ const _thinkingVariants = (thinkingConfig) => (thinkingConfig
  * @param opts.deadlineMs   overall time budget (null = none)
  * @param opts.callTimeoutMs per-request timeout cap
  * @param opts.label        log prefix
+ * @param opts.models       model order for this call (default MODEL_CANDIDATES;
+ *                          GEMINI_MODEL in .env still pins one model)
  * @returns {{ result, model }}
  */
 async function generateWithFallback(client, {
   parts, generationConfig = {}, thinkingConfig = null,
-  deadlineMs = null, callTimeoutMs = 30000, label = 'gemini'
+  deadlineMs = null, callTimeoutMs = 30000, label = 'gemini', models = null
 }) {
   const started = Date.now();
   const timeLeft = () => (deadlineMs == null ? Infinity : deadlineMs - (Date.now() - started));
-  const queue = [...MODEL_CANDIDATES];
+  const queue = [...(process.env.GEMINI_MODEL || !models?.length ? MODEL_CANDIDATES : models)];
   const tried = new Set();
   let lastErr = null;
 

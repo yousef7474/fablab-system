@@ -423,7 +423,7 @@ const renderProjectReport = (project, { entries = [], requests = [], invoices = 
   const invRows = invoices.map((iv, i) => `<tr>
       <td class="c">${i + 1}</td>
       <td>${esc(fmtDay(iv.invoiceDate))}</td>
-      <td><b>${esc(iv.vendor)}</b>${iv.description ? `<br><small>${esc(iv.description)}</small>` : ''}</td>
+      <td><b>${esc(iv.vendor)}</b>${iv.vendorTaxNumber ? `<br><small class="mono">الرقم الضريبي ${esc(iv.vendorTaxNumber)}</small>` : ''}${iv.description ? `<br><small>${esc(iv.description)}</small>` : ''}</td>
       <td class="mono">${dash(iv.invoiceNumber)}</td>
       <td>${esc(CATS[iv.category] || CATS.other)}</td>
       <td class="mono">${iv.financeId && reqOf(iv.financeId) ? esc(pfrNo(reqOf(iv.financeId).financeNumber)) : '<span class="nil">—</span>'}</td>

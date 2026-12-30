@@ -20,6 +20,7 @@ const { canMail } = require('../utils/onlineMeetingEmail');
 const SRC = require('../utils/execSource');
 const { generatePdfFromHtml } = require('../utils/pdfGenerator');
 const DOC = require('../utils/projectFileDoc');
+const { readInvoice } = require('../utils/invoiceReader');
 
 const TAG = 'مالية المشاريع المدعومة';
 const CATS = DOC.CATS;
@@ -327,6 +328,28 @@ exports.myAddInvoice = async (req, res) => {
     if (!vendor) return bad(res, 400, 'Vendor required', 'اكتب اسم المورد / المحل');
     if (!invoiceDate) return bad(res, 400, 'Date required', 'أدخل تاريخ الفاتورة');
     if (!(amount > 0)) return bad(res, 400, 'Amount required', 'أدخل مبلغ الفاتورة');
+    // Fields read automatically: every one must have been confirmed.
+    let aiExtract = null;
+    if (b.ai && typeof b.ai === 'object') {
+      const filled = (Array.isArray(b.ai.fields) ? b.ai.fields : []).filter(k => AI_FIELDS.includes(k));
+      const confirmed = new Set((Array.isArray(b.ai.confirmed) ? b.ai.confirmed : []).filter(k => AI_FIELDS.includes(k)));
+      const missing = filled.filter(k => !confirmed.has(k));
+      if (missing.length) return bad(res, 400, 'Confirm every field read from the invoice', `أكّد كل خانة قرأها النظام من الفاتورة قبل الحفظ (${missing.length} لم تُؤكَّد)`, { missing });
+      if (filled.length) {
+        aiExtract = {
+          model: str(b.ai.model, 60) || null, fileId: str(b.ai.fileId, 40) || null, fields: filled,
+          edited: (Array.isArray(b.ai.edited) ? b.ai.edited : []).filter(k => AI_FIELDS.includes(k)),
+          warnings: (Array.isArray(b.ai.warnings) ? b.ai.warnings : []).slice(0, 12).map(w => str(w, 300)),
+          confirmedBy: req.employee.name || null, confirmedAt: new Date().toISOString()
+        };
+      }
+    }
+    const items = (Array.isArray(b.items) ? b.items : []).slice(0, 60).map(it => ({
+      name: str(it?.name, 200), qty: it?.qty == null || it.qty === '' ? null : r2(num(it.qty)),
+      unitPrice: it?.unitPrice == null || it.unitPrice === '' ? null : r2(num(it.unitPrice)), total: it?.total == null || it.total === '' ? null : r2(num(it.total))
+    })).filter(it => it.name);
+    const tax = String(b.vendorTaxNumber || '').replace(/\D/g, '');
+    if (tax && tax.length !== 15) return bad(res, 400, 'VAT number', 'الرقم الضريبي للمورد 15 رقمًا');
     let financeId = null;
     if (b.financeId) {
       const fr = await ProjectFinanceRequest.findOne({ where: { financeId: b.financeId, requestId: r.requestId }, attributes: ['financeId', 'status'] });
@@ -341,6 +364,7 @@ exports.myAddInvoice = async (req, res) => {
         requestId: r.requestId, financeId, employeeId: req.employee.employeeId, employeeName: req.employee.name, vendor,
         invoiceNumber: str(b.invoiceNumber, 100) || null, invoiceDate, category: CATS[b.category] ? b.category : 'other', amount,
         vatAmount: b.vatAmount === '' || b.vatAmount == null ? null : r2(num(b.vatAmount)), description: str(b.description, 2000) || null,
+        vendorTaxNumber: tax || null, items: items.length ? items : null, aiExtract,
         files: files.map(f => ({ fileId: f.fileId, name: f.name, mime: f.mime, size: f.size }))
       }, { transaction });
       await ProjectFollowUpFile.update({ attachedTo: `invoice:${row.invoiceId}` }, { where: { fileId: files.map(f => f.fileId) }, transaction });
@@ -356,6 +380,89 @@ exports.myAddInvoice = async (req, res) => {
     }
     res.status(201).json({ ...payload, messageAr: per?.over ? `أُضيفت الفاتورة — تنبيه: تجاوز المصروف على ${per.number} المبلغ المعتمد` : 'أُضيفت الفاتورة' });
   } catch (err) { fail(res, 'myAddInvoice')(err); }
+};
+
+// ── Reading an invoice automatically (utils/invoiceReader.js) ──
+// The fields the form can take from a reading; each one the reading filled
+// must be confirmed by the officer before the invoice is saved.
+const AI_FIELDS = ['vendor', 'vendorTaxNumber', 'invoiceNumber', 'invoiceDate', 'amount', 'vatAmount', 'category', 'description', 'items'];
+const READ_LIMIT = 40; // readings per officer per hour
+const reads = new Map();
+const readAllowed = (employeeId) => {
+  const now = Date.now();
+  const list = (reads.get(employeeId) || []).filter(t => now - t < 3600000);
+  if (list.length >= READ_LIMIT) { reads.set(employeeId, list); return false; }
+  list.push(now); reads.set(employeeId, list);
+  return true;
+};
+const normNo = (v) => String(v || '').replace(/[\s#-]/g, '').toLowerCase();
+
+// Was this invoice (same number, same vendor) already recorded — here or in
+// another project / product?
+const findDuplicate = async (r, fields) => {
+  if (!fields.invoiceNumber) return null;
+  const rows = await ProjectInvoice.findAll({
+    where: { invoiceNumber: { [Op.iLike]: `%${String(fields.invoiceNumber).replace(/[%_\\]/g, '').slice(-40)}%` } },
+    attributes: ['invoiceId', 'requestId', 'vendor', 'vendorTaxNumber', 'invoiceNumber', 'invoiceDate', 'amount', 'createdAt'], limit: 20
+  });
+  const same = rows.find(iv => normNo(iv.invoiceNumber) === normNo(fields.invoiceNumber) && (
+    (fields.vendorTaxNumber && iv.vendorTaxNumber === fields.vendorTaxNumber)
+    || (fields.vendor && String(iv.vendor).trim() === String(fields.vendor).trim())
+    || (fields.amount != null && Math.abs(Number(iv.amount) - fields.amount) < 0.01)));
+  if (!same) return null;
+  return { here: same.requestId === r.requestId, vendor: same.vendor, invoiceNumber: same.invoiceNumber, invoiceDate: same.invoiceDate, amount: Number(same.amount) };
+};
+
+// A reading usually takes a few seconds; when Gemini is slow it goes on as a
+// job the browser polls (past nginx's 60 s proxy timeout). One PM2 instance
+// (ecosystem.config.js) → jobs live in memory.
+const readJobs = new Map(); // jobId → { employeeId, status, code, body, at }
+const READ_WAIT_MS = Number(process.env.INVOICE_READ_WAIT_MS) || 20000;
+const sweepJobs = () => { const now = Date.now(); readJobs.forEach((j, k) => { if (now - j.at > 15 * 60000) readJobs.delete(k); }); };
+
+const runReading = async (r, f) => {
+  const out = await readInvoice({ buffer: f.content, mime: f.mime, name: f.name });
+  if (!out.ok) return { code: out.reason === 'disabled' ? 503 : 422, body: { message: `Invoice not read (${out.reason})`, messageAr: out.messageAr, reason: out.reason } };
+  const dup = await findDuplicate(r, out.fields);
+  if (dup) {
+    out.warnings.unshift(`⚠ فاتورة مكررة: الفاتورة رقم ${dup.invoiceNumber} من «${dup.vendor}» (${sar(dup.amount)}) مسجّلة مسبقًا ${dup.here ? `في ${SRC.L(r).the} نفسه` : 'في مشروع أو منتج آخر'} — لا تُضِفها مرتين`);
+    out.duplicate = dup;
+  }
+  return { code: 200, body: { ...out, fileId: f.fileId, fileName: f.name } };
+};
+
+// POST /mine/:id/invoices/extract { fileId } — read an uploaded invoice
+// (PDF / photo) and return the form's fields; nothing is saved.
+// → 200 with the fields, or 202 { jobId } to poll when it takes longer.
+exports.myExtractInvoice = async (req, res) => {
+  try {
+    const r = await mine(req);
+    if (!r) return bad(res, 404, 'Not found', 'المشروع غير موجود أو لم يُسند إليك');
+    if (!activeOnly(res, r)) return;
+    const fileId = typeof req.body?.fileId === 'string' ? req.body.fileId : '';
+    const f = fileId && await ProjectFollowUpFile.findOne({ where: { fileId, requestId: r.requestId } });
+    if (!f) return bad(res, 404, 'File not found', 'ارفع الفاتورة أولًا');
+    if (!readAllowed(req.employee.employeeId)) return bad(res, 429, 'Too many readings', 'تجاوزت عدد القراءات الآلية في الساعة — أدخل البيانات يدويًا أو حاول لاحقًا');
+    sweepJobs();
+    const jobId = require('crypto').randomUUID();
+    const job = { employeeId: req.employee.employeeId, status: 'running', at: Date.now() };
+    readJobs.set(jobId, job);
+    const work = runReading(r, f)
+      .catch((err) => { console.error('project finance myExtractInvoice:', err); return { code: 500, body: { message: 'Server error', messageAr: 'تعذّرت قراءة الفاتورة — أدخل البيانات يدويًا' } }; })
+      .then((out) => { Object.assign(job, { status: 'done', ...out }); return out; });
+    const quick = await Promise.race([work, new Promise(z => setTimeout(() => z(null), READ_WAIT_MS))]);
+    if (quick) { readJobs.delete(jobId); return res.status(quick.code).json(quick.body); }
+    res.status(202).json({ jobId, messageAr: 'جارٍ قراءة الفاتورة…' });
+  } catch (err) { fail(res, 'myExtractInvoice')(err); }
+};
+
+// GET /mine/:id/invoices/extract/:jobId — the reading, when it went on as a job.
+exports.myExtractJob = async (req, res) => {
+  const job = readJobs.get(req.params.jobId);
+  if (!job || job.employeeId !== req.employee.employeeId) return bad(res, 404, 'Not found', 'انتهت صلاحية القراءة — اقرأ الفاتورة من جديد');
+  if (job.status === 'running') return res.status(202).json({ jobId: req.params.jobId, messageAr: 'جارٍ قراءة الفاتورة…' });
+  readJobs.delete(req.params.jobId);
+  res.status(job.code).json(job.body);
 };
 
 // DELETE /mine/:id/invoices/:iid

@@ -31,6 +31,8 @@ router.post('/mine/:id/finance/:fid/ordered',        employeeAuth, fin.myOrdered
 router.post('/mine/:id/finance/:fid/signed',         employeeAuth, fin.mySigned);
 router.get('/mine/:id/finance/:fid/document',        employeeAuth, fin.myFinanceDocument);
 router.post('/mine/:id/invoices',                    employeeAuth, fin.myAddInvoice);
+router.post('/mine/:id/invoices/extract',            employeeAuth, fin.myExtractInvoice);
+router.get('/mine/:id/invoices/extract/:jobId',      employeeAuth, fin.myExtractJob);
 router.delete('/mine/:id/invoices/:iid',             employeeAuth, fin.myDeleteInvoice);
 router.get('/mine/:id/report',                       employeeAuth, fin.myReport);
 // «نموذج استلام المشروع» — the beneficiary signs on receipt

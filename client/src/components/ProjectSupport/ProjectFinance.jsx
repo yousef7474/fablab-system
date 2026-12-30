@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import './ProjectFinance.css';
 
@@ -93,7 +93,7 @@ export const printHtml = async (api, url, waitText) => {
 };
 
 // Upload at once (raw body); attached when the form is saved.
-export const Uploader = ({ api, url, files, setFiles, disabled, label = '📎 إرفاق ملف', accept, multiple = true }) => {
+export const Uploader = ({ api, url, files, setFiles, disabled, label = '📎 إرفاق ملف', accept, multiple = true, onRead, readingId }) => {
   const [busy, setBusy] = useState(0);
   const pick = async (e) => {
     const list = Array.from(e.target.files || []);
@@ -117,6 +117,7 @@ export const Uploader = ({ api, url, files, setFiles, disabled, label = '📎 إ
       {busy > 0 && <small>جارٍ الرفع…</small>}
       {files.map(f => (
         <span key={f.fileId} className="fu-chip">{f.name} <small dir="ltr">{bytes(f.size)}</small>
+          {onRead && <button type="button" className="fu-chip-read" disabled={disabled || !!readingId} onClick={() => onRead(f)} title="اقرأ هذه الفاتورة وعبّئ الخانات تلقائيًا">{readingId === f.fileId ? '… جارٍ القراءة' : '🤖 اقرأ'}</button>}
           <button type="button" aria-label={`إزالة ${f.name}`} onClick={() => setFiles(fs => fs.filter(x => x.fileId !== f.fileId))}>✕</button>
         </span>
       ))}
@@ -243,39 +244,213 @@ const RequestEditor = ({ draft, setDraft, busy, onSave, onCancel, summary }) => 
 };
 
 // ── «الفواتير» — the form ──
-const InvoiceForm = ({ api, id, root = BASE, fileName = 'ملف المشروع', inv, setInv, busy, approved, perRequest, onSave, onCancel }) => (
-  <section className="psb-decide pf-editor" aria-labelledby="pf-inv-h">
-    <h4 id="pf-inv-h">🧾 إضافة فاتورة</h4>
-    <div className="pf-inv-grid">
-      <label className="fu-field"><span>المورد / المحل <i>*</i></span><input className="tq-in" value={inv.vendor} maxLength={200} onChange={(e) => setInv(v => ({ ...v, vendor: e.target.value }))} /></label>
-      <label className="fu-field"><span>رقم الفاتورة</span><input className="tq-in" dir="ltr" value={inv.invoiceNumber} maxLength={100} onChange={(e) => setInv(v => ({ ...v, invoiceNumber: e.target.value }))} /></label>
-      <label className="fu-field"><span>تاريخ الفاتورة <i>*</i></span><input type="date" className="tq-in" value={inv.invoiceDate} max={today()} onChange={(e) => setInv(v => ({ ...v, invoiceDate: e.target.value }))} /></label>
-      <label className="fu-field"><span>المبلغ المدفوع شامل الضريبة <i>*</i></span><input type="number" min={0} step="any" dir="ltr" className="tq-in" value={inv.amount} onChange={(e) => setInv(v => ({ ...v, amount: e.target.value }))} /></label>
-      <label className="fu-field"><span>منها الضريبة</span><input type="number" min={0} step="any" dir="ltr" className="tq-in" value={inv.vatAmount} onChange={(e) => setInv(v => ({ ...v, vatAmount: e.target.value }))} /></label>
-      <label className="fu-field"><span>الفئة</span>
-        <select className="tq-in" value={inv.category} onChange={(e) => setInv(v => ({ ...v, category: e.target.value }))}>
-          {Object.entries(CATS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
-      </label>
+// The officer uploads the invoice first (photo or PDF); the server reads it
+// (/invoices/extract, Gemini) and fills the fields. Under every field it
+// filled the officer confirms it against the invoice shown beside the form
+// (or edits it — a field they typed is theirs). Saving waits until every
+// field read from the invoice is confirmed; the confirmation is kept with
+// the invoice (aiExtract).
+const sameVal = (a, b) => String(a ?? '').trim() === String(b ?? '').trim();
+const itemsKey = (list) => JSON.stringify((list || []).map(it => [it.name, it.qty, it.unitPrice, it.total]));
+const aiEdited = (inv, k) => (k === 'items' ? itemsKey(inv.items) !== inv.ai.values.items : !sameVal(inv[k], inv.ai.values[k]));
+const aiPending = (inv) => (inv.ai ? inv.ai.fields.filter(k => !aiEdited(inv, k) && !inv.ai.confirmed.includes(k)) : []);
+
+const AiCheck = ({ inv, setInv, k }) => {
+  if (!inv.ai || !inv.ai.fields.includes(k)) return null;
+  if (aiEdited(inv, k)) return <small className="pf-ai is-edited">✎ عدّلتها بنفسك</small>;
+  const ok = inv.ai.confirmed.includes(k);
+  const unclear = inv.ai.unclear.includes(k);
+  return (
+    <button
+      type="button"
+      className={`pf-ai ${ok ? 'is-ok' : unclear ? 'is-unclear' : 'is-pending'}`}
+      aria-pressed={ok}
+      title={ok ? 'اضغط لإلغاء التأكيد' : unclear ? 'لم تكن واضحة في الفاتورة — طابقها جيدًا قبل التأكيد' : 'قرأها النظام من الفاتورة — طابقها ثم أكّد'}
+      onClick={() => setInv(v => ({ ...v, ai: { ...v.ai, confirmed: ok ? v.ai.confirmed.filter(x => x !== k) : [...v.ai.confirmed, k] } }))}
+    >
+      {ok ? '✓ أكّدتها' : unclear ? '⚠ غير واضحة — تأكيد' : '☐ تأكيد'}
+    </button>
+  );
+};
+
+// The invoice beside the fields, to check them against it.
+const InvoicePreview = ({ api, root, file }) => {
+  const [src, setSrc] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let url = null; let live = true;
+    setSrc(null); setFailed(false);
+    api.get(`${root}/mine/files/${file.fileId}`, { responseType: 'blob' })
+      .then(({ data }) => { if (!live) return; url = URL.createObjectURL(data); setSrc({ url, pdf: /pdf/i.test(data.type || file.mime || '') || /\.pdf$/i.test(file.name) }); })
+      .catch(() => live && setFailed(true));
+    return () => { live = false; if (url) URL.revokeObjectURL(url); };
+  }, [api, root, file.fileId, file.mime, file.name]);
+  return (
+    <figure className="pf-inv-preview" aria-label={`الفاتورة: ${file.name}`}>
+      {failed ? <p className="tq-empty">تعذّر عرض الملف — افتحه من جهازك للمطابقة.</p>
+        : !src ? <p className="tq-empty">جارٍ عرض الفاتورة…</p>
+          : src.pdf ? <iframe title={`الفاتورة ${file.name}`} src={src.url} />
+            : <img src={src.url} alt={`الفاتورة ${file.name}`} onError={() => setFailed(true)} />}
+      <figcaption>{file.name}</figcaption>
+    </figure>
+  );
+};
+
+const InvoiceForm = ({ api, id, root = BASE, fileName = 'ملف المشروع', inv, setInv, busy, approved, perRequest, onSave, onCancel }) => {
+  const [reading, setReading] = useState(null);
+  const [readErr, setReadErr] = useState('');
+  const [showFile, setShowFile] = useState(true);
+  const tried = useRef(new Set());
+  const set = (k) => (e) => setInv(v => ({ ...v, [k]: e.target.value }));
+
+  const read = useCallback(async (file) => {
+    tried.current.add(file.fileId);
+    setReading(file.fileId); setReadErr('');
+    try {
+      let { data, status } = await api.post(`${root}/mine/${id}/invoices/extract`, { fileId: file.fileId }, { timeout: 60000 });
+      // Slow service: the reading goes on in the background — poll it.
+      for (let i = 0; status === 202 && data?.jobId && i < 90; i++) {
+        await new Promise(z => setTimeout(z, 2000));
+        ({ data, status } = await api.get(`${root}/mine/${id}/invoices/extract/${data.jobId}`, { timeout: 20000 }));
+      }
+      if (status === 202) throw new Error('timeout');
+      setInv(v => {
+        const next = { ...v };
+        // Fields an earlier reading filled and nobody edited are cleared first.
+        if (v.ai) v.ai.fields.forEach(k => { if (k !== 'items' && !aiEdited(v, k)) next[k] = k === 'category' ? 'other' : ''; });
+        const values = {};
+        data.filled.forEach(k => { const val = data.fields[k] == null ? '' : String(data.fields[k]); next[k] = val; values[k] = val; });
+        // No date read → leave it empty rather than today's, so it is entered.
+        if (!data.filled.includes('invoiceDate') && !(v.ai && aiEdited(v, 'invoiceDate'))) next.invoiceDate = '';
+        next.items = data.items || [];
+        values.items = itemsKey(next.items);
+        next.ai = {
+          fileId: data.fileId, model: data.model, values, confirmed: [],
+          fields: [...data.filled, ...(next.items.length ? ['items'] : [])],
+          unclear: data.unclear || [], warnings: data.warnings || [], duplicate: data.duplicate || null
+        };
+        return next;
+      });
+      const n = data.filled.length + (data.items?.length ? 1 : 0);
+      toast.success(`قُرئت الفاتورة — راجع ${n} ${n <= 10 ? 'خانات' : 'خانة'} وأكّد كل واحدة`);
+    } catch (err) {
+      setReadErr(errText(err, 'تعذّرت قراءة الفاتورة — أدخل البيانات يدويًا'));
+    }
+    setReading(null);
+  }, [api, root, id, setInv]);
+
+  // The first invoice uploaded is read at once.
+  useEffect(() => {
+    const first = inv.files[0];
+    if (first && !inv.ai && !reading && !tried.current.has(first.fileId)) read(first);
+  }, [inv.files, inv.ai, reading, read]);
+
+  const ai = inv.ai;
+  const pending = aiPending(inv);
+  const doneCount = ai ? ai.fields.length - pending.length : 0;
+  const shown = ai && (inv.files.find(f => f.fileId === ai.fileId) || inv.files[0]);
+  const field = (k, label, input, req) => (
+    <div className={`fu-field pf-aif${ai?.fields.includes(k) ? ' is-ai' : ''}${pending.includes(k) ? ' is-wait' : ''}`}>
+      <label htmlFor={`pf-inv-${k}`}><span>{label}{req && <i> *</i>}</span></label>
+      {input}
+      <AiCheck inv={inv} setInv={setInv} k={k} />
     </div>
-    <label className="fu-field"><span>من أي طلب مالي معتمد؟</span>
-      <select className="tq-in" value={inv.financeId} onChange={(e) => setInv(v => ({ ...v, financeId: e.target.value }))}>
-        <option value="">— غير مرتبطة بطلب —</option>
-        {approved.map(f => {
-          const p = perRequest.find(x => x.financeId === f.financeId);
-          return <option key={f.financeId} value={f.financeId}>{f.number}{f.title ? ` — ${f.title}` : ''} · المعتمد {sar(f.total)} · المتبقي {sar((p?.approved || f.total) - (p?.spent || 0))}</option>;
-        })}
-      </select>
-    </label>
-    <label className="fu-field"><span>الوصف</span><input className="tq-in" value={inv.description} maxLength={2000} placeholder="ما الذي اشتُري بهذه الفاتورة" onChange={(e) => setInv(v => ({ ...v, description: e.target.value }))} /></label>
-    <small className="fu-hint">أرفق <b>صورة الفاتورة أو ملفها PDF</b> (مطلوب) — تظهر في {fileName} النهائي.</small>
-    <Uploader api={api} url={`${root}/mine/${id}/files`} files={inv.files} setFiles={(fn) => setInv(v => ({ ...v, files: typeof fn === 'function' ? fn(v.files) : fn }))} disabled={busy} label="📎 إرفاق الفاتورة" accept="image/*,application/pdf" />
-    <div className="tq-actions">
-      <button type="button" className="tq-btn sm ok" disabled={busy || !inv.vendor.trim() || !(Number(inv.amount) > 0) || !inv.invoiceDate || !inv.files.length} onClick={onSave}>{busy ? 'جارٍ الحفظ…' : 'حفظ الفاتورة'}</button>
-      <button type="button" className="tq-btn sm ghost" disabled={busy} onClick={onCancel}>إلغاء</button>
-    </div>
-  </section>
-);
+  );
+  const missing = !inv.vendor.trim() || !(Number(inv.amount) > 0) || !inv.invoiceDate || !inv.files.length;
+
+  return (
+    <section className="psb-decide pf-editor pf-inv-form" aria-labelledby="pf-inv-h">
+      <h4 id="pf-inv-h">🧾 إضافة فاتورة</h4>
+
+      <div className="pf-inv-step">
+        <b>١ — ارفع الفاتورة</b>
+        <small className="fu-hint">صورة أو ملف PDF — يقرؤها النظام ويعبّئ الخانات تلقائيًا، وتظهر في {fileName} النهائي.</small>
+        <Uploader
+          api={api}
+          url={`${root}/mine/${id}/files`}
+          files={inv.files}
+          setFiles={(fn) => setInv(v => ({ ...v, files: typeof fn === 'function' ? fn(v.files) : fn }))}
+          disabled={busy}
+          label="📎 رفع الفاتورة"
+          accept="image/*,application/pdf"
+          onRead={read}
+          readingId={reading}
+        />
+        {reading && <p className="pf-ai-status" role="status">🤖 جارٍ قراءة الفاتورة وتعبئة الخانات… (قد يستغرق ذلك حتى نصف دقيقة)</p>}
+        {readErr && <p className="pf-ai-status is-err" role="alert">{readErr}</p>}
+      </div>
+
+      {ai && (
+        <div className="pf-ai-summary" role="status">
+          <b>٢ — راجع ما قرأه النظام وأكّد كل خانة</b>
+          <span>{pending.length ? `أكّدت ${doneCount} من ${ai.fields.length} — بقيت ${pending.length}` : `✓ أكّدت كل الخانات (${ai.fields.length})`}</span>
+          {shown && <button type="button" className="tq-link" onClick={() => setShowFile(x => !x)}>{showFile ? 'إخفاء الفاتورة' : '👁 عرض الفاتورة بجانب الخانات'}</button>}
+        </div>
+      )}
+      {ai?.warnings?.length > 0 && (
+        <ul className={`pf-ai-warn${ai.duplicate ? ' is-dup' : ''}`} aria-label="ملاحظات القراءة">
+          {ai.warnings.map((w, i) => <li key={i}>{w}</li>)}
+        </ul>
+      )}
+
+      <div className={`pf-inv-wrap${ai && showFile && shown ? ' with-file' : ''}`}>
+        <div className="pf-inv-fields">
+          <div className="pf-inv-grid">
+            {field('vendor', 'المورد / المحل', <input id="pf-inv-vendor" className="tq-in" value={inv.vendor} maxLength={200} onChange={set('vendor')} />, true)}
+            {field('vendorTaxNumber', 'الرقم الضريبي للمورد', <input id="pf-inv-vendorTaxNumber" className="tq-in" dir="ltr" inputMode="numeric" value={inv.vendorTaxNumber} maxLength={15} placeholder="15 رقمًا" onChange={(e) => setInv(v => ({ ...v, vendorTaxNumber: e.target.value.replace(/\D/g, '') }))} />)}
+            {field('invoiceNumber', 'رقم الفاتورة', <input id="pf-inv-invoiceNumber" className="tq-in" dir="ltr" value={inv.invoiceNumber} maxLength={100} onChange={set('invoiceNumber')} />)}
+            {field('invoiceDate', 'تاريخ الفاتورة', <input id="pf-inv-invoiceDate" type="date" className="tq-in" value={inv.invoiceDate} max={today()} onChange={set('invoiceDate')} />, true)}
+            {field('amount', 'المبلغ المدفوع شامل الضريبة', <input id="pf-inv-amount" type="number" min={0} step="any" dir="ltr" className="tq-in" value={inv.amount} onChange={set('amount')} />, true)}
+            {field('vatAmount', 'منها الضريبة', <input id="pf-inv-vatAmount" type="number" min={0} step="any" dir="ltr" className="tq-in" value={inv.vatAmount} onChange={set('vatAmount')} />)}
+            {field('category', 'الفئة', (
+              <select id="pf-inv-category" className="tq-in" value={inv.category} onChange={set('category')}>
+                {Object.entries(CATS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            ))}
+          </div>
+          {field('description', 'الوصف', <input id="pf-inv-description" className="tq-in" value={inv.description} maxLength={2000} placeholder="ما الذي اشتُري بهذه الفاتورة" onChange={set('description')} />)}
+          {inv.items?.length > 0 && (
+            <div className={`fu-field pf-aif is-ai${pending.includes('items') ? ' is-wait' : ''}`}>
+              <span>البنود المقروءة من الفاتورة ({inv.items.length})</span>
+              <div className="pf-inv-items">
+                <table className="pf-table">
+                  <thead><tr><th scope="col">البند</th><th scope="col">الكمية</th><th scope="col">سعر الوحدة</th><th scope="col">الإجمالي</th><th scope="col"><span className="sr-only">حذف</span></th></tr></thead>
+                  <tbody>{inv.items.map((it, j) => (
+                    <tr key={j}>
+                      <td>{it.name}</td>
+                      <td className="n">{it.qty ?? '—'}</td>
+                      <td className="n">{it.unitPrice != null ? sar(it.unitPrice) : '—'}</td>
+                      <td className="n">{it.total != null ? sar(it.total) : '—'}</td>
+                      <td><button type="button" className="tq-link pf-del" aria-label={`حذف البند ${it.name}`} onClick={() => setInv(v => ({ ...v, items: v.items.filter((_, x) => x !== j) }))}>✕</button></td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+              <AiCheck inv={inv} setInv={setInv} k="items" />
+            </div>
+          )}
+          <label className="fu-field"><span>من أي طلب مالي معتمد؟</span>
+            <select className="tq-in" value={inv.financeId} onChange={set('financeId')}>
+              <option value="">— غير مرتبطة بطلب —</option>
+              {approved.map(f => {
+                const p = perRequest.find(x => x.financeId === f.financeId);
+                return <option key={f.financeId} value={f.financeId}>{f.number}{f.title ? ` — ${f.title}` : ''} · المعتمد {sar(f.total)} · المتبقي {sar((p?.approved || f.total) - (p?.spent || 0))}</option>;
+              })}
+            </select>
+          </label>
+        </div>
+        {ai && showFile && shown && <InvoicePreview api={api} root={root} file={shown} />}
+      </div>
+
+      <div className="tq-actions">
+        <button type="button" className="tq-btn sm ok" disabled={busy || !!reading || missing || pending.length > 0} onClick={onSave}>
+          {busy ? 'جارٍ الحفظ…' : pending.length ? `أكّد ${pending.length} ${pending.length === 1 ? 'خانة' : pending.length === 2 ? 'خانتين' : pending.length <= 10 ? 'خانات' : 'خانة'} أولًا` : 'حفظ الفاتورة'}
+        </button>
+        <button type="button" className="tq-btn sm ghost" disabled={busy} onClick={onCancel}>إلغاء</button>
+      </div>
+    </section>
+  );
+};
 
 // ── One financial request ──
 const RequestCard = ({ api, mode, base, fileBase, f, per, canEdit, busy, open, onToggle, onEdit, onDelete, onOrdered, onDecide, onSigned }) => {
@@ -407,10 +582,13 @@ const ProjectFinance = ({ api, mode, id, st, onChanged, base: root = BASE, produ
     if (data) { setDraft(null); setOpenId(draft.financeId || data.financeId || null); setTab('requests'); }
   };
   const saveInvoice = async () => {
-    const data = await run(() => api.post(`${base}/invoices`, { ...inv, fileIds: inv.files.map(f => f.fileId) }), 'أُضيفت الفاتورة');
+    const { ai, ...rest } = inv;
+    const body = { ...rest, fileIds: inv.files.map(f => f.fileId), items: inv.items || [] };
+    if (ai) body.ai = { model: ai.model, fileId: ai.fileId, fields: ai.fields, confirmed: ai.fields.filter(k => aiEdited(inv, k) || ai.confirmed.includes(k)), edited: ai.fields.filter(k => aiEdited(inv, k)), warnings: ai.warnings };
+    const data = await run(() => api.post(`${base}/invoices`, body), 'أُضيفت الفاتورة');
     if (data) { setInv(null); setTab('invoices'); }
   };
-  const newInvoice = () => setInv({ vendor: '', invoiceNumber: '', invoiceDate: today(), amount: '', vatAmount: '', category: 'electronics', financeId: approved.length === 1 ? approved[0].financeId : '', description: '', files: [] });
+  const newInvoice = () => setInv({ vendor: '', vendorTaxNumber: '', invoiceNumber: '', invoiceDate: today(), amount: '', vatAmount: '', category: 'electronics', financeId: approved.length === 1 ? approved[0].financeId : '', description: '', items: [], files: [], ai: null });
   const shown = mode === 'manager' ? d.requests.filter(f => f.status !== 'draft') : d.requests;
   const reportUrl = `${base}/report`;
 
@@ -462,7 +640,17 @@ const ProjectFinance = ({ api, mode, id, st, onChanged, base: root = BASE, produ
               return (
                 <tr key={iv.invoiceId}>
                   <td>{fmt(iv.invoiceDate)}</td>
-                  <td><b>{iv.vendor}</b>{iv.invoiceNumber && <small className="pf-invno" dir="ltr">#{iv.invoiceNumber}</small>}{iv.description && <div className="pf-sup">{iv.description}</div>}</td>
+                  <td>
+                    <b>{iv.vendor}</b>{iv.invoiceNumber && <small className="pf-invno" dir="ltr">#{iv.invoiceNumber}</small>}
+                    {iv.vendorTaxNumber && <div className="pf-sup">الرقم الضريبي <span dir="ltr">{iv.vendorTaxNumber}</span></div>}
+                    {iv.description && <div className="pf-sup">{iv.description}</div>}
+                    {iv.items?.length > 0 && (
+                      <details className="pf-sup pf-iv-items"><summary>البنود ({iv.items.length})</summary>
+                        <ul>{iv.items.map((it, j) => <li key={j}>{it.name}{it.qty != null ? ` × ${it.qty}` : ''}{it.total != null ? ` — ${sar(it.total)}` : ''}</li>)}</ul>
+                      </details>
+                    )}
+                    {iv.aiExtract && <div className="pf-sup pf-iv-ai" title={(iv.aiExtract.edited || []).length ? `عُدّلت: ${iv.aiExtract.edited.length} خانة` : ''}>🤖 قُرئت آليًا من الفاتورة وأكّدها {iv.aiExtract.confirmedBy || 'المسؤول'}</div>}
+                  </td>
                   <td>{CATS[iv.category] || CATS.other}</td>
                   <td dir="ltr">{fr ? fr.number : '—'}</td>
                   <td dir="ltr"><b>{sar(iv.amount)}</b>{iv.vatAmount != null && <small><br />VAT {sar(iv.vatAmount)}</small>}</td>

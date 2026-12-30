@@ -61,6 +61,12 @@ const ProjectInvoice = sequelize.define('ProjectInvoice', {
   amount: { type: DataTypes.DECIMAL(12, 2), allowNull: false },    // the total paid (with VAT)
   vatAmount: { type: DataTypes.DECIMAL(12, 2), allowNull: true },
   description: { type: DataTypes.TEXT, allowNull: true },
+  vendorTaxNumber: { type: DataTypes.STRING(20), allowNull: true },  // الرقم الضريبي للمورد
+  // [{ name, qty, unitPrice, total }] — the lines read from the invoice (utils/invoiceReader.js).
+  items: { type: DataTypes.JSON, allowNull: true },
+  // When the fields were read automatically: { model, fileId, fields, edited,
+  // warnings, confirmedBy, confirmedAt } — the officer confirmed each field.
+  aiExtract: { type: DataTypes.JSON, allowNull: true },
   // [{ fileId, name, mime, size }] — the invoice itself (required) + any receipt.
   files: { type: DataTypes.JSON, allowNull: false, defaultValue: [] },
   seenByManagerAt: { type: DataTypes.DATE, allowNull: true }
