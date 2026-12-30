@@ -526,7 +526,7 @@ const KitReview = ({ api, scope, kitId: openedId, portalTarget, theme = 'dark', 
         {delOpen && kit && (
           <Modal onClose={() => !deleting && setDelOpen(false)} labelledBy="tk-del-title">
             <h3 id="tk-del-title">حذف {kind.the} {no}</h3>
-            <p>{g(kind, 'ستختفي', 'سيختفي')} «{kit.title || kind.untitled}» من جميع الشاشات: لوحة الموظف ولوحة إدارة المشاريع ولوحة المدير، مع {g(kind, 'إصداراتها وملفاتها', 'إصداراته وملفاته')}.</p>
+            <p>{g(kind, 'ستختفي', 'سيختفي')} «{kit.title || kind.untitled}» من جميع الشاشات: لوحة الموظف ولوحة إدارة المشاريع ولوحة المدير، مع {g(kind, 'إصداراتها وملفاتها', 'إصداراته وملفاته')}. يمكن استرجاع{g(kind, 'ها', 'ه')} لاحقًا من «الاعتمادات والطلبات ← المحذوف مؤخرًا».</p>
             <div className="tk-field">
               <label className="tk-lbl" htmlFor="tk-del-confirm">للتأكيد اكتب الرقم <b className="mono">{no}</b></label>
               <input id="tk-del-confirm" className="tk-in" dir="ltr" autoComplete="off" value={delText} onChange={(e) => setDelText(e.target.value)} placeholder={no} />

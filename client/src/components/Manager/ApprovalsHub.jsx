@@ -5,6 +5,7 @@ import OvertimeApprovals from './OvertimeApprovals';
 import FablabVisitApprovals from './FablabVisitApprovals';
 import VolunteerOpportunityApprovals from './VolunteerOpportunityApprovals';
 import ApprovalArchiveTab from '../Admin/ApprovalArchiveTab';
+import RecentlyDeleted from './RecentlyDeleted';
 import SupportReviewBoard from '../ProjectSupport/SupportReviewBoard';
 import FollowUpBoard from '../ProjectSupport/FollowUpBoard';
 import WorkspaceRequests from '../shared/WorkspaceRequests';
@@ -62,7 +63,9 @@ const TABS = [
   // Beneficiary registrations + patent consultations with their decision
   // and rejection reason — read-only (the employees decide them).
   { id: 'decisions', ar: 'طلبات المستفيدين والاستشارات', en: 'Registrations & Consultations', icon: '📋', color: '#be123c', solid: '#9f1239', endpoint: null },
-  { id: 'archive',   ar: 'الأرشيف',           en: 'Archive',            icon: '🗂', color: '#475569', solid: '#475569', endpoint: null }
+  { id: 'archive',   ar: 'الأرشيف',           en: 'Archive',            icon: '🗂', color: '#475569', solid: '#475569', endpoint: null },
+  // What the manager deleted (requests, plans, kits) — restorable, no badge.
+  { id: 'trash',     ar: 'المحذوف مؤخرًا',     en: 'Recently deleted',   icon: '🗑', color: '#64748b', solid: '#475569', endpoint: null }
 ];
 
 const countOf = (ep) => {
@@ -246,6 +249,7 @@ const ApprovalsHub = ({ sub, onTotal }) => {
         {active === 'products'  && <ProductQueues theme={theme} onCount={onProducts} />}
         {active === 'decisions' && <RequestDecisionLog api={api} base="/decision-log/admin" theme={theme} />}
         {active === 'archive'   && <ApprovalArchiveTab />}
+        {active === 'trash'     && <RecentlyDeleted theme={theme} />}
       </div>
     </div>
   );

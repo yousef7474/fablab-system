@@ -53,6 +53,7 @@ const institutionSupportRoutes = require('./routes/institutionSupportRoutes');
 const aiRoutes = require('./routes/aiRoutes');
 const volunteerOpportunityRequestRoutes = require('./routes/volunteerOpportunityRequestRoutes');
 const approvalArchiveRoutes = require('./routes/approvalArchiveRoutes');
+const recentlyDeletedRoutes = require('./routes/recentlyDeletedRoutes');
 const projectSupportRequestRoutes = require('./routes/projectSupportRequestRoutes');
 const trainerAssistantRoutes = require('./routes/trainerAssistantRoutes');
 const customerRoutes = require('./routes/customerRoutes');
@@ -153,6 +154,7 @@ app.use('/api/institution-support', institutionSupportRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/volunteer-opportunity-requests', volunteerOpportunityRequestRoutes);
 app.use('/api/approval-archive', approvalArchiveRoutes);
+app.use('/api/recently-deleted', recentlyDeletedRoutes);
 app.use('/api/project-support', projectSupportRequestRoutes);
 // Accepted projects: the staff member's follow-up and the success stories.
 app.use('/api/project-followups', require('./routes/projectFollowUpRoutes'));

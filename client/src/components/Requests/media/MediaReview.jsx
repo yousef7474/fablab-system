@@ -432,7 +432,7 @@ const MediaReview = ({ api, role, routes, requestId, portalTarget, theme = 'dark
         {delOpen && doc && (
           <Modal onClose={() => !busy && setDelOpen(false)} labelledBy="mr-del-title">
             <h3 id="mr-del-title">حذف الطلب {no}</h3>
-            <p>سيختفي «{doc.title || 'طلب تصميم'}» من جميع الشاشات: لوحة الموظف ولوحة الإدارة (فريق التصميم) ولوحة إدارة المشاريع ولوحة المدير، مع مساره وتصاميمه.</p>
+            <p>سيختفي «{doc.title || 'طلب تصميم'}» من جميع الشاشات: لوحة الموظف ولوحة الإدارة (فريق التصميم) ولوحة إدارة المشاريع ولوحة المدير، مع مساره وتصاميمه. يمكن استرجاعه لاحقًا من «الاعتمادات والطلبات ← المحذوف مؤخرًا».</p>
             <div className="tk-field">
               <label className="tk-lbl" htmlFor="mr-del-confirm">للتأكيد اكتب الرقم <b className="mono">{no}</b></label>
               <input id="mr-del-confirm" className="tk-in" dir="ltr" autoComplete="off" value={delText} onChange={(e) => setDelText(e.target.value)} placeholder={no} />
