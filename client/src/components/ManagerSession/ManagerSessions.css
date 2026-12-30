@@ -1,0 +1,27 @@
+/* «جلسات مع المدير» — the admin page / the manager, on top of TrainingKits.css and ConsultantDesk.css */
+.ms .ms-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 8px; }
+.ms .ms-toolbar .tk-filters { margin: 0; }
+.ms .ms-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.ms .ms-agenda { display: grid; gap: 14px; margin-top: 10px; }
+.ms .ms-day h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 14.5px; }
+.ms .ms-day.today h4 { color: var(--tk-cyan); }
+.ms .ms-day ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ms .ms-ev { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--tk-panel-2); border: 1px solid var(--tk-line); border-inline-start: 4px solid var(--tk-line); }
+.ms .ms-ev.booking.approved { border-inline-start-color: var(--tk-mint); }
+.ms .ms-ev.booking.pending, .ms .ms-ev.booking.admin_approved { border-inline-start-color: var(--tk-amber); }
+.ms .ms-ev.busy { border-inline-start-color: var(--tk-violet); }
+.ms .ms-time { font-size: 13.5px; color: var(--tk-ink-2); }
+.ms .ms-what { display: grid; gap: 2px; min-width: 0; }
+.ms .ms-what small { color: var(--tk-ink-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms .ms-tags { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.ms .ms-row3 { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 10px; }
+.ms .ms-linkrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.ms .ms-linkrow .tk-in { flex: 1 1 320px; }
+.ms .ms-hours { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ms .ms-hours li { display: grid; grid-template-columns: 90px 1fr; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--tk-panel-2); }
+.tk .ms-row3 { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 10px; }
+@media (max-width: 640px) {
+  .ms .ms-ev { grid-template-columns: 1fr; gap: 6px; }
+  .ms .ms-tags { justify-content: flex-start; }
+  .tk .ms-row3 { grid-template-columns: 1fr; }
+}

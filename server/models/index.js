@@ -116,6 +116,7 @@ const MeetingRequestFile = require('./MeetingRequestFile');
 const OnlineMeeting = require('./OnlineMeeting');
 const OnlineMeetingGuest = require('./OnlineMeetingGuest');
 const Consultation = require('./Consultation');
+const ManagerSession = require('./ManagerSession');
 const CustodyRecord = require('./CustodyRecord');
 const CustodyFile = require('./CustodyFile');
 const StaffMessage = require('./StaffMessage');
@@ -1864,6 +1865,7 @@ module.exports = {
   OnlineMeeting,
   OnlineMeetingGuest,
   Consultation,
+  ManagerSession,
   CustodyRecord,
   CustodyFile,
   StaffMessage,

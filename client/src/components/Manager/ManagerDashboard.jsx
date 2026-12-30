@@ -25,6 +25,7 @@ import VolunteerManagement from '../Volunteer/VolunteerManagement';
 import ApprovalsHub, { loadHubCounts } from './ApprovalsHub';
 import SuccessStories from './SuccessStories';
 import VisitSchedule from '../Visits/VisitSchedule';
+import ManagerSessionsDesk from '../ManagerSession/ManagerSessionsDesk';
 import AdminFeedback from '../Feedback/AdminFeedback';
 import { ManagerKitsTab } from '../TrainingKits/ManagerKits';
 import { ManagerPlansTab } from '../ExecutionPlans/ManagerPlans';
@@ -119,7 +120,7 @@ const ManagerDashboard = () => {
 
   // Valid tabs for URL persistence
   const [unreadNotifications, , setUnreadNotifications] = useUnreadNotifications(api, 'manager');
-  const validTabs = ['review', 'schedule', 'tasks', 'notifications', 'chat', 'staff-messages', 'executive', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'success-stories', 'feedback', 'visit-schedule', 'year-calendar', 'years', 'api', 'settings'];
+  const validTabs = ['review', 'schedule', 'tasks', 'notifications', 'chat', 'staff-messages', 'executive', 'employees', 'todos', 'workspaces', 'custody', 'volunteers', 'interns', 'education', 'approvals', 'training-kits', 'execution-plans', 'requests', 'success-stories', 'feedback', 'visit-schedule', 'manager-sessions', 'year-calendar', 'years', 'api', 'settings'];
 
   // Get initial tab from URL, localStorage, or default to 'schedule'
   const getInitialTab = () => {
@@ -185,6 +186,16 @@ const ManagerDashboard = () => {
   // «الشكاوى والاقتراحات»: messages from beneficiaries still open (new or
   // being followed up) — the same list as the admin dashboard.
   const [feedbackOpen, setFeedbackOpen] = useState(0);
+  // «جلسات مع المدير»: preliminarily approved by the admin page, waiting for him.
+  const [sessionsWaiting, setSessionsWaiting] = useState(0);
+  const loadSessionsWaiting = useCallback(() => {
+    api.get('/manager-sessions/admin/counts').then(({ data }) => setSessionsWaiting(data?.adminApproved || 0)).catch(() => {});
+  }, []);
+  useEffect(() => {
+    loadSessionsWaiting();
+    const t = setInterval(() => { if (document.visibilityState !== 'hidden') loadSessionsWaiting(); }, 60000);
+    return () => clearInterval(t);
+  }, [loadSessionsWaiting]);
   useEffect(() => {
     let live = true;
     const tick = () => { if (document.visibilityState !== 'hidden') api.get('/feedback/admin/counts').then(({ data }) => { if (live) setFeedbackOpen(data?.open || 0); }).catch(() => {}); };
@@ -2972,6 +2983,20 @@ const ManagerDashboard = () => {
             {sidebarOpen && <span>{isRTL ? 'جدول الزيارات' : 'Visit Schedule'}</span>}
           </button>
           <button
+            className={`nav-item ${activeTab === 'manager-sessions' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('manager-sessions'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
+            title={isRTL ? 'الجلسات الحضورية معك: طلبات الرابط الخاص وجدولك' : 'In-person sessions with you: requests and your schedule'}
+            aria-label={sessionsWaiting ? `جلسات مع المدير — ${sessionsWaiting} بانتظار اعتمادك` : 'جلسات مع المدير'}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="4" width="18" height="18" rx="2"/>
+              <path d="M16 2v4M8 2v4M3 10h18"/>
+              <circle cx="12" cy="15.5" r="2.5"/>
+            </svg>
+            {sidebarOpen && <span>{isRTL ? 'جلسات مع المدير' : 'Sessions with Me'}</span>}
+            {sessionsWaiting > 0 && <span className="tq-badge nav-badge">{sessionsWaiting > 99 ? '99+' : sessionsWaiting}</span>}
+          </button>
+          <button
             className={`nav-item ${activeTab === 'workspaces' ? 'active' : ''}`}
             onClick={() => { setActiveTab('workspaces'); if (window.innerWidth <= 768) setSidebarOpen(false); }}
           >
@@ -3147,6 +3172,8 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'الشكاوى والاقتراحات' : 'Complaints & Suggestions')
               : activeTab === 'visit-schedule'
               ? (isRTL ? 'جدول الزيارات' : 'Visit Schedule')
+              : activeTab === 'manager-sessions'
+              ? (isRTL ? 'جلسات مع المدير' : 'Sessions with Me')
               : activeTab === 'requests'
               ? (isRTL ? 'الطلبات' : 'Requests')
               : activeTab === 'workspaces'
@@ -3197,6 +3224,8 @@ const ManagerDashboard = () => {
               ? (isRTL ? 'رسائل المستفيدين: متابعتها والرد عليها' : 'Follow up and reply to beneficiaries')
               : activeTab === 'visit-schedule'
               ? (isRTL ? 'زيارات الشهر أو الربع أو السنة: المسؤول عن كل زيارة وهل حُجزت' : 'Visits by month, quarter or year: who is responsible and whether booked')
+              : activeTab === 'manager-sessions'
+              ? (isRTL ? 'طلبات الجلسات الحضورية معك من الرابط الخاص، واعتمادها، وجدولك' : 'Session requests from the private link, approval and your schedule')
               : activeTab === 'requests'
               ? (isRTL ? 'طلبات الورش من الحقائب المعتمدة، وطلبات الصرف المالي، وطلبات تصميم الإعلانات' : 'Workshop, financial and design requests')
               : activeTab === 'workspaces'
@@ -4023,6 +4052,7 @@ const ManagerDashboard = () => {
         {activeTab === 'success-stories' && <SuccessStories onCount={setStoriesBadge} />}
         {activeTab === 'feedback' && <ManagerFeedback onCount={setFeedbackOpen} />}
         {activeTab === 'visit-schedule' && <ManagerVisitSchedule />}
+        {activeTab === 'manager-sessions' && <ManagerSessionsDesk api={api} role="manager" onChanged={loadSessionsWaiting} />}
 
         {/* Interns (University Training) Content */}
         {activeTab === 'interns' && (

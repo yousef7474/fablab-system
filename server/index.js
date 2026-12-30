@@ -128,6 +128,7 @@ app.use('/api/product-requests', require('./routes/productRequestRoutes'));
 app.use('/api/meeting-requests', require('./routes/meetingRequestRoutes'));
 app.use('/api/online-meetings', require('./routes/onlineMeetingRoutes'));
 app.use('/api/consultations', require('./routes/consultationRoutes'));
+app.use('/api/manager-sessions', require('./routes/managerSessionRoutes'));
 app.use('/api/decision-log', require('./routes/decisionLogRoutes'));
 app.use('/api/custody', require('./routes/custodyRoutes'));
 app.use('/api/staff-messages', require('./routes/staffMessageRoutes'));
@@ -249,6 +250,8 @@ const startServer = async () => {
     // registered before this existed), and the 15-minute meeting reminders.
     try { await require('./utils/registrationMeeting').backfill(); } catch (err) { console.log('registration meetings backfill skipped:', err.message); }
     require('./utils/meetingReminders').startReminders();
+    // «جلسات مع المدير»: the manager's reminders, a day and an hour before.
+    require('./utils/managerSessionReminders').startReminders();
 
     // Once: remove the kit finance forms issued before their workshop
     // request was approved (see workshopRequestController).

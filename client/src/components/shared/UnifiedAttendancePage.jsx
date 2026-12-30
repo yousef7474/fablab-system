@@ -48,6 +48,9 @@ const BEN_CODE_RE = /^u#?\d{1,7}$/i;
 // digits only, so a USB scanner on an Arabic keyboard layout still reads it.
 const CONSULT_CODE_RE = /^#\d{10}$/;
 const CONSULT_COLOR = '#0f766e';
+// «جلسات مع المدير»: the QR in the approval email — "#" + 12 digits.
+const MGR_CODE_RE = /^#\d{12}$/;
+const MGR_COLOR = '#7c3aed';
 
 // "Opportunity title 09:00–13:00" for one volunteering opportunity.
 const oppLabel = (o) => {
@@ -395,6 +398,7 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
     // Beneficiary cards carry the bare member ID (U#00001).
     if (BEN_CODE_RE.test(s)) return { role: 'BEN', id: s, raw: s, prefixed: false };
     if (CONSULT_CODE_RE.test(s)) return { role: 'CONSULT', id: s, raw: s, prefixed: false };
+    if (MGR_CODE_RE.test(s)) return { role: 'MGR', id: s, raw: s, prefixed: false };
     return { role: null, id: s, raw: s, prefixed: false };
   };
 
@@ -439,6 +443,22 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
       detail: `${isRTL ? 'موعد الاستشارة اليوم' : "Today's consultation"} ${ltr(slot)} · ${c.no || ''}`,
       time: fmtTimeLong(refTime),
       color: CONSULT_COLOR,
+      holdMs: 6000
+    };
+  };
+
+  // A session with the manager: who it is with and its time today.
+  const managerSessionPayload = (data, kind, label, refTime) => {
+    const c = data.session || {};
+    const slot = `${hhmm(c.startTime)}${c.endTime ? `–${hhmm(c.endTime)}` : ''}`;
+    return {
+      kind, label,
+      name: c.name || '',
+      badge: `${isRTL ? 'جلسة مع' : 'Session with'} ${c.managerName || ''}`.trim(),
+      badgeType: isRTL ? 'جلسة مع المدير' : 'Manager session',
+      detail: `${isRTL ? 'موعد الجلسة اليوم' : "Today's session"} ${ltr(slot)} · ${c.no || ''}`,
+      time: fmtTimeLong(refTime),
+      color: MGR_COLOR,
       holdMs: 6000
     };
   };
@@ -524,7 +544,8 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
     WORKSHOP: '/workshops/students/attendance/scan',
     WSM:      '/workspace-requests/attendance/scan',
     BEN:      '/beneficiaries/attendance/scan',
-    CONSULT:  '/consultations/attendance/scan'
+    CONSULT:  '/consultations/attendance/scan',
+    MGR:      '/manager-sessions/attendance/scan'
   };
 
   const handleScan = useCallback(async (code) => {
@@ -548,7 +569,8 @@ const UnifiedAttendancePage = ({ open, onClose, isRTL }) => {
           BEN: beneficiaryPayload,
           VOL: volunteerPayload,
           WSM: workspacePayload,
-          CONSULT: consultationPayload
+          CONSULT: consultationPayload,
+          MGR: managerSessionPayload
         }[parsed.role];
         if (richPayload) {
           const payload = richPayload(data, kind, label, refTime);

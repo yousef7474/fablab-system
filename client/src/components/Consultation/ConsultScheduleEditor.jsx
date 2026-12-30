@@ -9,7 +9,8 @@ const WORK = [0, 1, 2, 3, 4];
 const LENGTHS = [30, 45, 60, 90, 120];
 const HORIZONS = [14, 30, 45, 60, 90];
 const toMin = (t) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || '')); return m ? +m[1] * 60 + +m[2] : null; };
-const slotsIn = (r, len) => { const a = toMin(r.from); const b = toMin(r.to); return a != null && b != null && b > a ? Math.floor((b - a) / len) : 0; };
+// Slots of `len` minutes in a range, `gap` minutes apart.
+const slotsIn = (r, len, gap = 0) => { const a = toMin(r.from); const b = toMin(r.to); return a != null && b != null && b - a >= len ? Math.floor((b - a + gap) / (len + gap)) : 0; };
 const cloneDays = (days) => Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, (days?.[d] || []).map(r => ({ ...r }))]));
 const arSlots = (n) => (n === 1 ? 'موعد واحد' : n === 2 ? 'موعدان' : n >= 3 && n <= 10 ? `${n} مواعيد` : `${n} موعدًا`);
 
@@ -28,13 +29,28 @@ const squareJpeg = (file) => new Promise((resolve, reject) => {
   img.src = url;
 });
 
+// The texts of the consultations' schedule (`labels` replaces any of them —
+// «جلسات مع المدير» uses its own).
+const CONSULT_LABELS = {
+  daysTitle: 'أيام وساعات الاستشارات',
+  daysHint: (len) => `حدد الأيام والأوقات التي تستقبل فيها الاستشارات — تُقسَّم إلى مواعيد مدة كل منها ${durText(len)}، ويحجز المستفيد ما لم يُحجز منها.`,
+  none: 'لا استشارات',
+  offTitle: 'أيام لا تستقبل فيها استشارات',
+  offHint: 'إجازة أو ارتباط — لا تظهر مواعيد هذه الأيام للحجز (الطلبات المحجوزة سابقًا تبقى).',
+  leadHint: 'الرد على الطلب خلال 3 أيام عمل — يُفضّل ألا تقل عن 3.',
+  lengthLabel: 'مدة الاستشارة'
+};
+
 /**
  * «جدول المواعيد» — the engineer's weekly days and hours (cut into slots of
  * the consultation length), how early and how far ahead people can book,
  * and days off. view 'profile': his photo, title and short bio as shown on
- * the registration page and the consultation card.
+ * the registration page and the consultation card. fixedLength: the length
+ * can't be changed (data.schedule.gapMin — minutes between two slots).
  */
-const ConsultScheduleEditor = ({ api, base, data, onSaved, view }) => {
+const ConsultScheduleEditor = ({ api, base, data, onSaved, view, fixedLength = false, labels }) => {
+  const T = { ...CONSULT_LABELS, ...(labels || {}) };
+  const gap = Number(data.schedule.gapMin) || 0;
   const [s, setS] = useState(() => ({ ...data.schedule, days: cloneDays(data.schedule.days), blocked: [...data.schedule.blocked] }));
   const [busy, setBusy] = useState(false);
   const [off, setOff] = useState('');
@@ -43,7 +59,7 @@ const ConsultScheduleEditor = ({ api, base, data, onSaved, view }) => {
   const fileRef = useRef(null);
   const set = (k, x) => setS(v => ({ ...v, [k]: x }));
   const setDay = (d, ranges) => setS(v => ({ ...v, days: { ...v.days, [d]: ranges } }));
-  const total = useMemo(() => [0, 1, 2, 3, 4, 5, 6].reduce((a, d) => a + s.days[d].reduce((x, r) => x + slotsIn(r, s.slotMin), 0), 0), [s]);
+  const total = useMemo(() => [0, 1, 2, 3, 4, 5, 6].reduce((a, d) => a + s.days[d].reduce((x, r) => x + slotsIn(r, s.slotMin, gap), 0), 0), [s, gap]);
   const dirty = JSON.stringify({ ...s, days: cloneDays(s.days) }) !== JSON.stringify({ ...data.schedule, days: cloneDays(data.schedule.days) });
 
   const save = async () => {
@@ -124,12 +140,12 @@ const ConsultScheduleEditor = ({ api, base, data, onSaved, view }) => {
   return (
     <div className="cd-sched">
       <section className="tk-panel">
-        <h4 className="tk-panel-title">أيام وساعات الاستشارات</h4>
-        <p className="tk-hint">حدد الأيام والأوقات التي تستقبل فيها الاستشارات — تُقسَّم إلى مواعيد مدة كل منها {durText(s.slotMin)}، ويحجز المستفيد ما لم يُحجز منها.</p>
+        <h4 className="tk-panel-title">{T.daysTitle}</h4>
+        <p className="tk-hint">{T.daysHint(s.slotMin, gap)}</p>
         <div className="cd-week">
           {DAYS.map((name, d) => {
             const ranges = s.days[d];
-            const n = ranges.reduce((a, r) => a + slotsIn(r, s.slotMin), 0);
+            const n = ranges.reduce((a, r) => a + slotsIn(r, s.slotMin, gap), 0);
             return (
               <div className={`cd-dayrow${ranges.length ? ' on' : ''}`} key={d}>
                 <label className="cd-daytoggle">
@@ -137,7 +153,7 @@ const ConsultScheduleEditor = ({ api, base, data, onSaved, view }) => {
                   <b>{name}</b>
                 </label>
                 <div className="cd-ranges">
-                  {!ranges.length && <span className="cd-none">لا استشارات</span>}
+                  {!ranges.length && <span className="cd-none">{T.none}</span>}
                   {ranges.map((r, i) => (
                     <span className="cd-range" key={i}>
                       <input type="time" step={900} value={r.from} aria-label={`${name}: من`} onChange={(e) => setDay(d, ranges.map((x, j) => (j === i ? { ...x, from: e.target.value } : x)))} />
@@ -163,10 +179,14 @@ const ConsultScheduleEditor = ({ api, base, data, onSaved, view }) => {
         <h4 className="tk-panel-title">إعدادات الحجز</h4>
         <div className="cd-settings">
           <div className="tk-field">
-            <label className="tk-lbl" htmlFor="cd-len">مدة الاستشارة</label>
-            <select id="cd-len" className="tk-in" value={s.slotMin} onChange={(e) => set('slotMin', Number(e.target.value))}>
-              {LENGTHS.map(n => <option key={n} value={n}>{durText(n)}</option>)}
-            </select>
+            <label className="tk-lbl" htmlFor="cd-len">{T.lengthLabel}</label>
+            {fixedLength
+              ? <p id="cd-len" className="tk-hint" style={{ margin: 0 }}><b>{durText(s.slotMin)}</b>{gap ? ` — وبين كل موعدين ${durText(gap)}` : ''}</p>
+              : (
+                <select id="cd-len" className="tk-in" value={s.slotMin} onChange={(e) => set('slotMin', Number(e.target.value))}>
+                  {LENGTHS.map(n => <option key={n} value={n}>{durText(n)}</option>)}
+                </select>
+              )}
           </div>
           <div className="tk-field">
             <label className="tk-lbl" htmlFor="cd-lead">أقرب موعد يمكن حجزه بعد</label>
@@ -174,7 +194,7 @@ const ConsultScheduleEditor = ({ api, base, data, onSaved, view }) => {
               <input id="cd-lead" className="tk-in num" type="number" min={1} max={30} value={s.leadDays} onChange={(e) => set('leadDays', e.target.value === '' ? '' : Number(e.target.value))} />
               <span className="sfx">أيام</span>
             </span>
-            <p className="tk-hint">الرد على الطلب خلال 3 أيام عمل — يُفضّل ألا تقل عن 3.</p>
+            <p className="tk-hint">{T.leadHint}</p>
           </div>
           <div className="tk-field">
             <label className="tk-lbl" htmlFor="cd-hor">الحجز مفتوح لمدة</label>
@@ -186,8 +206,8 @@ const ConsultScheduleEditor = ({ api, base, data, onSaved, view }) => {
       </section>
 
       <section className="tk-panel">
-        <h4 className="tk-panel-title">أيام لا تستقبل فيها استشارات</h4>
-        <p className="tk-hint">إجازة أو ارتباط — لا تظهر مواعيد هذه الأيام للحجز (الطلبات المحجوزة سابقًا تبقى).</p>
+        <h4 className="tk-panel-title">{T.offTitle}</h4>
+        <p className="tk-hint">{T.offHint}</p>
         <div className="cd-off">
           <input type="date" className="tk-in" value={off} onChange={(e) => setOff(e.target.value)} aria-label="اليوم" />
           <button type="button" className="tk-btn" disabled={!off || s.blocked.includes(off)} onClick={() => { set('blocked', [...s.blocked, off].sort()); setOff(''); }}>إضافة</button>
