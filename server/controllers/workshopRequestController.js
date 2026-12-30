@@ -17,7 +17,7 @@ const { WorkshopRequest, WorkshopRequestVersion, WorkshopRequestFile, TrainingKi
 const { renderWorkshopRequestDocument, fmtWrNo, fmtKitNo } = require('../utils/workshopRequestDoc');
 const { fmtReqNo } = require('../utils/financialRequestDoc');
 const { financeMissing } = require('../utils/trainingKitForms');
-const { itemsFromKit } = require('../utils/workshopObjectives');
+const { itemsFromKit, aidsFromKit } = require('../utils/workshopObjectives');
 const { goalAxes } = require('../utils/objectiveCheck');
 const { createReviewFlow, sendMail, esc } = require('./reviewFlow');
 const financeFlow = require('./financialRequestController');
@@ -233,8 +233,8 @@ const onApproved = async ({ doc, version, reviewer, transaction }) => {
     if (f) photo = `data:${f.mime || 'image/jpeg'};base64,${Buffer.from(f.content).toString('base64')}`;
   }
   const origin = `أُنشئت من طلب الورشة ${fmtWrNo(doc.requestNumber)}${has(d.kit?.kitNo) ? ` — الحقيبة ${d.kit.kitNo}` : ''}`;
-  // The kit's objectives (general → detailed), to be measured after the
-  // workshop (utils/workshopObjectives.js).
+  // The kit's objectives (general → detailed) and teaching aids, to be
+  // evaluated after the workshop (utils/workshopObjectives.js).
   let objectivesEval = null;
   if (has(d.kit?.kitId)) {
     const kit = await TrainingKit.findByPk(d.kit.kitId, { paranoid: false, transaction });
@@ -242,7 +242,7 @@ const onApproved = async ({ doc, version, reviewer, transaction }) => {
     const kv = vn ? await TrainingKitVersion.findOne({ where: { kitId: d.kit.kitId, versionNumber: vn }, transaction }) : null;
     const kd = (kv && kv.data && kv.data.card) ? kv.data : kit?.data;
     const items = itemsFromKit(kd?.card, kd);
-    if (items.length) objectivesEval = { items };
+    if (items.length) objectivesEval = { items, aids: aidsFromKit(kd) };
   }
   const price = num(d.price);
   const workshop = await Workshop.create({

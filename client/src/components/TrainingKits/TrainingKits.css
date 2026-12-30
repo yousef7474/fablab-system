@@ -817,3 +817,8 @@ select.tk-in option { background: var(--tk-panel); color: var(--tk-ink); }
 .tk-linkadd .tk-hint { margin: 0; }
 .tk-att-adds { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 480px) { .tk-linkadd { grid-template-columns: 1fr; } }
+
+/* الوسائل التعليمية وأساليب التقديم (section 3) */
+.tk-aids { margin-top: 18px; }
+.tk-aids .tk-days { margin-bottom: 4px; }
+.tk-aid-cat { margin-inline-start: 10px; padding: 2px 10px; border-radius: 999px; background: var(--tk-panel); border: 1px solid var(--tk-line); font-family: inherit; font-size: 12px; font-weight: 600; color: var(--tk-ink-2); vertical-align: middle; }

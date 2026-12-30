@@ -7,6 +7,7 @@ import {
 } from './kitModel';
 import { LevelsStrip } from './KitLevels';
 import { checkKitObjectives } from './objectiveCheck';
+import { AID_CATS, OTHER_KIND, CAT_AR, catOf, aidsBlocking } from './teachingAids';
 import { AutoArea, TagsInput, Seg, AuthedImage, Portal, useBodyLock, Modal, KitHistory, ActivityNote, WithdrawalNote } from './KitParts';
 import { KIT_ROUTES, uploadFile, compressImage, downloadFile, printDocument, errorText } from './kitApi';
 import { FORM_OF, FORM_META, EXT_FORMS, analyzeForm, formStarted, prefillExtForm } from './kitForms';
@@ -379,9 +380,12 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
   const extMissing = EXT_FORMS.filter(k => analyzeForm(k, data).issues.length > 0);
   // Objectives that break the rules stop the kit (the server refuses too).
   const objBlocking = OC.blocking;
+  // …and so do missing teaching aids.
+  const aidsBlock = aidsBlocking(data);
   const submit = async () => {
     if (objBlocking.length) { toast.error(`صحّح صياغة الأهداف قبل الإرسال — ${ar(objBlocking.length, NOTES)}`); return; }
     if (extMissing.length) { toast.error(`أكمل ${extMissing.map(k => `«${FORM_META[k].label}»`).join(' و')} قبل الإرسال`); return; }
+    if (aidsBlock.length) { toast.error(aidsBlock[0]); return; }
     if (resubmission && !note.trim()) { toast.error('اكتب ما الذي عدّلته في هذا الإصدار'); return; }
     setSending(true);
     try {
@@ -834,6 +838,57 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
       );
     });
   };
+  // ── 3b. teaching aids ──
+  const aidSelect = (path) => (
+    <select className="tk-in" id={idOf(path)} value={val(path)} disabled={locked} onChange={(e) => set(path, e.target.value)}>
+      <option value="">اختر الوسيلة أو الأسلوب…</option>
+      {AID_CATS.map(g => <optgroup key={g.v} label={g.l}>{g.kinds.map(k => <option key={k} value={k}>{k}</option>)}</optgroup>)}
+    </select>
+  );
+  const aidPicker = (i) => {
+    if (!c.objectives.some(o => has(o.text))) return <span className="tk-muted-s">أضف أهداف البرنامج في بطاقة البرنامج أولًا.</span>;
+    const sel = data.aids[i].objectives;
+    return c.objectives.map((x, j) => (has(x.text) ? (
+      <button key={x.id} type="button" className="tk-pk obj" aria-pressed={sel.includes(x.id)} title={x.text || ''}
+        disabled={locked} onClick={() => toggleIn(`aids.${i}.objectives`, x.id)}>
+        <b>ه{j + 1}</b><span className="t">{String(x.text || '').replace(/^أن\s+/, '')}</span>
+      </button>
+    ) : null));
+  };
+  const renderAids = () => {
+    const served = new Set(data.aids.flatMap(a => a.objectives));
+    const unserved = c.objectives.map((o, j) => (has(o.text) && !served.has(o.id) ? `ه${j + 1}` : null)).filter(Boolean);
+    const cats = new Set(data.aids.filter(a => has(a.kind)).map(a => catOf(a.kind)).filter(v => v !== 'other'));
+    return (
+      <div className="tk-panel tk-aids" id="tk-list-aids">
+        {panelHead('الوسائل التعليمية وأساليب التقديم', 'ما الوسائل التي ستستخدمها في تقديم هذه الحقيبة؟ وسيلتان على الأقل، ولكل وسيلة كيف ومتى تُستخدم والأهداف التي تخدمها. بعد كل ورشة تُقدَّم من الحقيبة يتحقق مسؤول إدارة المشاريع والمدير من استخدامها ضمن تقييم الورشة.')}
+        {!data.aids.length && <p className="tk-empty">لم تُضف وسائل تعليمية بعد — نوّع بين العرض والتطبيق العملي والتعلم النشط.</p>}
+        <div className="tk-days">
+          {data.aids.map((a, i) => {
+            const q = `aids.${i}.`;
+            return (
+              <article className="tk-day tk-aid" id={`tk-aid-${a.id}`} key={a.id}>
+                <header className="tk-day-head">
+                  <h3 className="tk-day-n">الوسيلة<b>و{i + 1}</b>{has(a.kind) && <small className="tk-aid-cat">{CAT_AR[catOf(a.kind)]}</small>}</h3>
+                  {rm('aids', i, `حذف الوسيلة ${i + 1}`)}
+                </header>
+                <div className="tk-day-body tk-grid">
+                  {field({ key: 'k', label: 'الوسيلة أو أسلوب التقديم', req: 1, for: idOf(`${q}kind`), control: aidSelect(`${q}kind`) })}
+                  {field({ key: 'n', label: a.kind === OTHER_KIND ? 'اسم الوسيلة' : 'اسمها أو وصفها المحدد (اختياري)', req: a.kind === OTHER_KIND, for: idOf(`${q}name`), control: text(`${q}name`, { ph: 'مثال: فيديو «كيف يعمل حساس الحرارة» — 3 دقائق' }) })}
+                  {field({ key: 'u', label: 'كيف ومتى تُستخدم؟', req: 1, wide: 1, for: idOf(`${q}use`), control: area(`${q}use`, { rows: 2, ph: 'مثال: اليوم الأول قبل التطبيق — أعرض خطوات التوصيل، ثم يطبقها المتدربون في مجموعات وأتابعهم بقائمة تحقق' }) })}
+                  {field({ key: 'o', label: 'الأهداف التي تخدمها', req: 1, wide: 1, labelId: `tkl-ao-${i}`, control: <div className="tk-picker" role="group" aria-labelledby={`tkl-ao-${i}`}>{aidPicker(i)}</div> })}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+        <div className="tk-list-foot">
+          {addBtn('aids', MAKE.aid, 'إضافة وسيلة تعليمية')}
+          {data.aids.length > 0 && <span className="tk-muted-s">أساليب التعلم المستخدمة: {cats.size} من 5{unserved.length ? ` · أهداف لا تخدمها وسيلة بعد: ${unserved.join('، ')}` : ' · كل الأهداف تخدمها وسيلة'}</span>}
+        </div>
+      </div>
+    );
+  };
   const renderPlan = () => (
     <section className="tk-sec" id="tk-s3">
       {secHead('3', 'خطة تنفيذ البرنامج', 'تذكر الأهداف والمخرجات بالرقم أو الاسم المعتمد في بطاقة البرنامج، دون إعادة وصفها كاملًا.', 'plan')}
@@ -860,6 +915,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
         {addBtn('plan', MAKE.day, 'إضافة يوم')}
         {D.d ? <span className="tk-muted-s">مدة البرنامج في البطاقة: {ar(D.d, DAYS)} · في الخطة: {ar(data.plan.length, DAYS)}</span> : null}
       </div>
+      {renderAids()}
     </section>
   );
 
@@ -1268,6 +1324,16 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
                 <div className="tk-muted-s">{A.issues.length ? `${ar(A.issues.length, NOTES)} لم تُستكمل بعد — يراها المراجعون أيضًا.` : 'جميع البنود مكتملة.'}</div>
               </div>
             </div>
+            {aidsBlock.length > 0 && (
+              <div className="tk-note red">
+                <span className="tk-note-ico">!</span>
+                <div>
+                  <b>الوسائل التعليمية مطلوبة قبل الإرسال</b>
+                  {aidsBlock[0]}
+                  <div style={{ marginTop: 8 }}><button type="button" className="tk-btn sm" onClick={() => { setSubmitOpen(false); goto('tk-list-aids'); }}>الانتقال إلى الوسائل التعليمية</button></div>
+                </div>
+              </div>
+            )}
             {extMissing.length > 0 && (
               <div className="tk-note red">
                 <span className="tk-note-ico">!</span>
@@ -1290,7 +1356,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
             </div>
             <div className="tk-modal-actions">
               <button type="button" className="tk-btn ghost" onClick={() => setSubmitOpen(false)} disabled={sending}>إلغاء</button>
-              <button type="button" className="tk-btn primary" onClick={submit} disabled={sending || objBlocking.length > 0 || extMissing.length > 0 || (resubmission && !note.trim())}>{sending ? 'جارٍ الإرسال…' : '📨 إرسال'}</button>
+              <button type="button" className="tk-btn primary" onClick={submit} disabled={sending || objBlocking.length > 0 || extMissing.length > 0 || aidsBlock.length > 0 || (resubmission && !note.trim())}>{sending ? 'جارٍ الإرسال…' : '📨 إرسال'}</button>
             </div>
           </Modal>
         )}

@@ -167,7 +167,7 @@ export const ManagerKitsTab = () => {
         { key: 'progress', label: 'لدى إدارة المشاريع أو للتعديل', count: counts.progress },
         { key: 'approved', label: 'المعتمدة', count: null },
         { key: 'all', label: 'الكل', count: null },
-        { key: 'objectives', label: '📏 قياس أهداف الورش', count: objWaiting }
+        { key: 'objectives', label: '📏 تقييم الورش', count: objWaiting }
       ]} />
       {measuring
         ? <WorkshopObjectivesBoard api={api} listUrl="/workshops/objectives-board" itemBase="/workshops" onCount={setObjWaiting} />

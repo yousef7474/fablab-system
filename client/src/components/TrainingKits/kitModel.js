@@ -6,6 +6,7 @@
 import { FORM_OF, EXT_FORMS, blankForms, normalizeForms, analyzeForm, flattenForms } from './kitForms';
 import { uid, has, num, getPath, setPath } from './kitUtil';
 import { checkKitObjectives, goalAxes } from './objectiveCheck';
+import { OTHER_KIND, MIN_AIDS, aidTitle } from './teachingAids';
 
 export { uid, has, num, getPath, setPath };
 const NF = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
@@ -68,6 +69,7 @@ export const CHECKS = [
   { t: 'المخرجات موصوفة وصورها مرفقة', g: ['outputs'] },
   { t: 'كل هدف مرتبط بمخرج يثبته ونتيجة قابلة للقياس، وكل مخرج يقيس هدفًا', g: ['measures'] },
   { t: 'خطة الأيام مرتبطة بالأهداف والمخرجات', g: ['plan'] },
+  { t: 'الوسائل التعليمية محددة وكل وسيلة مرتبطة بالأهداف التي تخدمها — شرط للإرسال', g: ['aids'] },
   { t: 'الاحتياجات محسوبة حسب عدد المشاركين', g: ['needs'] },
   { t: 'جميع الملفات مرفقة ومجربة', g: ['files'], manual: 'filesTested', ml: 'تمت تجربة جميع الملفات المرفقة' },
   { t: 'يمكن لمدرب متخصص تنفيذ البرنامج من الحقيبة مباشرة', g: [], manual: 'trainerReady', ml: 'أؤكد ذلك بعد مراجعة الحقيبة كاملة' }
@@ -98,6 +100,10 @@ export const MAKE = {
   measure: (objectiveId = '') => ({ id: uid(), objectiveId, outputIds: [], result: '', proof: '', outputId: '', what: '' }),
   image: () => ({ id: uid(), outputId: '', fileId: '', name: '', caption: '' }),
   day: () => ({ id: uid(), learn: '', topics: '', objectives: [], outputs: [], execution: '', verify: '' }),
+  // الوسائل التعليمية وأساليب التقديم (teachingAids.js): its kind from the
+  // catalogue, an optional specific name, how and when it is used, and the
+  // objectives it serves — checked after each workshop.
+  aid: () => ({ id: uid(), kind: '', name: '', use: '', objectives: [] }),
   staff: () => ({ id: uid(), role: '', fixed: false, count: '', expertise: '', tasks: '' }),
   need: () => ({ id: uid(), item: '', specs: '', unit: '', qty: '', basis: 'person', notes: '' })
 };
@@ -118,6 +124,7 @@ export const blankState = () => ({
   measures: [],
   images: [],
   plan: [MAKE.day()],
+  aids: [],
   staff: STAFF.map(r => ({ ...MAKE.staff(), role: r, fixed: true })),
   needs: [MAKE.need()],
   readiness: READINESS.map(l => ({ label: l, prepare: '', lead: '' })),
@@ -163,6 +170,8 @@ export const normalize = (d) => {
   s.images = list(d.images, MAKE.image, []).filter(x => x.fileId);
   s.plan = list(d.plan, MAKE.day, b.plan);
   s.plan.forEach(p => { if (!Array.isArray(p.objectives)) p.objectives = []; if (!Array.isArray(p.outputs)) p.outputs = []; });
+  s.aids = list(d.aids, MAKE.aid, []);
+  s.aids.forEach(a => { if (!Array.isArray(a.objectives)) a.objectives = []; });
   s.staff = list(d.staff, MAKE.staff, b.staff);
   s.needs = list(d.needs, MAKE.need, b.needs);
   const byLabel = (arr, lbl) => (Array.isArray(arr) ? arr : []).find(r => r && r.label === lbl) || {};
@@ -189,6 +198,8 @@ export const syncKit = (s) => {
   const outIds = new Set(s.outputs.map(o => o.id));
   s.measures = [...s.card.objectives.map(o => byObj.get(o.id) || MAKE.measure(o.id)), ...legacy];
   s.measures.forEach(m => { m.outputIds = (Array.isArray(m.outputIds) ? m.outputIds : []).filter(x => outIds.has(x)); });
+  const objIds = new Set(s.card.objectives.map(o => o.id));
+  (Array.isArray(s.aids) ? s.aids : []).forEach(a => { a.objectives = (Array.isArray(a.objectives) ? a.objectives : []).filter(x => objIds.has(x)); });
   if (s.forms && s.forms.media) s.forms.media.axes = goalAxes(s.card, s.forms.media.axes);
   return s;
 };
@@ -271,6 +282,14 @@ export const analyze = (s) => {
   });
   c.objectives.forEach((o, i) => { if (has(o.text)) chk('plan', s.plan.some(p => p.objectives.includes(o.id)), `الهدف ه${i + 1} لا يغطيه أي يوم في الخطة`, 'tk-list-plan', 'plan'); });
   s.outputs.forEach((o, i) => chk('plan', s.plan.some(p => p.outputs.includes(o.id)), `المخرج م${i + 1} لا يُنفَّذ في أي يوم`, 'tk-list-plan', 'plan'));
+  // Teaching aids: at least MIN_AIDS, each with its kind, how it is used
+  // and the objectives it serves.
+  chk('plan', s.aids.length >= MIN_AIDS, 'حدد وسيلتين تعليميتين على الأقل — ما الذي ستستخدمه في تقديم الحقيبة؟', 'tk-list-aids', 'aids');
+  s.aids.forEach((a, i) => {
+    const miss = [[!has(a.kind), 'نوع الوسيلة', 'kind'], [a.kind === OTHER_KIND && !has(a.name), 'اسم الوسيلة', 'name'], [!has(a.use), 'كيف ومتى تُستخدم', 'use']].filter(x => x[0]);
+    chk('plan', !miss.length, `الوسيلة و${i + 1}: حدد ${miss.map(x => x[1]).join('، ')}`, idOf(`aids.${i}.${miss[0] ? miss[0][2] : 'kind'}`), 'aids');
+    chk('plan', a.objectives.length > 0, `الوسيلة و${i + 1}${has(a.kind) ? ` (${aidTitle(a)})` : ''}: اختر الأهداف التي تخدمها`, `tk-aid-${a.id}`, 'aids');
+  });
 
   const tr = s.staff[0];
   if (tr) chk('resources', has(tr.count) && has(tr.expertise) && has(tr.tasks), 'أكمل بيانات المدرب: العدد والخبرة والمهام', idOf('staff.0.count'), 'resources');
@@ -361,6 +380,11 @@ export const flatten = (raw) => {
     Object.entries(DAY).forEach(([k, l]) => put(`day.${p.id}.${k}`, `خطة التنفيذ › اليوم ${i + 1} › ${l}`, p[k]));
     put(`day.${p.id}.obj`, `خطة التنفيذ › اليوم ${i + 1} › الأهداف المرتبطة`, p.objectives.map(objCode));
     put(`day.${p.id}.out`, `خطة التنفيذ › اليوم ${i + 1} › المخرجات المرتبطة`, p.outputs.map(outCode));
+  });
+  s.aids.forEach((a, i) => {
+    put(`aid.${a.id}`, `الوسائل التعليمية › و${i + 1}`, [aidTitle(a), has(a.name) && a.name !== a.kind ? a.kind : ''].filter(has).join(' — '));
+    put(`aid.${a.id}.use`, `الوسائل التعليمية › و${i + 1} › كيف ومتى تُستخدم`, a.use);
+    put(`aid.${a.id}.obj`, `الوسائل التعليمية › و${i + 1} › الأهداف`, a.objectives.map(objCode));
   });
   s.staff.forEach((x) => ['count', 'expertise', 'tasks'].forEach(k => put(`staff.${x.id}.${k}`, `الموارد البشرية › ${x.role || 'دور'} › ${{ count: 'العدد', expertise: 'الخبرة', tasks: 'المهام' }[k]}`, x[k])));
   const ND = { item: 'الاحتياج', specs: 'المواصفات', unit: 'الوحدة', qty: 'الكمية', basis: 'أساس الحساب', notes: 'ملاحظات' };

@@ -62,7 +62,7 @@ const TYPE_ICON_PATHS = {
 // Sidebar entries that are not review queues: the tasks she assigned and
 // the live feed of employees' answers / updates.
 const EXTRA = [
-  { key: 'objectives', label: 'قياس أهداف الورش' },
+  { key: 'objectives', label: 'تقييم الورش' },
   { key: 'progress', label: 'سير الخطط والتقارير الشهرية' },
   { key: 'visits', label: 'جدول الزيارات' },
   { key: 'custody', label: 'العهد' },
@@ -217,7 +217,7 @@ const ProjectManagerBoard = () => {
                 <span className="emp-tab-label">{t.label}</span>
                 {t.key === 'notifications' && unread > 0 && <span className="c" title="غير مقروءة">{unread > 99 ? '99+' : unread}</span>}
                 {t.key === 'custody' && custodyWaiting > 0 && <span className="c" title="بانتظار الاعتماد">{custodyWaiting}</span>}
-                {t.key === 'objectives' && objWaiting > 0 && <span className="c" title="ورش انتهت بانتظار تقييمك لأهدافها">{objWaiting}</span>}
+                {t.key === 'objectives' && objWaiting > 0 && <span className="c" title="ورش انتهت بانتظار تقييمك أو اعتمادها">{objWaiting}</span>}
                 {t.key === 'support' && supportOpen > 0 && <span className="c" title="بانتظار القرار">{supportOpen}</span>}
                 {t.key === 'chat' && chatUnread > 0 && <span className="c" title="رسائل غير مقروءة">{chatUnread > 99 ? '99+' : chatUnread}</span>}
               </button>

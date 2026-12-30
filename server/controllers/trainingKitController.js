@@ -7,6 +7,7 @@ const { Op } = require('sequelize');
 const { TrainingKit, TrainingKitVersion, TrainingKitFile, Settings } = require('../models');
 const { sequelize } = require('../config/database');
 const { checkKitObjectives } = require('../utils/objectiveCheck');
+const { aidsBlocking } = require('../utils/teachingAids');
 const { renderKitDocument, renderKitPart } = require('../utils/trainingKitDoc');
 const { fmtKitNo } = require('../utils/kitNo');
 const { financeMissing } = require('../utils/trainingKitForms');
@@ -43,6 +44,9 @@ const checkSubmit = async (d) => {
     const first = oc.blocking.slice(0, 3).map(b => `• ${b.msg}`).join('\n');
     return { status: 400, message: 'Objectives need fixing', messageAr: `صحّح صياغة الأهداف قبل إرسال الحقيبة (${oc.blocking.length}):\n${first}` };
   }
+  // «الوسائل التعليمية وأساليب التقديم»: evaluated after each workshop.
+  const ab = aidsBlocking(d.data);
+  if (ab.length) return { status: 400, message: 'Teaching aids needed', messageAr: ab[0] };
   const mname = String(d.data?.card?.marketingName || '').trim();
   if (!mname) return { status: 400, message: 'Marketing name required', messageAr: 'اختر المسمى التسويقي للحقيبة قبل إرسالها — يمكنك طلب 3 اقتراحات بالذكاء الاصطناعي بجانب الخانة' };
   const mc = await checkName(mname, await groupIds(d));

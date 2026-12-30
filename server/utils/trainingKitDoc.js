@@ -62,6 +62,7 @@ const logo = (name) => {
 };
 
 const { fmtKitNo } = require('./kitNo'); // TK-002 / TK-002.3 (a level)
+const { catOf, CAT_AR, aidTitle } = require('./teachingAids');
 
 const STATUS_AR = {
   draft: 'مسودة',
@@ -237,8 +238,13 @@ const renderKitDocument = ({ kit, version, data, author, images = {}, files = {}
     ${imgs.length ? `<div class="imgs">${imgs.map(im => `<figure>${images[im.fileId] ? `<img src="${images[im.fileId]}" alt="">` : '<div class="noimg">الصورة غير متاحة</div>'}<figcaption><b>${esc(outCode(im.outputId) || '—')}</b> ${esc(im.caption || '')}</figcaption></figure>`).join('')}</div>` : '<p class="nil">لا توجد صور مرجعية.</p>'}
     ${variantsHtml}`;
 
+  // «الوسائل التعليمية وأساليب التقديم» — evaluated after each workshop.
+  const aids = (Array.isArray(d.aids) ? d.aids : []).filter(a => a && (has(a.kind) || has(a.use)));
   const sec3 = table(['اليوم', 'ماذا سنتعلم اليوم؟', 'المحاور', 'الأهداف المرتبطة', 'المخرجات المرتبطة', 'التنفيذ والمدة', 'التحقق'],
-    (d.plan || []).map((p, i) => `<tr><td class="code">${i + 1}</td><td>${dash(p.learn)}</td><td>${dash(p.topics)}</td><td>${(p.objectives || []).map(objCode).filter(Boolean).join('، ') || '—'}</td><td>${(p.outputs || []).map(outCode).filter(Boolean).join('، ') || '—'}</td><td>${dash(p.execution)}</td><td>${dash(p.verify)}</td></tr>`), 'plan');
+    (d.plan || []).map((p, i) => `<tr><td class="code">${i + 1}</td><td>${dash(p.learn)}</td><td>${dash(p.topics)}</td><td>${(p.objectives || []).map(objCode).filter(Boolean).join('، ') || '—'}</td><td>${(p.outputs || []).map(outCode).filter(Boolean).join('، ') || '—'}</td><td>${dash(p.execution)}</td><td>${dash(p.verify)}</td></tr>`), 'plan') + `
+    <h3>الوسائل التعليمية وأساليب التقديم</h3>
+    ${table(['رقم', 'الوسيلة', 'الأسلوب', 'كيف ومتى تُستخدم', 'الأهداف التي تخدمها'],
+    aids.map((a, i) => `<tr><td class="code">و${i + 1}</td><td><b>${dash(aidTitle(a))}</b>${has(a.name) && a.name !== a.kind ? `<br><small>${esc(a.kind || '')}</small>` : ''}</td><td>${esc(CAT_AR[catOf(a.kind)] || '')}</td><td>${dash(a.use)}</td><td>${(a.objectives || []).map(objCode).filter(Boolean).join('، ') || '—'}</td></tr>`))}`;
 
   const sec4 = `
     <h3>الموارد البشرية</h3>

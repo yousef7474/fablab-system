@@ -3,11 +3,12 @@ import { KitFilters } from '../TrainingKits/KitList';
 import WorkshopObjectives from './WorkshopObjectives';
 import './WorkshopObjectivesBoard.css';
 
-// «قياس أهداف الورش» — the board of مسؤول إدارة المشاريع (her own board)
-// and of the manager (the training kits tab). Every workshop with
-// objectives; one launched from a training kit waits for measuring once it
-// ends. Both of them measure each objective; the final percentage is the
-// average of the two evaluations. Sits inside `.tk`.
+// «تقييم الورش» — the board of مسؤول إدارة المشاريع (her own board) and
+// of the manager (the training kits tab). Every workshop with objectives;
+// one launched from a training kit waits for evaluating once it ends. Both
+// of them evaluate each objective and teaching aid; the final result is
+// the average of the two, issued by the manager's approval. Sits inside
+// `.tk`.
 //   api + listUrl — '/workshops/pm/objectives-board' or '/workshops/objectives-board'
 //   itemBase      — '/workshops/pm' or '/workshops' (WorkshopObjectives)
 //   onCount(n)    — the workshops waiting for this login's evaluation
@@ -22,44 +23,51 @@ const fmtD = (s) => {
 const range = (a, b) => (!a ? 'بدون تاريخ' : !b || a === b ? fmtD(a) : `${fmtD(a)} – ${fmtD(b)}`);
 
 // waitingMe (server): a kit workshop that ended and that this login has
-// not measured fully (a reader: not measured fully by both).
+// not evaluated fully — for the manager also one waiting for the approval
+// (a reader: not approved yet).
 export const waitingForMeasure = (w) => !!w.waitingMe;
 const ROLE_SHORT = { pm: 'إدارة المشاريع', manager: 'المدير' };
 const otherOf = (r) => (r === 'pm' ? 'manager' : r === 'manager' ? 'pm' : null);
 const matchers = (mine) => ({
   pending: waitingForMeasure,
   other: (w) => !!mine && w.fromKit && w.ended && w[mine].complete && !w[otherOf(mine)].complete,
+  approval: (w) => w.final.stage === 'approval',
   upcoming: (w) => w.fromKit && !w.ended,
-  done: (w) => w.final.complete,
+  done: (w) => w.final.approved,
   manual: (w) => !w.fromKit,
   all: () => true
 });
 const EMPTY = {
-  pending: 'لا توجد ورش بانتظار تقييمك — كل ورشة من حقيبة تنتهي تظهر هنا.',
+  pending: 'لا توجد ورش بانتظارك — كل ورشة من حقيبة تنتهي تظهر هنا.',
   other: 'لا توجد ورش قيّمتها وتنتظر التقييم الآخر.',
+  approval: 'لا توجد ورش اكتمل تقييمها وتنتظر الاعتماد.',
   upcoming: 'لا توجد ورش قادمة أو جارية من الحقائب.',
-  done: 'لم يكتمل قياس أهداف أي ورشة بعد.',
+  done: 'لم يُعتمد تقييم أي ورشة بعد.',
   manual: 'لا توجد ورش يدوية فيها أهداف.',
   all: 'لا توجد ورش فيها أهداف بعد — تُؤخذ الأهداف من الحقيبة التي أُطلقت منها الورشة.'
 };
 
 const State = ({ w, mine }) => {
-  if (w.final.complete) return <span className="tk-pill mint">✓ تم القياس · النهائية {w.final.pct}%</span>;
+  if (w.final.approved) return <span className="tk-pill mint">✓ معتمد · النتيجة {w.final.pct}% ({w.final.band})</span>;
+  if (w.final.stage === 'approval') return <span className="tk-pill amber">⏳ {mine === 'manager' ? 'بانتظار اعتمادك' : 'بانتظار اعتماد المدير'}</span>;
   if (w.ended) {
-    if (!w.fromKit) return <span className="tk-pill muted">{w.pm.measured || w.manager.measured ? `بانتظار ${w.final.waiting.map(r => ROLE_SHORT[r]).join(' و')}` : 'لم يُقَس'}</span>;
-    if (mine && !w[mine].complete) return <span className="tk-pill amber">⏳ بانتظار تقييمك · {w[mine].pending} من {w.total}</span>;
+    if (!w.fromKit) return <span className="tk-pill muted">{w.pm.started || w.manager.started ? `بانتظار ${w.final.waiting.map(r => ROLE_SHORT[r]).join(' و')}` : 'لم يُقيَّم'}</span>;
+    if (mine && !w[mine].complete) return <span className="tk-pill amber">⏳ بانتظار تقييمك · بقي {w[mine].pending} من {w.total + (w.aids || 0)}</span>;
     return <span className="tk-pill amber">⏳ بانتظار {w.final.waiting.map(r => ROLE_SHORT[r]).join(' و')}</span>;
   }
   return <span className="tk-pill cyan">{w.started ? '● جارية' : '🗓 قادمة'}</span>;
 };
-// «إدارة المشاريع 75% · المدير —»
+// «إدارة المشاريع 75% · المدير —» (the score once complete)
 const Evals = ({ w }) => (
   <span className="wob-mini" aria-label="التقييمان">
     {['pm', 'manager'].map(r => (
-      <i key={r} className={w[r].complete ? 'done' : w[r].measured ? 'part' : ''}>{ROLE_SHORT[r]} {w[r].measured ? `${w[r].pct}%` : '—'}</i>
+      <i key={r} className={w[r].complete ? 'done' : w[r].started ? 'part' : ''}>{ROLE_SHORT[r]} {w[r].complete ? `${w[r].score}%` : w[r].started ? `بقي ${w[r].pending}` : '—'}</i>
     ))}
   </span>
 );
+// Still waiting for this login (mirrors the server's waitingMe).
+const waitsFor = (n, mine) => n.fromKit && n.ended && !n.final.approved
+  && (mine === 'manager' ? (!n.manager.complete || n.final.stage === 'approval') : mine === 'pm' ? !n.pm.complete : true);
 
 export default function WorkshopObjectivesBoard({ api, listUrl, itemBase, onCount }) {
   const [data, setData] = useState(null);
@@ -91,7 +99,7 @@ export default function WorkshopObjectivesBoard({ api, listUrl, itemBase, onCoun
     workshops: cur.workshops.map(w => {
       if (w.workshopId !== id) return w;
       const n = { ...w, pm: d.pm, manager: d.manager, final: d.final };
-      return { ...n, waitingMe: n.fromKit && n.ended && (cur.mine ? !n[cur.mine].complete : !n.final.complete) };
+      return { ...n, waitingMe: waitsFor(n, cur.mine) };
     })
   }));
 
@@ -109,20 +117,21 @@ export default function WorkshopObjectivesBoard({ api, listUrl, itemBase, onCoun
     <div className="wob">
       <div className="tk-tab-head">
         <div>
-          <h3>📏 قياس أهداف الورش</h3>
+          <h3>📏 تقييم الورش</h3>
           <p>
-            بعد انتهاء كل ورشة أُطلقت من حقيبة تدريبية تُقاس أهداف الحقيبة — وهي نفسها قياس المخرجات، فكل هدف مرتبط بالمخرج الذي يثبته: لكل هدف تفصيلي تحقق بالكامل أو جزئيًا أو لم يتحقق.
-            يقيّمها مسؤول إدارة المشاريع والمدير كلٌّ على حدة، والنسبة النهائية متوسط التقييمين، وتظهر في تقرير الورش (Excel).
+            بعد انتهاء كل ورشة أُطلقت من حقيبة تدريبية تُقيَّم: هل تحقق كل هدف تفصيلي بالكامل أو جزئيًا أو لم يتحقق (وكل هدف مرتبط بالمخرج الذي يثبته)، وهل استُخدمت الوسائل التعليمية المخططة في الحقيبة.
+            يقيّمها مسؤول إدارة المشاريع والمدير في الوقت نفسه كلٌّ على حدة، والنتيجة النهائية متوسط التقييمين وتصدر باعتماد المدير، مع تقرير تقييم لكل ورشة يُطبع PDF.
           </p>
-          {!data.canEdit && <span className="tk-pill muted" style={{ marginTop: 8 }}>للاطلاع فقط — القياس لمسؤول إدارة المشاريع والمدير</span>}
+          {!data.canEdit && <span className="tk-pill muted" style={{ marginTop: 8 }}>للاطلاع فقط — التقييم لمسؤول إدارة المشاريع والمدير</span>}
         </div>
         <input className="tk-in" style={{ maxWidth: 280 }} placeholder="بحث بالورشة أو الحقيبة أو الموظف…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="بحث في الورش" />
       </div>
       <KitFilters value={f} onChange={(k) => { setFilter(k); setOpen(null); }} options={[
         { key: 'pending', label: mine ? 'بانتظار تقييمك' : 'بانتظار القياس', count: counts.pending },
         ...(mine ? [{ key: 'other', label: `بانتظار ${ROLE_SHORT[otherOf(mine)]}`, count: counts.other }] : []),
+        { key: 'approval', label: mine === 'manager' ? 'بانتظار اعتمادك' : 'بانتظار اعتماد المدير', count: counts.approval },
         { key: 'upcoming', label: 'القادمة والجارية', count: counts.upcoming },
-        { key: 'done', label: 'تم قياسها', count: counts.done },
+        { key: 'done', label: 'معتمدة', count: counts.done },
         { key: 'manual', label: 'ورش بدون حقيبة', count: counts.manual },
         { key: 'all', label: 'الكل', count: counts.all }
       ]} />
@@ -142,11 +151,12 @@ export default function WorkshopObjectivesBoard({ api, listUrl, itemBase, onCoun
                       {w.kit ? <span>🎒 {fmtNo(w.kit.number)} · {w.kit.title}</span> : w.fromKit ? <span>🎒 من حقيبة تدريبية</span> : <span>✎ ورشة بدون حقيبة</span>}
                       {w.employee && <span>👤 {w.employee}</span>}
                       <span>🎯 {w.total === 1 ? 'هدف واحد' : w.total === 2 ? 'هدفان' : `${w.total} ${w.total <= 10 ? 'أهداف' : 'هدفًا'}`}</span>
+                      {w.aids > 0 && <span>🧰 {w.aids === 1 ? 'وسيلة واحدة' : w.aids === 2 ? 'وسيلتان' : `${w.aids} ${w.aids <= 10 ? 'وسائل' : 'وسيلة'}`}</span>}
                     </div>
                   </div>
                   <div className="wob-side">
                     <State w={w} mine={mine} />
-                    {(w.pm.measured > 0 || w.manager.measured > 0) && <Evals w={w} />}
+                    {(w.pm.started || w.manager.started) && <Evals w={w} />}
                     <span className="wob-chev" aria-hidden="true">▾</span>
                   </div>
                 </button>

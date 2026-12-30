@@ -85,6 +85,7 @@ router.get('/employee/my-workshops', employeeAuth, controller.getMyWorkshops);
 router.get('/pm/objectives-board', employeeAuth, reports.pmObjectivesBoard);
 router.get('/pm/:id/objectives', employeeAuth, reports.pmObjectives);
 router.put('/pm/:id/objectives', employeeAuth, reports.pmSaveObjectives);
+router.get('/pm/:id/objectives/report', employeeAuth, reports.pmObjectivesReport);
 router.patch('/employee/students/:id/attendance', employeeAuth, controller.markAttendanceEmployee);
 router.patch('/employee/students/:id/rate', employeeAuth, controller.rateStudentEmployee);
 
@@ -93,6 +94,9 @@ router.post('/export-xlsx', adminAuth, reports.exportXlsx);
 router.get('/objectives-board', adminAuth, reports.adminObjectivesBoard);
 router.get('/:id/objectives', adminAuth, reports.adminObjectives);
 router.put('/:id/objectives', adminAuth, reports.adminSaveObjectives);
+router.get('/:id/objectives/report', adminAuth, reports.adminObjectivesReport);
+router.post('/:id/objectives/approve', adminAuth, reports.adminApproveObjectives);
+router.delete('/:id/objectives/approve', adminAuth, reports.adminRevokeObjectives);
 
 // Admin routes
 router.get('/:id/photo', controller.workshopPhoto); // public, cached (the cover photo of the list)
