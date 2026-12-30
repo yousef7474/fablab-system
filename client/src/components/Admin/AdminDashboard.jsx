@@ -156,6 +156,19 @@ const AdminDashboard = () => {
     return () => clearInterval(t);
   }, [loadSessionsPending]);
   const [activeTab, setActiveTab] = useState(getInitialTab);
+  // The numbers beside the other tabs: what is open / waiting for the admin
+  // in each (GET /admin/tab-counts, the same filters as the panels).
+  // Refreshed on a tab change and every 90 s.
+  const [tabCounts, setTabCounts] = useState({});
+  const loadTabCounts = useCallback(() => {
+    if (document.visibilityState === 'hidden') return;
+    api.get('/admin/tab-counts').then(({ data }) => setTabCounts(data || {})).catch(() => {});
+  }, []);
+  useEffect(() => { loadTabCounts(); }, [loadTabCounts, activeTab]);
+  useEffect(() => {
+    const t = setInterval(loadTabCounts, 90000);
+    return () => clearInterval(t);
+  }, [loadTabCounts]);
   // Per-admin sidebar visibility. Stored in localStorage so each admin
   // gets their own view without any server-side plumbing. The Settings
   // tab is deliberately not hideable — otherwise a hidden Settings tab
@@ -3688,27 +3701,27 @@ const AdminDashboard = () => {
 
   const menuItems = [
     { id: 'dashboard', icon: 'dashboard', labelEn: 'Dashboard', labelAr: 'لوحة التحكم' },
-    { id: 'registrations', icon: 'registrations', labelEn: 'Registrations', labelAr: 'التسجيلات' },
+    { id: 'registrations', icon: 'registrations', labelEn: 'Registrations', labelAr: 'التسجيلات', badge: tabCounts['registrations'], badgeLabel: 'طلبات بانتظار المراجعة' },
     { id: 'users', icon: 'users', labelEn: 'Users', labelAr: 'المستخدمين' },
     { id: 'analytics', icon: 'analytics', labelEn: 'Analytics', labelAr: 'التحليلات' },
     { id: 'schedule', icon: 'schedule', labelEn: 'Schedule', labelAr: 'الجدول' },
-    { id: 'borrowing', icon: 'borrowing', labelEn: 'Borrowing', labelAr: 'الاستعارة' },
-    { id: 'education', icon: 'education', labelEn: 'Education', labelAr: 'التعليم' },
-    { id: 'workshops', icon: 'workshops', labelEn: 'Workshops', labelAr: 'الورش التدريبية' },
-    { id: 'workspaces', icon: 'workspaces', labelEn: 'Workspaces', labelAr: 'مساحات العمل' },
+    { id: 'borrowing', icon: 'borrowing', labelEn: 'Borrowing', labelAr: 'الاستعارة', badge: tabCounts['borrowing'], badgeLabel: 'بانتظار التسليم أو متأخرة الإرجاع' },
+    { id: 'education', icon: 'education', labelEn: 'Education', labelAr: 'التعليم', badge: tabCounts['education'], badgeLabel: 'طلبات بانتظار القرار' },
+    { id: 'workshops', icon: 'workshops', labelEn: 'Workshops', labelAr: 'الورش التدريبية', badge: tabCounts['workshops'], badgeLabel: 'ورش قادمة أو جارية' },
+    { id: 'workspaces', icon: 'workspaces', labelEn: 'Workspaces', labelAr: 'مساحات العمل', badge: tabCounts['workspaces'], badgeLabel: 'طلبات بانتظار القرار' },
     { id: 'volunteers', icon: 'volunteers', labelEn: 'Volunteers', labelAr: 'المتطوعين' },
     { id: 'workers', icon: 'workers', labelEn: 'Workers', labelAr: 'العمال' },
     { id: 'fablab-staff', icon: 'fablab-staff', labelEn: 'FabLab Staff', labelAr: 'موظفو فاب لاب' },
-    { id: 'overtime', icon: 'overtime', labelEn: 'Overtime', labelAr: 'الساعات الإضافية' },
+    { id: 'overtime', icon: 'overtime', labelEn: 'Overtime', labelAr: 'الساعات الإضافية', badge: tabCounts['overtime'], badgeLabel: 'مسودات للإرسال أو طلبات مرفوضة للتعديل' },
     { id: 'trainer-assistants', icon: 'trainer-assistants', labelEn: 'Assistant Trainers', labelAr: 'مدرب معاون' },
     { id: 'summer', icon: 'summer', labelEn: 'Summer FabLab', labelAr: 'صيف فاب لاب' },
     { id: 'mawhba', icon: 'mawhba', labelEn: 'Mawhba', labelAr: 'موهبة' },
     { id: 'contracts', icon: 'contracts', labelEn: 'Contracts', labelAr: 'العقود' },
     { id: 'customers', icon: 'customers', labelEn: 'Customers', labelAr: 'العملاء' },
-    { id: 'fablab-visits', icon: 'fablab-visits', labelEn: 'FabLab Visits', labelAr: 'زيارات فاب لاب' },
-    { id: 'project-support', icon: 'project-support', labelEn: 'Project Support', labelAr: 'طلبات دعم المشاريع' },
-    { id: 'store', icon: 'store', labelEn: 'Store', labelAr: 'المتجر' },
-    { id: 'print3d', icon: 'print3d', labelEn: '3D Printing', labelAr: 'الطباعة ثلاثية الأبعاد' },
+    { id: 'fablab-visits', icon: 'fablab-visits', labelEn: 'FabLab Visits', labelAr: 'زيارات فاب لاب', badge: tabCounts['fablab-visits'], badgeLabel: 'زيارات للإرسال أو لإبلاغ الزائر' },
+    { id: 'project-support', icon: 'project-support', labelEn: 'Project Support', labelAr: 'طلبات دعم المشاريع', badge: tabCounts['project-support'], badgeLabel: 'طلبات لم تُحسم بعد' },
+    { id: 'store', icon: 'store', labelEn: 'Store', labelAr: 'المتجر', badge: tabCounts['store'], badgeLabel: 'طلبات جديدة' },
+    { id: 'print3d', icon: 'print3d', labelEn: '3D Printing', labelAr: 'الطباعة ثلاثية الأبعاد', badge: tabCounts['print3d'], badgeLabel: 'بانتظار التسعير أو الطباعة' },
     { id: 'institution-support', icon: 'institution-support', labelEn: 'Institution Support', labelAr: 'دعم مؤسسة' },
     { id: 'year-calendar', icon: 'year-calendar', labelEn: 'Year Calendar', labelAr: 'التقويم السنوي' },
     { id: 'attendance-station', icon: 'attendance-station', labelEn: 'Attendance Station', labelAr: 'محطة الحضور' },
@@ -3716,14 +3729,14 @@ const AdminDashboard = () => {
     { id: 'quick-forms', icon: 'quick-forms', labelEn: 'Ready Forms', labelAr: 'الفورم الجاهز' },
     { id: 'fablab-forms', icon: 'fablab-forms', labelEn: 'FabLab Forms', labelAr: 'نماذج فاب لاب' },
     { id: 'certificates', icon: 'certificates', labelEn: 'Certificates', labelAr: 'الشهادات' },
-    { id: 'online-meetings', icon: 'online-meetings', labelEn: 'Online Meetings', labelAr: 'الاجتماعات الأونلاين' },
-    { id: 'consultations', icon: 'consultations', labelEn: 'Patent Consultations', labelAr: 'استشارات براءات الاختراع' },
-    { id: 'manager-sessions', icon: 'manager-sessions', labelEn: 'Sessions with the Manager', labelAr: 'جلسات مع المدير', badge: sessionsPending },
-    { id: 'payment-pages', icon: 'payment-pages', labelEn: 'Payment Pages', labelAr: 'صفحات الدفع' },
-    { id: 'media-design', icon: 'media-design', labelEn: 'Design Requests', labelAr: 'طلبات التصميم' },
-    { id: 'custody', icon: 'custody', labelEn: 'Custody', labelAr: 'العهد' },
-    { id: 'feedback', icon: 'feedback', labelEn: 'Complaints & Suggestions', labelAr: 'الشكاوى والاقتراحات', badge: feedbackOpen },
-    { id: 'site', icon: 'site', labelEn: 'Website', labelAr: 'الموقع الإلكتروني' },
+    { id: 'online-meetings', icon: 'online-meetings', labelEn: 'Online Meetings', labelAr: 'الاجتماعات الأونلاين', badge: tabCounts['online-meetings'], badgeLabel: 'اجتماعات قادمة' },
+    { id: 'consultations', icon: 'consultations', labelEn: 'Patent Consultations', labelAr: 'استشارات براءات الاختراع', badge: tabCounts['consultations'], badgeLabel: 'حجوزات جديدة' },
+    { id: 'manager-sessions', icon: 'manager-sessions', labelEn: 'Sessions with the Manager', labelAr: 'جلسات مع المدير', badge: sessionsPending, badgeLabel: 'طلبات بانتظار مراجعتك' },
+    { id: 'payment-pages', icon: 'payment-pages', labelEn: 'Payment Pages', labelAr: 'صفحات الدفع', badge: tabCounts['payment-pages'], badgeLabel: 'مدفوعات بانتظار التحقق' },
+    { id: 'media-design', icon: 'media-design', labelEn: 'Design Requests', labelAr: 'طلبات التصميم', badge: tabCounts['media-design'], badgeLabel: 'طلبات جديدة أو بانتظار مراجعتك' },
+    { id: 'custody', icon: 'custody', labelEn: 'Custody', labelAr: 'العهد', badge: tabCounts['custody'], badgeLabel: 'بانتظار التأكيد' },
+    { id: 'feedback', icon: 'feedback', labelEn: 'Complaints & Suggestions', labelAr: 'الشكاوى والاقتراحات', badge: feedbackOpen, badgeLabel: 'مفتوحة' },
+    { id: 'site', icon: 'site', labelEn: 'Website', labelAr: 'الموقع الإلكتروني', badge: tabCounts['site'], badgeLabel: 'طلبات ورسائل جديدة' },
     { id: 'settings', icon: 'settings', labelEn: 'Settings', labelAr: 'الإعدادات' }
   ];
 
@@ -3939,7 +3952,7 @@ const AdminDashboard = () => {
               {getIcon(item.icon)}
               {sidebarOpen && <span>{isRTL ? item.labelAr : item.labelEn}</span>}
               {item.badge > 0 && (
-                <span aria-label={`${item.badge} ${isRTL ? 'مفتوحة' : 'open'}`} style={{ marginInlineStart: 'auto', minWidth: 20, padding: '1px 6px', borderRadius: 999, background: '#dc2626', color: '#fff', fontSize: 11, fontWeight: 700, textAlign: 'center', lineHeight: '18px' }}>{item.badge > 99 ? '99+' : item.badge}</span>
+                <span title={item.badgeLabel ? `${item.badge} — ${item.badgeLabel}` : undefined} aria-label={`${item.badge} ${isRTL ? (item.badgeLabel || 'مفتوحة') : 'open'}`} style={{ marginInlineStart: 'auto', minWidth: 20, padding: '1px 6px', borderRadius: 999, background: '#dc2626', color: '#fff', fontSize: 11, fontWeight: 700, textAlign: 'center', lineHeight: '18px' }}>{item.badge > 99 ? '99+' : item.badge}</span>
               )}
             </button>
           ))}

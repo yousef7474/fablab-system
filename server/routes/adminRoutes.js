@@ -10,6 +10,8 @@ router.post('/login', adminController.login);
 router.post('/create-admin', authMiddleware, adminController.createAdmin);
 
 // Registration routes
+// The numbers beside the dashboard's tabs (what is open in each).
+router.get('/tab-counts', authMiddleware, require('../controllers/adminTabCountsController').getTabCounts);
 router.get('/registrations', authMiddleware, adminController.getAllRegistrations);
 router.get('/registrations/:id', authMiddleware, adminController.getRegistrationById);
 router.put('/registrations/:id/status', authMiddleware, adminController.updateRegistrationStatus);
