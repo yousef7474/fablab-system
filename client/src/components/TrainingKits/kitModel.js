@@ -3,7 +3,7 @@
 // الأحساء, by م. نوف عبدالله البوعبيد). Shared by the employee's editor,
 // the reviewers' history view and the change comparison between versions.
 // The attachment forms (data.forms) are defined in kitForms.js.
-import { FORM_OF, blankForms, normalizeForms, analyzeForm, flattenForms } from './kitForms';
+import { FORM_OF, EXT_FORMS, blankForms, normalizeForms, analyzeForm, flattenForms } from './kitForms';
 import { uid, has, num, getPath, setPath } from './kitUtil';
 import { checkKitObjectives, goalAxes } from './objectiveCheck';
 
@@ -56,10 +56,12 @@ export const ATTACH = [
   ['الدليل العلمي المرجعي للطالب', 'ملخص أهم المفاهيم والأوامر والقطع وخطوات إعادة التطبيق.'],
   ['نموذج تقييم التطبيقات والمخرجات', 'معايير تقييم التطبيقات وعمل المخرج وجودته وسلامته ومطابقته.'],
   ['استبانة رضا المستفيد', 'النموذج المستخدم لقياس رضا المشاركين عن المحتوى والمدرب والتنظيم والتجربة.'],
-  ['نموذج المالية للحقيبة', 'احتياجات البرنامج وتكلفتها والموارد البشرية والضيافة — يصدر للمدير للاعتماد تلقائيًا عند اعتماد طلب ورشة من الحقيبة (تحويلها إلى ورشة).'],
-  ['نموذج التصميم الإعلامي للحقيبة', 'بيانات إعلان البرنامج ومحاوره وصوره — يُفتح منه طلب التصميم تلقائيًا عند اعتماد نموذج المالية للورشة.']
+  ['نموذج المالية للحقيبة', 'احتياجات البرنامج وتكلفتها والموارد البشرية والضيافة — عند اعتماد طلب ورشة من الحقيبة (تحويلها إلى ورشة) يصدر لك نموذج مالية للورشة، فترسله لمسؤول إدارة المشاريع ثم المدير.'],
+  ['نموذج التصميم الإعلامي للحقيبة', 'بيانات إعلان البرنامج ومحاوره وصوره — يُنشأ منه طلب التصميم تلقائيًا عند الاعتماد النهائي لنموذج المالية للورشة.']
 ];
 export const ATTACH_DESC = Object.fromEntries(ATTACH);
+// The attachment's content is online: a link the server verified opens for anyone.
+export const attLinked = (a) => (Array.isArray(a?.links) ? a.links : []).some(l => l && l.ok);
 export const CHECKS = [
   { t: 'جميع الحقول الأساسية مكتملة', g: ['fields'] },
   { t: 'الأهداف مفصّلة وكل هدف واحد وقابل للقياس — شرط للإرسال', g: ['objectives'] },
@@ -119,7 +121,9 @@ export const blankState = () => ({
   staff: STAFF.map(r => ({ ...MAKE.staff(), role: r, fixed: true })),
   needs: [MAKE.need()],
   readiness: READINESS.map(l => ({ label: l, prepare: '', lead: '' })),
-  attachments: ATTACH.map(a => ({ label: a[0], files: [], note: '' })),
+  // links: content hosted online — { id, url, title, ok, status, checkedAt }
+  // (checked by the server; a verified link counts as the attachment).
+  attachments: ATTACH.map(a => ({ label: a[0], files: [], links: [], note: '' })),
   cert: { type: '', criteria: '' },
   manual: { filesTested: false, trainerReady: false },
   forms: blankForms()
@@ -166,6 +170,7 @@ export const normalize = (d) => {
   s.attachments = b.attachments.map(r => {
     const x = { ...r, ...byLabel(d.attachments, r.label) };
     if (!Array.isArray(x.files)) x.files = [];
+    x.links = (Array.isArray(x.links) ? x.links : []).filter(l => l && l.url).map(l => ({ ...l, id: l.id || uid() }));
     return x;
   });
   s.forms = normalizeForms(d.forms, s);
@@ -279,10 +284,14 @@ export const analyze = (s) => {
   s.readiness.forEach((r, i) => chk('resources', has(r.prepare) && has(r.lead), `بند الجاهزية «${r.label}»: حدد ما يجب تجهيزه والمدة`, idOf(`readiness.${i}.${has(r.prepare) ? 'lead' : 'prepare'}`), 'resources'));
 
   // An attachment with a form counts once, done when its form passes its
-  // own checks; the issue opens the form at its first missing field.
+  // own checks; the issue opens the form at its first missing field. Its
+  // content may be online instead: a verified link counts as the attachment
+  // (not for the finance / media forms — the system uses their data).
   s.attachments.forEach((a, i) => {
     const key = FORM_OF[a.label];
-    if (!key) { chk('attachments', a.files.length > 0, `أرفق ملف «${a.label}»`, `tk-att-${i}`, 'files'); return; }
+    const online = attLinked(a);
+    if (!key) { chk('attachments', a.files.length > 0 || online, `أرفق ملف «${a.label}» أو رابطه الأونلاين`, `tk-att-${i}`, 'files'); return; }
+    if (online && !EXT_FORMS.includes(key)) { chk('attachments', true, '', `tk-att-${i}`, 'files'); return; }
     const r = analyzeForm(key, s);
     const text = !r.issues.length ? '' : r.started
       ? `«${a.label}»: ${ar(r.issues.length, NOTES)} — ${r.issues[0].text}`
@@ -357,7 +366,7 @@ export const flatten = (raw) => {
   const ND = { item: 'الاحتياج', specs: 'المواصفات', unit: 'الوحدة', qty: 'الكمية', basis: 'أساس الحساب', notes: 'ملاحظات' };
   s.needs.forEach((x, i) => Object.entries(ND).forEach(([k, l]) => put(`need.${x.id}.${k}`, `الاحتياجات › ${x.item || `بند ${i + 1}`} › ${l}`, k === 'basis' ? ({ person: 'للفرد', group: 'للمجموعة', fixed: 'للبرنامج' }[x[k]] || x[k]) : x[k])));
   s.readiness.forEach(r => { put(`ready.${r.label}.p`, `الجاهزية › ${r.label} › ما يجب تجهيزه`, r.prepare); put(`ready.${r.label}.l`, `الجاهزية › ${r.label} › المدة`, r.lead); });
-  s.attachments.forEach(a => { put(`att.${a.label}.files`, `المرفقات › ${a.label} › الملفات`, a.files.map(f => f.name)); put(`att.${a.label}.note`, `المرفقات › ${a.label} › ملاحظة`, a.note); });
+  s.attachments.forEach(a => { put(`att.${a.label}.files`, `المرفقات › ${a.label} › الملفات`, a.files.map(f => f.name)); put(`att.${a.label}.links`, `المرفقات › ${a.label} › الروابط`, (a.links || []).map(l => l.url)); put(`att.${a.label}.note`, `المرفقات › ${a.label} › ملاحظة`, a.note); });
   put('cert.type', 'الشهادة › النوع', s.cert.type);
   put('cert.criteria', 'الشهادة › معايير الاستحقاق', s.cert.criteria);
   flattenForms(s, put);

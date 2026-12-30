@@ -263,6 +263,7 @@ const KitReview = ({ api, scope, kitId: openedId, portalTarget, theme = 'dark', 
     .catch(err => toast.error(errorText(err, 'تعذّر تجهيز الطباعة')));
 
   const fileRows = shown ? kind.filesOf(shown) : [];
+  const linkRows = shown && kind.linksOf ? kind.linksOf(shown) : [];
   const imageRows = shown ? kind.imagesOf(shown) : [];
   const parts = shown ? kind.partsOf(shown) : [];
 
@@ -450,7 +451,7 @@ const KitReview = ({ api, scope, kitId: openedId, portalTarget, theme = 'dark', 
             )}
 
             <div className="tk-tabs" role="tablist">
-              {[['doc', kind.docTab], ['history', `🕘 السجل والملاحظات (${(kit.versions || []).length})`], ['files', `📎 الملفات (${fileRows.length + imageRows.length})`]].map(([k, l]) => (
+              {[['doc', kind.docTab], ['history', `🕘 السجل والملاحظات (${(kit.versions || []).length})`], ['files', `📎 الملفات (${fileRows.length + linkRows.length + imageRows.length})`]].map(([k, l]) => (
                 <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>
               ))}
             </div>
@@ -483,7 +484,7 @@ const KitReview = ({ api, scope, kitId: openedId, portalTarget, theme = 'dark', 
                   </>
                 )}
                 <div className="tk-panel-head"><h3 className="tk-panel-title">مرفقات {version ? `الإصدار ${version}` : 'المسودة'}</h3><p className="tk-panel-note">«تنزيل الكل» يجمعها في ملف واحد مع المستند.</p></div>
-                {!fileRows.length && <p className="tk-empty">لا توجد ملفات مرفقة.</p>}
+                {!fileRows.length && !linkRows.length && <p className="tk-empty">لا توجد ملفات مرفقة.</p>}
                 <div className="tk-files">
                   {fileRows.map(f => (
                     <div className="tk-file" key={f.fileId}>
@@ -491,6 +492,13 @@ const KitReview = ({ api, scope, kitId: openedId, portalTarget, theme = 'dark', 
                       <span className="name" title={f.name}><b>{f.label}</b> — {f.name}</span>
                       <span className="size">{f.size ? humanSize(f.size) : ''}</span>
                       <button type="button" className="tk-ibtn" title="تنزيل" aria-label={`تنزيل ${f.name}`} onClick={() => downloadFile(api, R.file(f.fileId), f.name).catch(err => toast.error(errorText(err, 'تعذّر التنزيل')))}>⬇</button>
+                    </div>
+                  ))}
+                  {linkRows.map(l => (
+                    <div className={`tk-file tk-link${l.ok ? '' : ' bad'}`} key={l.id}>
+                      <span aria-hidden="true">🔗</span>
+                      <a className="name" href={/^https?:\/\//i.test(l.url) ? l.url : undefined} target="_blank" rel="noopener noreferrer" title={l.url}><b>{l.label}</b> — {l.title || l.url}</a>
+                      <span className={`tk-pill ${l.ok ? 'mint' : 'red'}`}>{l.ok ? '✓ رابط تم التحقق منه' : '✕ لا يعمل'}</span>
                     </div>
                   ))}
                 </div>

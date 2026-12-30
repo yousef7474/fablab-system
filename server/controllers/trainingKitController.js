@@ -60,6 +60,20 @@ const checkSubmit = async (d) => {
     const designs = (Array.isArray(vr.designs) ? vr.designs : []).filter(x => x && x.fileId);
     if (designs.length < 2) return { status: 400, message: 'Variant designs needed', messageAr: 'ارفع تصميمين على الأقل للأشكال النهائية المختلفة للمنتج (قسم «مخرجات البرنامج») أو ألغِ خيار «منتج نهائي بأشكال مختلفة»' };
   }
+  // Attachments hosted online: checked again on sending — a link that no
+  // longer opens for anyone can't count among the kit's attachments.
+  const links = (Array.isArray(d.data?.attachments) ? d.data.attachments : [])
+    .flatMap(a => (Array.isArray(a?.links) ? a.links : []).filter(l => l && l.url).map(l => ({ label: a.label, url: String(l.url) })));
+  if (links.length > 30) return { status: 400, message: 'Too many links', messageAr: 'روابط المرفقات كثيرة (الحد 30) — احذف بعضها' };
+  if (links.length) {
+    const { checkLink } = require('../utils/linkCheck');
+    const res = await Promise.all(links.map(l => checkLink(l.url).catch(() => ({ ok: false, reason: 'تعذّر التحقق' }))));
+    const bad = links.map((l, i) => ({ ...l, r: res[i] })).filter(x => !x.r.ok);
+    if (bad.length) {
+      const list = bad.slice(0, 3).map(x => `• «${x.label}»: ${x.r.reason || 'الرابط لا يعمل'}`).join('\n');
+      return { status: 400, message: 'Attachment link not working', messageAr: `رابط في مرفقات الحقيبة لا يعمل — أصلحه أو احذفه ثم أرسل:\n${list}` };
+    }
+  }
   const forms = d.data?.forms || {};
   const miss = [];
   if (financeMissing(forms.finance).length) miss.push(`«${FIN_LABEL}»`);
@@ -395,8 +409,29 @@ const myLevel = async (req, res) => {
   } catch (err) { console.error('kits level:', err); res.status(500).json({ message: 'Server error' }); }
 };
 
+// POST /mine/check-link { url } — an attachment whose content is online (a
+// Drive / OneDrive / Canva / YouTube link…): checked that it opens for
+// anyone before it counts among the kit's attachments.
+const linkHits = new Map();
+const checkLink = async (req, res) => {
+  try {
+    const id = req.employee.employeeId;
+    const now = Date.now();
+    const list = (linkHits.get(id) || []).filter(t => now - t < 10 * 60e3);
+    if (list.length >= 40) return res.status(429).json({ message: 'Too many checks', messageAr: 'تحققات كثيرة — حاول بعد دقائق' });
+    list.push(now);
+    if (linkHits.size > 2000) linkHits.clear();
+    linkHits.set(id, list);
+    const r = await require('../utils/linkCheck').checkLink(req.body?.url);
+    res.json({ ...r, checkedAt: new Date().toISOString() });
+  } catch (err) {
+    console.error('kit checkLink:', err);
+    res.status(500).json({ message: 'Server error', messageAr: 'تعذّر التحقق من الرابط' });
+  }
+};
+
 module.exports = {
   ...flow, pmStatus, requirePM, adminSettings, adminSaveSettings, myLevel, LEVEL_TOPIC_AR,
   pmActivity: activityFor('pm'), adminActivity: activityFor('manager'), myActivitySeen, myActivityCount, myWithdrawalSeen,
-  adminEditWindow, adminSaveEditWindow, myMarketingCheck, reviewMarketingCheck
+  adminEditWindow, adminSaveEditWindow, myMarketingCheck, reviewMarketingCheck, checkLink
 };

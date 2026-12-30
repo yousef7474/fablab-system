@@ -807,3 +807,13 @@ select.tk-in option { background: var(--tk-panel); color: var(--tk-ink); }
 .tk-lvl-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--tk-ink-2); }
 .tk-lvl-edit select { width: auto; min-width: 150px; }
 .tk-lvl-edit input { flex: 1; min-width: 180px; max-width: 360px; }
+
+/* An attachment hosted online (verified link) */
+.tk-file.tk-link a.name { color: var(--tk-ink); text-decoration: none; }
+.tk-file.tk-link a.name:hover { text-decoration: underline; }
+.tk-file.tk-link.bad { border-color: color-mix(in srgb, var(--tk-red) 45%, var(--tk-line)); }
+.tk-linkadd { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; padding: 8px; border-radius: 12px; border: 1px dashed var(--tk-field-line); }
+.tk-linkadd input[type=url], .tk-linkadd .tk-hint { grid-column: 1 / -1; }
+.tk-linkadd .tk-hint { margin: 0; }
+.tk-att-adds { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 480px) { .tk-linkadd { grid-template-columns: 1fr; } }

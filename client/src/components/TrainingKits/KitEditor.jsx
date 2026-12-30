@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import {
-  OPT, OUT_TYPES, isTech, ATTACH_DESC, CHECKS, SECTIONS, MAKE,
+  OPT, OUT_TYPES, isTech, ATTACH_DESC, attLinked, uid, CHECKS, SECTIONS, MAKE,
   normalize, syncKit, analyze, derive, idOf, getPath, setPath, has, ar, fmt,
   DAYS, HOURS, GROUPS, PEOPLE, NOTES, fmtKitNo, fmtDay, humanSize, statusOf, CATEGORY_LABEL, levelText, LEVEL_TOPICS
 } from './kitModel';
@@ -322,6 +322,41 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
   };
 
   const dropFile = (fileId) => { api.delete(`/training-kits/mine/${kit.kitId}/files/${fileId}`).catch(() => {}); };
+
+  // An attachment's content hosted online: the server checks the link
+  // opens for anyone, then it counts among the attachments.
+  const [linkDraft, setLinkDraft] = useState({}); // { [i]: { open, url, title, busy } }
+  const setDraft = (i, patch) => setLinkDraft(d => ({ ...d, [i]: { ...(d[i] || {}), ...patch } }));
+  const verify = async (url) => (await api.post('/training-kits/mine/check-link', { url })).data;
+  const addLink = async (i) => {
+    const dft = linkDraft[i] || {};
+    const url = String(dft.url || '').trim();
+    if (!url) { toast.error('الصق الرابط أولًا'); return; }
+    if (data.attachments[i].links.some(l => l.url === url)) { toast.info('هذا الرابط مضاف مسبقًا'); return; }
+    setDraft(i, { busy: true });
+    try {
+      const r = await verify(url);
+      if (!r.ok) { toast.error(r.reason || 'الرابط لا يعمل'); return; }
+      const title = String(dft.title || '').trim() || r.title || new URL(url).hostname;
+      update(n => { n.attachments[i].links.push({ id: uid(), url, title: title.slice(0, 200), ok: true, status: r.status, checkedAt: r.checkedAt }); });
+      setLinkDraft(d => ({ ...d, [i]: { open: false } }));
+      toast.success('تم التحقق من الرابط وأُضيف إلى المرفقات');
+    } catch (err) {
+      toast.error(errorText(err, 'تعذّر التحقق من الرابط'));
+    } finally {
+      setDraft(i, { busy: false });
+    }
+  };
+  const recheck = async (i, j) => {
+    const l = data.attachments[i].links[j];
+    try {
+      const r = await verify(l.url);
+      update(n => { Object.assign(n.attachments[i].links[j], { ok: !!r.ok, status: r.status, checkedAt: r.checkedAt }); });
+      if (r.ok) toast.success('الرابط يعمل'); else toast.error(r.reason || 'الرابط لا يعمل');
+    } catch (err) {
+      toast.error(errorText(err, 'تعذّر التحقق من الرابط'));
+    }
+  };
 
   const download = (f) => downloadFile(api, KIT_ROUTES.mine.file(f.fileId), f.name).catch(err => toast.error(errorText(err, 'تعذّر التنزيل')));
 
@@ -902,12 +937,14 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
   // presentation and the technical files are uploads.
   const renderAttachments = () => (
     <section className="tk-sec" id="tk-s5">
-      {secHead('5', 'مرفقات الحقيبة', 'عبّئ نموذج كل مرفق هنا مباشرة — يُحفظ مع الحقيبة ويصل إلى المراجعين، ويُطبع مستندًا مستقلًا. العرض التقديمي وملفات المخرجات التقنية تُرفع كملفات. نموذج المالية ونموذج التصميم الإعلامي مطلوبان قبل الإرسال ويُعتمدان مع الحقيبة.', 'attachments')}
+      {secHead('5', 'مرفقات الحقيبة', 'عبّئ نموذج كل مرفق هنا مباشرة — يُحفظ مع الحقيبة ويصل إلى المراجعين، ويُطبع مستندًا مستقلًا. العرض التقديمي وملفات المخرجات التقنية تُرفع كملفات. ويمكن أن يكون محتوى المرفق رابطًا أونلاين (Google Drive، OneDrive، Canva، YouTube…): يتحقق النظام أنه يفتح لكل من لديه الرابط، فيُعتمد ضمن المرفقات. نموذج المالية ونموذج التصميم الإعلامي مطلوبان قبل الإرسال ويُعتمدان مع الحقيبة.', 'attachments')}
       <div className="tk-panel">
         {data.attachments.map((a, i) => {
           const key = FORM_OF[a.label];
           const r = key ? analyzeForm(key, data) : null;
-          const done = r ? !r.issues.length : a.files.length > 0;
+          const viaLink = attLinked(a) && !(key && FORM_META[key].ext);
+          const done = r ? (!r.issues.length || viaLink) : (a.files.length > 0 || viaLink);
+          const dft = linkDraft[i] || {};
           return (
           <div className={`tk-att${key ? ' tkf-att' : ''}`} id={`tk-att-${i}`} key={a.label}>
             <div className="tk-att-name"><span className={`tk-dot ${done ? 'ok' : ''}`}>✓</span><span>{a.label}{key && <small className="tkf-att-kind">{FORM_META[key].ext ? 'نموذج مطلوب · يُستخدم عند إطلاق ورشة' : 'نموذج في النظام'}</small>}</span></div>
@@ -915,7 +952,7 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
             <div className="tk-files">
               {key && (
                 <div className="tkf-att-status">
-                  <span className={`tk-pill ${done ? 'mint' : r.started ? 'amber' : 'muted'}`}>{done ? 'مكتمل' : r.started ? `${r.pct}% · ${ar(r.issues.length, NOTES)}` : 'لم يُعبأ بعد'}</span>
+                  <span className={`tk-pill ${done ? 'mint' : r.started ? 'amber' : 'muted'}`}>{done ? (!r.issues.length ? 'مكتمل' : '🔗 مكتمل عبر رابط أونلاين') : r.started ? `${r.pct}% · ${ar(r.issues.length, NOTES)}` : 'لم يُعبأ بعد'}</span>
                   <button type="button" className={`tk-btn sm ${!locked && !done ? 'primary' : ''}`} onClick={() => { setFormFocus(null); openForm(key); }}>
                     {locked ? '👁 عرض النموذج' : r.started ? '✎ متابعة التعبئة' : '✎ تعبئة النموذج'}
                   </button>
@@ -933,13 +970,35 @@ const KitEditor = ({ api, kit, portalTarget, theme = 'dark', onClose, onSubmitte
                 </div>
               ))}
               {(busy[`att${i}`] || []).map(n => <div className="tk-file busy" key={n}><span>⏳</span><span className="name">{n}</span><span className="size">جارٍ الرفع…</span></div>)}
-              {!locked && (
-                <label className="tk-up">
-                  ⬆ {key ? 'إرفاق ملف داعم' : a.files.length ? 'إضافة ملف آخر' : 'رفع الملف'}
-                  <input type="file" multiple hidden onChange={(e) => { addAttachments(i, e.target.files); e.target.value = ''; }} />
-                </label>
+              {a.links.map((l, j) => (
+                <div className={`tk-file tk-link${l.ok ? '' : ' bad'}`} key={l.id}>
+                  <span aria-hidden="true">🔗</span>
+                  <a className="name" href={/^https?:\/\//i.test(l.url) ? l.url : undefined} target="_blank" rel="noopener noreferrer" title={l.url}>{l.title || l.url}</a>
+                  <span className={`tk-pill ${l.ok ? 'mint' : 'red'}`} title={l.checkedAt ? `آخر تحقق ${fmtDay(l.checkedAt)}` : ''}>{l.ok ? '✓ تم التحقق' : '✕ لا يعمل'}</span>
+                  {!locked && <button type="button" className="tk-ibtn" title="إعادة التحقق" aria-label={`إعادة التحقق من ${l.title || l.url}`} onClick={() => recheck(i, j)}>↻</button>}
+                  {!locked && <button type="button" className="tk-ibtn danger" title="حذف" aria-label={`حذف ${l.title || l.url}`} onClick={() => update(n => { n.attachments[i].links.splice(j, 1); })}>🗑</button>}
+                </div>
+              ))}
+              {!locked && dft.open && (
+                <div className="tk-linkadd">
+                  <input className="tk-in" dir="ltr" type="url" inputMode="url" placeholder="https://drive.google.com/…" value={dft.url || ''} aria-label={`رابط ${a.label}`} autoFocus
+                    onChange={(e) => setDraft(i, { url: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addLink(i); } }} />
+                  <input className="tk-in" placeholder="وصف الرابط (اختياري)" value={dft.title || ''} aria-label={`وصف رابط ${a.label}`} maxLength={200} onChange={(e) => setDraft(i, { title: e.target.value })} />
+                  <button type="button" className="tk-btn sm primary" disabled={dft.busy} onClick={() => addLink(i)}>{dft.busy ? 'جارٍ التحقق…' : '✓ تحقق وأضف'}</button>
+                  <button type="button" className="tk-btn sm ghost" disabled={dft.busy} onClick={() => setLinkDraft(d => ({ ...d, [i]: { open: false } }))}>إلغاء</button>
+                  <small className="tk-hint">اجعل الرابط متاحًا «لكل من لديه الرابط» — يتحقق النظام أنه يفتح دون تسجيل دخول.</small>
+                </div>
               )}
-              <AutoArea value={a.note} disabled={locked} placeholder="ملاحظة أو رابط (اختياري)" aria-label={`ملاحظة ${a.label}`} onChange={(v) => set(`attachments.${i}.note`, v)} />
+              {!locked && (
+                <div className="tk-att-adds">
+                  <label className="tk-up">
+                    ⬆ {key ? 'إرفاق ملف داعم' : a.files.length ? 'إضافة ملف آخر' : 'رفع الملف'}
+                    <input type="file" multiple hidden onChange={(e) => { addAttachments(i, e.target.files); e.target.value = ''; }} />
+                  </label>
+                  {!dft.open && <button type="button" className="tk-up" onClick={() => setDraft(i, { open: true })}>🔗 {a.links.length ? 'إضافة رابط آخر' : 'المحتوى رابط أونلاين'}</button>}
+                </div>
+              )}
+              <AutoArea value={a.note} disabled={locked} placeholder="ملاحظة (اختياري)" aria-label={`ملاحظة ${a.label}`} onChange={(v) => set(`attachments.${i}.note`, v)} />
             </div>
           </div>
           );

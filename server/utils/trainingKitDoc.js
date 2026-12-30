@@ -260,7 +260,10 @@ const renderKitDocument = ({ kit, version, data, author, images = {}, files = {}
     const form = !key ? '' : k >= 0
       ? `<div class="formref">📝 <b>ملحق ${k + 1}</b> — ${summaryOf(d, key)}</div>`
       : '<div class="nil">النموذج لم يُعبأ بعد</div>';
-    return `<tr><td><b>${esc(a.label)}</b></td><td class="muted">${esc(ATTACH_DESC[a.label] || '')}</td><td>${form}${list || (key ? '' : '<span class="nil">لم يُرفق</span>')}</td><td>${dash(a.note)}</td></tr>`;
+    // Content hosted online (verified links).
+    const links = (Array.isArray(a.links) ? a.links : []).filter(l => l && /^https?:\/\//i.test(String(l.url || ''))).map(l => `<div class="file">🔗 <a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title || l.url)}</a> <small dir="ltr">${esc(l.url)}</small> ${l.ok ? '<small class="ok">✓ تم التحقق</small>' : '<small class="nil">لم يُتحقق</small>'}</div>`).join('');
+    const formCell = links && key && k < 0 ? '<div class="formref">🔗 المحتوى على رابط أونلاين</div>' : form;
+    return `<tr><td><b>${esc(a.label)}</b></td><td class="muted">${esc(ATTACH_DESC[a.label] || '')}</td><td>${formCell}${list}${links}${list || links || key ? '' : '<span class="nil">لم يُرفق</span>'}</td><td>${dash(a.note)}</td></tr>`;
   }));
   const appendix = appx.map((f, i) => `<section class="sec appx"><h2 class="appx-title"><span class="n">ملحق ${i + 1}</span>${esc(f.label)}</h2>${renderFormBody(f.key, d, { images, version, audience: 'trainer', internal: true })}</section>`).join('');
 

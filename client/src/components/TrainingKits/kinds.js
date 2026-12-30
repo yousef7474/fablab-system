@@ -79,6 +79,8 @@ export const KIT_KIND = {
   diff: diffData,
   // Attachment files: [{ fileId, name, size, label }]
   filesOf: (s) => s.attachments.flatMap(a => a.files.map(f => ({ ...f, label: a.label }))),
+  // Attachments hosted online: [{ id, url, title, ok, label }]
+  linksOf: (s) => s.attachments.flatMap(a => (a.links || []).map(l => ({ ...l, label: a.label }))),
   // Reference images: [{ id, fileId, name, caption, code }]
   // plus the illustrations added inside the scientific-content form.
   imagesOf: (s) => [

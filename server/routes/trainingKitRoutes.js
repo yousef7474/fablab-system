@@ -13,6 +13,8 @@ router.get('/mine',                        employeeAuth, ctrl.myList);
 router.post('/mine',                       employeeAuth, ctrl.myCreate);
 router.get('/mine/trash',                  employeeAuth, ctrl.myTrash);
 router.get('/mine/activity-count',         employeeAuth, ctrl.myActivityCount);
+// An attachment hosted online: does the link open for anyone?
+router.post('/mine/check-link',            employeeAuth, ctrl.checkLink);
 router.get('/mine/files/:fileId',          employeeAuth, ctrl.myFile);
 router.get('/mine/:id',                    employeeAuth, ctrl.myGet);
 router.put('/mine/:id',                    employeeAuth, ctrl.mySave);
