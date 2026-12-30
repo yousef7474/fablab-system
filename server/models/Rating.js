@@ -46,6 +46,12 @@ const Rating = sequelize.define('Rating', {
     type: DataTypes.DATEONLY,
     allowNull: false,
     defaultValue: DataTypes.NOW
+  },
+  // Automatic points (utils/autoPoints.js): what earned it — 'product:<id>',
+  // 'project:<id>' — unique, so one completion never gives two points.
+  sourceKey: {
+    type: DataTypes.STRING(80),
+    allowNull: true
   }
 }, {
   tableName: 'ratings',

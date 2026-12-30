@@ -16,6 +16,7 @@ const { ProjectSupportRequest, ProjectFollowUpEntry, ProjectFollowUpFile, Projec
 const { sendMail, commentBox, esc } = require('./reviewFlow');
 const { canMail } = require('../utils/onlineMeetingEmail');
 const { formatRequestNumber } = require('./projectSupportRequestController');
+const autoPoints = require('../utils/autoPoints');
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_FILES_PER_ENTRY = 10;
@@ -236,9 +237,11 @@ exports.adminSuccess = async (req, res) => {
     const first = r.followStatus !== 'success';
     await r.update({ followStatus: 'success', successTitle: title, successStory: story, successAt: first ? new Date() : r.successAt, successBy: mgrName(req), followReturnNote: null });
     if (first) {
+      // One point to the officer who executed it (utils/autoPoints.js).
+      const pointed = await autoPoints.awardProject({ r, title: r.projectTitle || who(r), number: formatRequestNumber(r.requestNumber), by: req.admin?.adminId || null, success: true });
       const emp = r.followEmployeeId ? await Employee.findByPk(r.followEmployeeId) : null;
       mailEmployee(emp, `اعتُمد المشروع قصة نجاح — ${title}`,
-        `<p>مرحباً ${esc(emp?.name)}،</p><p>اعتمد <b>${esc(mgrName(req))}</b> المشروع <b>«${esc(r.projectTitle || who(r))}»</b> (${formatRequestNumber(r.requestNumber)}) الذي تابعته قصةَ نجاح بعنوان <b>«${esc(title)}»</b>. شكرًا لمتابعتك وتوثيقك.</p>`);
+        `<p>مرحباً ${esc(emp?.name)}،</p><p>اعتمد <b>${esc(mgrName(req))}</b> المشروع <b>«${esc(r.projectTitle || who(r))}»</b> (${formatRequestNumber(r.requestNumber)}) الذي تابعته قصةَ نجاح بعنوان <b>«${esc(title)}»</b>. شكرًا لمتابعتك وتوثيقك.</p>${pointed ? '<p>⭐ أُضيفت نقطة إلى رصيدك في «التقييمات»: إتمام تنفيذ مشروع مسند.</p>' : ''}`);
     }
     const [row] = await withStats([await ProjectSupportRequest.findByPk(r.requestId, { attributes: SUMMARY })]);
     res.json({ ...row, messageAr: first ? 'اعتُمد المشروع قصةَ نجاح' : 'حُفظت قصة النجاح' });
@@ -271,7 +274,11 @@ exports.adminClose = async (req, res) => {
     if (!r.followEmployeeId) return bad(res, 409, 'Not assigned', 'أسند المشروع لمسؤول أولًا');
     const note = str(req.body?.note, 3000);
     if (!note) return bad(res, 400, 'Write why', 'اكتب سبب إغلاق المتابعة');
+    // Closed after the officer delivered the outcome: the execution is
+    // complete, so it earns its point; closed before (stopped): none.
+    const delivered = r.followStatus === 'completed' || r.followStatus === 'success';
     await r.update({ followStatus: 'closed', followClosedNote: note });
+    if (delivered) await autoPoints.awardProject({ r, title: r.projectTitle || who(r), number: formatRequestNumber(r.requestNumber), by: req.admin?.adminId || null, success: false });
     const [row] = await withStats([await ProjectSupportRequest.findByPk(r.requestId, { attributes: SUMMARY })]);
     res.json({ ...row, messageAr: 'أُغلقت متابعة المشروع' });
   } catch (err) { fail(res, 'adminClose')(err); }
@@ -281,6 +288,8 @@ exports.adminReopen = async (req, res) => {
     const r = await ProjectSupportRequest.findByPk(req.params.id);
     if (!r || r.approvalStatus !== 'approved' || !r.followEmployeeId) return bad(res, 404, 'Not found', 'المشروع غير موجود');
     await r.update({ followStatus: 'active', followClosedNote: null });
+    // Back to execution: the point waits for the new completion.
+    await autoPoints.revokeProject(r.requestId);
     const [row] = await withStats([await ProjectSupportRequest.findByPk(r.requestId, { attributes: SUMMARY })]);
     res.json({ ...row, messageAr: 'أُعيد فتح متابعة المشروع' });
   } catch (err) { fail(res, 'adminReopen')(err); }

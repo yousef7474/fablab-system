@@ -1198,6 +1198,14 @@ const syncDatabase = async () => {
     await sequelize.sync({ alter: true });
     console.log('✅ Database synchronized successfully.');
 
+    // Automatic points: one per completed item (utils/autoPoints.js).
+    try {
+      await sequelize.query(`ALTER TABLE ratings ADD COLUMN IF NOT EXISTS "sourceKey" VARCHAR(80)`);
+      await sequelize.query(`CREATE UNIQUE INDEX IF NOT EXISTS ratings_source_key_unique ON ratings ("sourceKey") WHERE "sourceKey" IS NOT NULL`);
+    } catch (migrationError) {
+      console.log('ratings.sourceKey migration note:', migrationError.message);
+    }
+
     // Chat members can be the manager (an Admin), not only employees:
     // drop the foreign key chat_members.employeeId → employees made by
     // the first version of the chat.

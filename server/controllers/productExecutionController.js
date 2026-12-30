@@ -18,6 +18,7 @@ const { sendMail, esc } = require('./reviewFlow');
 const { canMail } = require('../utils/onlineMeetingEmail');
 const SRC = require('../utils/execSource');
 const { fmtProductNo } = require('../utils/productRequestDoc');
+const autoPoints = require('../utils/autoPoints');
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_FILES_PER_ENTRY = 10;
@@ -330,8 +331,10 @@ exports.adminAccept = async (req, res) => {
     if (x.ex.status !== 'completed') return bad(res, 409, 'Not completed', 'يُعتمد الإنجاز بعد أن يتمّ مسؤول القسم التنفيذ ويرفع الصورة النهائية');
     const note = str(req.body?.note, 3000);
     await x.ex.update({ status: 'success', acceptedAt: new Date(), acceptedBy: mgrName(req), acceptNote: note || null });
+    // One point to the section head, with its reason (utils/autoPoints.js).
+    const pointed = await autoPoints.awardProduct({ ex: x.ex, title: x.p.projectTitle, number: x.p.number, by: req.admin?.adminId || null });
     mailAuthor(x.ex, `اعتمد المدير إنجاز المنتج — ${x.p.projectTitle}`,
-      `<p>مرحباً {name}،</p><p>اعتمد <b>${esc(mgrName(req))}</b> إنجاز المنتج <b>«${esc(x.p.projectTitle)}»</b> (${esc(x.p.number)}). شكرًا لك على التنفيذ والتوثيق.</p>${note ? `<blockquote style="margin:10px 0;padding:10px 14px;background:#f8fafc;border-inline-start:4px solid #0f766e;border-radius:8px;white-space:pre-wrap">${esc(note)}</blockquote>` : ''}`);
+      `<p>مرحباً {name}،</p><p>اعتمد <b>${esc(mgrName(req))}</b> إنجاز المنتج <b>«${esc(x.p.projectTitle)}»</b> (${esc(x.p.number)}). شكرًا لك على التنفيذ والتوثيق.</p>${pointed ? '<p>⭐ أُضيفت نقطة إلى رصيدك في «التقييمات»: إتمام تنفيذ منتج.</p>' : ''}${note ? `<blockquote style="margin:10px 0;padding:10px 14px;background:#f8fafc;border-inline-start:4px solid #0f766e;border-radius:8px;white-space:pre-wrap">${esc(note)}</blockquote>` : ''}`);
     res.json({ ...(await detail(await managed(req))), messageAr: '✓ اعتُمد إنجاز المنتج' });
   } catch (err) { fail(res, 'adminAccept')(err); }
 };
@@ -345,6 +348,8 @@ exports.adminReturn = async (req, res) => {
     const note = str(req.body?.note, 3000);
     if (note.length < 5) return bad(res, 400, 'Note', 'اكتب ما المطلوب استكماله — يصل لمسؤول القسم');
     await x.ex.update({ status: 'active', returnNote: note, acceptedAt: null, acceptedBy: null, acceptNote: null });
+    // An accepted delivery sent back: its point waits for the new acceptance.
+    await autoPoints.revokeProduct(x.ex.requestId);
     mailAuthor(x.ex, `مطلوب استكمال تنفيذ المنتج — ${x.p.projectTitle}`,
       `<p>مرحباً {name}،</p><p>أعاد <b>${esc(mgrName(req))}</b> تنفيذ المنتج <b>«${esc(x.p.projectTitle)}»</b> (${esc(x.p.number)}) للاستكمال:</p>
        <blockquote style="margin:10px 0;padding:10px 14px;background:#f8fafc;border-inline-start:4px solid #b45309;border-radius:8px;white-space:pre-wrap">${esc(note)}</blockquote>
