@@ -1,11 +1,11 @@
 // «جلسات مع المدير» — in-person sessions with the manager, booked from a
 // private link (not shown anywhere; the admin page shares it).
 //
-//   • The manager sets the days and hours he receives people (and days
-//     off). Each session is 30 minutes, 30 minutes apart; nothing may fall
-//     within 30 minutes of another session or of an appointment in his
-//     schedule (kind 'busy', added by him or the admin page). Official
-//     holidays of the year calendar are closed.
+//   • The manager picks the dates he receives people on and the hours of
+//     each date (no weekly days). Each session is 30 minutes, 30 minutes
+//     apart; nothing may fall within 30 minutes of another session or of an
+//     appointment in his schedule (kind 'busy', added by him or the admin
+//     page). Official holidays of the year calendar are closed.
 //   • A beneficiary fills in their details and the request, picks a free
 //     slot — it is held at once, no other request can take it — and gets
 //     "received — answered within 3 days".
@@ -67,44 +67,71 @@ const startsAtOf = (date, time) => new Date(`${date}T${time}:00+03:00`);
 // ─────────── settings: the private link, the schedule, the emails ───────────
 const int = (v, def) => (Number.isFinite(Number(v)) && v !== '' && v != null ? Math.round(Number(v)) : def);
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
-// The schedule part. strict → { error } for the first problem.
-const readSchedule = (v = {}, { strict = false } = {}) => {
-  const out = {
-    slotMin: SLOT,
-    gapMin: GAP,
-    leadDays: clamp(int(v.leadDays, 3), 1, 30),
-    horizonDays: clamp(int(v.horizonDays, 30), 7, 120),
-    days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, []])),
-    blocked: []
-  };
-  for (let d = 0; d < 7; d++) {
-    const list = Array.isArray(v.days?.[d]) ? v.days[d].slice(0, 6) : [];
-    const ranges = [];
-    for (const r of list) {
-      const a = toMin(r?.from); const b = toMin(r?.to);
-      if (a == null || b == null) { if (strict) return { error: `${DAY_AR[d]}: اكتب وقت البداية والنهاية` }; continue; }
-      if (b <= a) { if (strict) return { error: `${DAY_AR[d]}: وقت النهاية يجب أن يكون بعد البداية` }; continue; }
-      if (b - a < SLOT) { if (strict) return { error: `${DAY_AR[d]}: الفترة ${toHHMM(a)}–${toHHMM(b)} أقصر من مدة الجلسة (نصف ساعة)` }; continue; }
-      ranges.push({ from: toHHMM(a), to: toHHMM(b) });
-    }
-    ranges.sort((x, y) => toMin(x.from) - toMin(y.from));
-    for (let i = 1; i < ranges.length; i++) {
-      if (toMin(ranges[i].from) < toMin(ranges[i - 1].to)) {
-        if (strict) return { error: `${DAY_AR[d]}: فترتان متداخلتان` };
-        ranges.splice(i, 1); i--;
-      }
-    }
-    out.days[d] = ranges;
+// The schedule: the dates the manager receives people on, each with its
+// hours — { 'YYYY-MM-DD': [{ from, to }] }. Past dates drop out; a date with
+// no hours is not kept. strict → { error } for the first problem.
+const MAX_DATES = 120;
+const realDate = (d) => DATE_RE.test(String(d)) && new Date(`${d}T12:00:00Z`).toISOString().slice(0, 10) === d;
+const dateLabel = (d) => `${DAY_AR[weekday(d)]} ${Number(d.slice(8))}/${Number(d.slice(5, 7))}`;
+const readRanges = (list, label, strict) => {
+  const ranges = [];
+  for (const r of (Array.isArray(list) ? list.slice(0, 6) : [])) {
+    const a = toMin(r?.from); const b = toMin(r?.to);
+    if (a == null || b == null) { if (strict) return { error: `${label}: اكتب وقت البداية والنهاية` }; continue; }
+    if (b <= a) { if (strict) return { error: `${label}: وقت النهاية يجب أن يكون بعد البداية` }; continue; }
+    if (b - a < SLOT) { if (strict) return { error: `${label}: الفترة ${toHHMM(a)}–${toHHMM(b)} أقصر من مدة الجلسة (نصف ساعة)` }; continue; }
+    ranges.push({ from: toHHMM(a), to: toHHMM(b) });
   }
-  out.blocked = [...new Set((Array.isArray(v.blocked) ? v.blocked : []).filter(x => DATE_RE.test(String(x))))].sort().slice(-200);
+  ranges.sort((x, y) => toMin(x.from) - toMin(y.from));
+  for (let i = 1; i < ranges.length; i++) {
+    if (toMin(ranges[i].from) < toMin(ranges[i - 1].to)) {
+      if (strict) return { error: `${label}: فترتان متداخلتان` };
+      ranges.splice(i, 1); i--;
+    }
+  }
+  return { ranges };
+};
+const readSchedule = (v = {}, { strict = false } = {}) => {
+  const out = { slotMin: SLOT, gapMin: GAP, leadDays: clamp(int(v.leadDays, 3), 1, 30), dates: {} };
+  const src = v.dates && typeof v.dates === 'object' && !Array.isArray(v.dates) ? v.dates : {};
+  const today = riyadhNow().date;
+  const last = addDays(today, 366);
+  let keys = Object.keys(src).filter(d => realDate(d) && d >= today && d <= last).sort();
+  if (keys.length > MAX_DATES) {
+    if (strict) return { error: `اختر ${MAX_DATES} تاريخًا على الأكثر` };
+    keys = keys.slice(0, MAX_DATES);
+  }
+  for (const d of keys) {
+    const { ranges, error } = readRanges(src[d], dateLabel(d), strict);
+    if (error) return { error };
+    if (ranges.length) out.dates[d] = ranges;
+  }
   return strict ? { value: out } : out;
 };
 const newLinkToken = () => crypto.randomBytes(18).toString('base64url');
+// Once: the old weekly schedule (days of the week + days off, open for
+// horizonDays) becomes the dates it covered from today.
+const fromWeekly = async (old) => {
+  const today = riyadhNow().date;
+  const to = addDays(today, clamp(int(old.horizonDays, 30), 7, 120));
+  const off = new Set(Array.isArray(old.blocked) ? old.blocked : []);
+  const closed = await holidays(today, to);
+  const dates = {};
+  for (let d = today; d <= to; d = addDays(d, 1)) {
+    const list = old.days?.[weekday(d)];
+    if (!off.has(d) && !closed.has(d) && Array.isArray(list) && list.length) dates[d] = list;
+  }
+  return readSchedule({ leadDays: old.leadDays, dates });
+};
 const loadSettings = async () => {
   const row = await Settings.findByPk(SETTING);
   let v = row?.value || {};
   if (!v.token) {
     v = { ...v, token: newLinkToken() };
+    await Settings.upsert({ key: SETTING, value: v });
+  }
+  if (v.schedule && v.schedule.days && !v.schedule.dates) {
+    v = { ...v, schedule: await fromWeekly(v.schedule) };
     await Settings.upsert({ key: SETTING, value: v });
   }
   return {
@@ -134,9 +161,9 @@ const keyOk = (S, key) => {
 
 // ─────────── slots and conflicts ───────────
 const slotsFor = (sched, date, closed = new Set()) => {
-  if (sched.blocked.includes(date) || closed.has(date)) return [];
+  if (closed.has(date)) return [];
   const out = [];
-  for (const r of sched.days[weekday(date)] || []) {
+  for (const r of sched.dates[date] || []) {
     for (let s = toMin(r.from); s + SLOT <= toMin(r.to); s += SLOT + GAP) out.push({ start: toHHMM(s), end: toHHMM(s + SLOT) });
   }
   return out;
@@ -162,13 +189,15 @@ const holidays = async (from, to) => {
   }
   return out;
 };
+// The manager's dates from the earliest bookable day (leadDays from today).
 const availability = async (sched) => {
-  const now = riyadhNow();
-  const from = addDays(now.date, sched.leadDays);
-  const to = addDays(now.date, sched.horizonDays);
+  const from = addDays(riyadhNow().date, sched.leadDays);
+  const dates = Object.keys(sched.dates).filter(d => d >= from).sort();
+  if (!dates.length) return [];
+  const to = dates[dates.length - 1];
   const [taken, closed] = await Promise.all([takenBetween(from, to), holidays(from, to)]);
   const days = [];
-  for (let date = from; date <= to; date = addDays(date, 1)) {
+  for (const date of dates) {
     const slots = slotsFor(sched, date, closed).filter(s => !taken.some(t => t.date === date && near(s, t)));
     if (slots.length) days.push({ date, slots });
   }
@@ -263,7 +292,7 @@ exports.publicCreate = async (req, res) => {
       // One booking at a time: the slot check and the insert never interleave.
       await sequelize.query("SELECT pg_advisory_xact_lock(hashtext('manager-session-booking'))", { transaction });
       const now = riyadhNow();
-      if (v.date < addDays(now.date, sched.leadDays) || v.date > addDays(now.date, sched.horizonDays)) return null;
+      if (v.date < addDays(now.date, sched.leadDays)) return null;
       const slot = slotsFor(sched, v.date, closed).find(s => s.start === v.startTime);
       if (!slot) return null;
       const taken = await takenBetween(v.date, v.date, { transaction });
@@ -347,6 +376,8 @@ exports.list = async (req, res) => {
       manager: { name: managerName(m), email: m?.email || null },
       settings: { title: S.title, intro: S.intro, adminEmail: S.adminEmail, managerEmail: S.managerEmail, mailEnabled: !!(process.env.SENDGRID_API_KEY && process.env.SENDGRID_FROM_EMAIL) },
       schedule: S.schedule,
+      // Official holidays (closed) in the year ahead — the date picker greys them.
+      closed: [...await holidays(riyadhNow().date, addDays(riyadhNow().date, 366))].sort(),
       bookingLink: bookingLink(S),
       freeSlots: upcoming.reduce((a, d) => a + d.slots.length, 0),
       nextFree: upcoming[0] ? { date: upcoming[0].date, start: upcoming[0].slots[0].start } : null,
@@ -366,7 +397,7 @@ exports.counts = async (req, res) => {
   } catch (err) { fail(res, 'counts')(err); }
 };
 
-// The manager chooses his days and hours.
+// The manager chooses his dates and their hours.
 exports.saveSchedule = async (req, res) => {
   try {
     const { value, error } = readSchedule(req.body || {}, { strict: true });

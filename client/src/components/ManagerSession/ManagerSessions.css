@@ -20,7 +20,36 @@
 .ms .ms-hours { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .ms .ms-hours li { display: grid; grid-template-columns: 90px 1fr; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--tk-panel-2); }
 .tk .ms-row3 { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 10px; }
+/* «أوقات الإتاحة»: the dates calendar */
+.ms .ms-cal { max-width: 460px; margin-top: 10px; padding: 12px; border-radius: 14px; background: var(--tk-panel-2); border: 1px solid var(--tk-line); }
+.ms .ms-cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.ms .ms-cal-head b { font-size: 15px; }
+.ms .ms-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.ms .ms-cal-wd { text-align: center; font-size: 11.5px; color: var(--tk-ink-2); padding-bottom: 2px; }
+.ms .ms-cal-day { position: relative; display: grid; place-items: center; aspect-ratio: 1 / 1; min-height: 40px; border-radius: 10px; border: 1px solid var(--tk-line); background: var(--tk-panel); color: var(--tk-ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background .12s, border-color .12s; }
+.ms .ms-cal-day:hover:not(:disabled) { border-color: #10b981; }
+.ms .ms-cal-day:disabled { opacity: .35; cursor: default; }
+.ms .ms-cal-day.today { box-shadow: inset 0 0 0 2px var(--tk-cyan); }
+.ms .ms-cal-day.on { background: #047857; border-color: #047857; color: #fff; }
+.ms .ms-cal-day.on small { position: absolute; bottom: 2px; inset-inline-end: 4px; font-size: 10px; font-weight: 700; opacity: .9; }
+.ms .ms-cal-day.soon { background: #b45309; border-color: #b45309; }
+.ms .ms-cal-day.hol { text-decoration: line-through; color: var(--tk-red); }
+.ms .ms-cal-day.hol.on { background: var(--tk-panel-3); color: var(--tk-red); border-color: var(--tk-red); }
+.ms .ms-cal-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 12px; color: var(--tk-ink-2); }
+.ms .ms-cal-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.ms .ms-cal-legend i { width: 12px; height: 12px; border-radius: 4px; display: inline-block; border: 1px solid var(--tk-line); }
+.ms .ms-cal-legend i.on { background: #047857; border-color: #047857; }
+.ms .ms-cal-legend i.soon { background: #b45309; border-color: #b45309; }
+.ms .ms-cal-legend i.hol { background: var(--tk-panel); border-color: var(--tk-red); }
+.ms .ms-daterow { grid-template-columns: 170px minmax(0, 1fr) auto; }
+.ms .ms-datecell { display: grid; gap: 2px; }
+.ms .ms-datecell b { font-size: 14px; }
+.ms .ms-datecell small { font-size: 11.5px; }
+.ms .ms-datecell small.warn { color: var(--tk-amber); }
+.ms .ms-datecell small.bad { color: var(--tk-red); }
+.ms .ms-daterow-end { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 @media (max-width: 640px) {
+  .ms .ms-daterow { grid-template-columns: 1fr auto; }
   .ms .ms-ev { grid-template-columns: 1fr; gap: 6px; }
   .ms .ms-tags { justify-content: flex-start; }
   .tk .ms-row3 { grid-template-columns: 1fr; }

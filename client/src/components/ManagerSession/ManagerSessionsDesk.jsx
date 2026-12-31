@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import * as XLSX from 'xlsx';
 import { Modal, AutoArea, useHostTheme } from '../TrainingKits/KitParts';
-import ConsultScheduleEditor from '../Consultation/ConsultScheduleEditor';
+import SessionDatesEditor from './SessionDatesEditor';
 import { STATUS, errMsg, dayMid, dayLong, dayNum, monthShort, timeAr, shortAt } from './msShared';
 import '../TrainingKits/TrainingKits.css';
 import '../Consultation/ConsultantDesk.css';
@@ -12,15 +12,6 @@ const BASE = '/manager-sessions/admin';
 const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 const ITEM_CLASS = { pending: 'pending', admin_approved: 'pending', approved: 'accepted', rejected: 'rejected', cancelled: 'cancelled' };
 const OPEN = ['pending', 'admin_approved', 'approved'];
-const LABELS = {
-  daysTitle: 'أيام وساعات استقبال الجلسات',
-  daysHint: () => 'حدد الأيام والأوقات التي تستقبل فيها الجلسات الحضورية — تُقسَّم إلى جلسات مدة كل منها نصف ساعة، وبين كل جلستين نصف ساعة، ويحجز المستفيد ما لم يُحجز منها من الرابط الخاص.',
-  none: 'لا جلسات',
-  offTitle: 'أيام لا تستقبل فيها جلسات',
-  offHint: 'إجازة أو سفر أو ارتباط — لا تظهر مواعيد هذه الأيام للحجز (الطلبات المحجوزة سابقًا تبقى). الإجازات الرسمية في التقويم السنوي مغلقة تلقائيًا.',
-  leadHint: 'يُرد على الطلب خلال 3 أيام — يُفضّل ألا تقل عن 3.',
-  lengthLabel: 'مدة الجلسة'
-};
 const mailedText = (m) => (m === 'sent' ? ' — وأُرسل البريد للمستفيد' : m === 'skipped' ? ' — لم يُرسل بريد (البريد غير مفعّل أو العنوان غير صالح)' : m === 'failed' ? ' — تعذّر إرسال البريد، أعد المحاولة' : '');
 const copy = async (text, what) => {
   try { await navigator.clipboard.writeText(text); toast.success(`نُسخ ${what}`); } catch { window.prompt('انسخ:', text); }
@@ -149,8 +140,8 @@ const ManagerSessionsDesk = ({ api, role = 'admin', onChanged }) => {
       {view === 'schedule' && <ScheduleView items={items} managerName={data.manager?.name} onAddBusy={() => setAddingBusy(true)} api={api} onChanged={changed} />}
 
       {view === 'hours' && (canApprove || data.canEditHours
-        ? <ConsultScheduleEditor api={api} base={BASE} data={{ schedule: data.schedule, consultant: null }} onSaved={changed} fixedLength labels={LABELS} />
-        : <HoursSummary schedule={data.schedule} />)}
+        ? <SessionDatesEditor api={api} base={BASE} schedule={data.schedule} closed={data.closed} onSaved={changed} />
+        : <HoursSummary schedule={data.schedule} closed={data.closed} />)}
 
       {view === 'link' && <LinkSettings api={api} data={data} onSaved={changed} />}
 
@@ -367,18 +358,22 @@ const ScheduleView = ({ items, managerName, onAddBusy, api, onChanged }) => {
   );
 };
 
-const HoursSummary = ({ schedule }) => (
-  <section className="tk-panel">
-    <h4 className="tk-panel-title">أوقات استقبال الجلسات</h4>
-    <p className="tk-hint">يحددها المدير من صفحته — الجلسة نصف ساعة، وبين كل جلستين نصف ساعة.</p>
-    <ul className="ms-hours">
-      {DAYS.map((name, d) => (
-        <li key={d}><b>{name}</b><span>{schedule?.days?.[d]?.length ? schedule.days[d].map(r => `${timeAr(r.from)} – ${timeAr(r.to)}`).join('، ') : '—'}</span></li>
-      ))}
-    </ul>
-    {schedule?.blocked?.length > 0 && <p className="tk-hint">أيام مغلقة: {schedule.blocked.map(dayMid).join('، ')}</p>}
-  </section>
-);
+const HoursSummary = ({ schedule, closed = [] }) => {
+  const dates = Object.keys(schedule?.dates || {}).sort();
+  return (
+    <section className="tk-panel">
+      <h4 className="tk-panel-title">تواريخ وأوقات استقبال الجلسات</h4>
+      <p className="tk-hint">يحددها المدير من صفحته — الجلسة نصف ساعة، وبين كل جلستين نصف ساعة.</p>
+      {!dates.length ? <div className="tk-empty"><b>لم يحدد المدير تواريخ بعد</b></div> : (
+        <ul className="ms-hours">
+          {dates.map(d => (
+            <li key={d}><b>{dayMid(d)}</b><span>{schedule.dates[d].map(r => `${timeAr(r.from)} – ${timeAr(r.to)}`).join('، ')}{closed.includes(d) ? ' — إجازة رسمية (مغلق)' : ''}</span></li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+};
 
 const LinkSettings = ({ api, data, onSaved }) => {
   const [v, setV] = useState({ title: data.settings?.title || '', intro: data.settings?.intro || '', adminEmail: data.settings?.adminEmail || '', managerEmail: data.settings?.managerEmail || '' });
