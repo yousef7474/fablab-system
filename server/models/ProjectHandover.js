@@ -8,6 +8,11 @@ const { sequelize } = require('../config/database');
 // signed scan is uploaded back. One per project. Printed: page 1 is the
 // personal data and the signatures, page 2 the delivered items, notes and
 // photos (when there are any).
+//
+// A standalone form (standalone: true) has no project or product request
+// behind it — a project from outside the platform: what is handed over and
+// to whom is typed in the form itself (subject), and requestId is the
+// form's own key (its photos and signed copy are filed under it).
 const ProjectHandover = sequelize.define('ProjectHandover', {
   handoverId: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true },
   handoverNumber: { type: DataTypes.INTEGER, allowNull: false, unique: true },
@@ -46,7 +51,11 @@ const ProjectHandover = sequelize.define('ProjectHandover', {
   signedAt: { type: DataTypes.DATE, allowNull: true },
   signedFileId: { type: DataTypes.UUID, allowNull: true },
   history: { type: DataTypes.JSON, allowNull: false, defaultValue: [] },
-  seenByManagerAt: { type: DataTypes.DATE, allowNull: true }
+  seenByManagerAt: { type: DataTypes.DATE, allowNull: true },
+  standalone: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  // A standalone form's subject: { title, itemType: 'project'|'product',
+  // description, refNo, name, nationalId, nationality, phone, email, city, entity }
+  subject: { type: DataTypes.JSON, allowNull: true }
 }, { tableName: 'project_handovers', timestamps: true });
 
 module.exports = ProjectHandover;

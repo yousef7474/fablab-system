@@ -18,8 +18,8 @@ import './ProjectHandover.css';
  *     the items, notes and photos (when there are any).
  *
  * API: /project-followups/{mine|admin}/:id/handover… — or `base` (an
- * approved product: /product-executions). A product's form is also signed
- * by the manager (optional on a supported project's).
+ * approved product: /product-executions; a standalone form: /handovers).
+ * A product's form is also signed by the manager (optional otherwise).
  */
 
 const BASE = '/project-followups';
@@ -34,7 +34,7 @@ const ACKS = [
   ['trained', 'تلقيت شرحًا لطريقة تشغيله واستخدامه والعناية به.', false, 'شرح التشغيل والعناية'],
   ['responsibility', 'أتحمّل مسؤولية المحافظة على المشروع واستخدامه فيما نُفِّذ من أجله بعد استلامه.', true, 'تحمّل مسؤولية المحافظة عليه']
 ];
-const ACTION = { created: 'أُنشئ النموذج', signed: 'وُقّع', scan_replaced: 'استُبدلت النسخة الموقّعة', reopened: 'أُعيد فتحه للتعديل', manager_signed: 'وقّع المدير' };
+const ACTION = { created: 'أُنشئ النموذج', signed: 'وُقّع', scan_replaced: 'استُبدلت النسخة الموقّعة', reopened: 'أُعيد فتحه للتعديل', manager_signed: 'وقّع المدير', subject: 'عُدّلت بيانات المشروع والمستفيد' };
 // «المشروع» → «المنتج» for a product's form.
 const wording = (product) => (t) => (product ? String(t).replace(/المشروع/g, 'المنتج').replace(/مشروع/g, 'منتج') : t);
 
@@ -128,7 +128,7 @@ const toForm = (h) => ({
 });
 
 // ── The editor (officer, draft) ──
-const Editor = ({ api, id, root, product, form, setForm, beneficiary, busy, onSave, onCancel }) => {
+const Editor = ({ api, id, root, product, standalone, form, setForm, beneficiary, busy, onSave, onCancel }) => {
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const setItem = (i, k, v) => setForm(f => ({ ...f, items: f.items.map((it, j) => (j === i ? { ...it, [k]: v } : it)) }));
   const delegate = form.receiverType === 'delegate';
@@ -141,7 +141,9 @@ const Editor = ({ api, id, root, product, form, setForm, beneficiary, busy, onSa
           <button type="button" role="radio" aria-checked={delegate} className={delegate ? 'on' : ''} onClick={() => set('receiverType', 'delegate')}>مفوَّض عنه</button>
         </div>
         {!delegate ? (
-          product
+          standalone
+            ? <p className="ph-muted">يستلم <b>{beneficiary.name || '—'}</b>{beneficiary.entity ? ` — ${beneficiary.entity}` : ''} — تُطبع بياناته من «بيانات المشروع والمستفيد» أعلاه.</p>
+            : product
             ? <p className="ph-muted">يستلم <b>{beneficiary.name || '—'}</b>{beneficiary.entity ? ` — ${beneficiary.entity}` : ''} — تُطبع بياناته من بطاقة «المستفيد المستلم» أعلى صفحة التنفيذ.</p>
             : <p className="ph-muted">يستلم <b>{beneficiary.name}</b> صاحب الطلب — تُطبع بياناته الشخصية (الهوية والجوال والبريد والمدينة) من طلب الدعم.</p>
         ) : (
@@ -237,7 +239,9 @@ const ProjectHandover = ({ api, mode, id, st, onChanged, base: root = BASE }) =>
   const h = d.handover;
   const signed = h?.status === 'signed';
   const product = d.project?.kind === 'product';
-  const T = wording(product);
+  const standalone = d.project?.kind === 'standalone';
+  const T = wording(product || !!d.project?.asProduct);
+  const officer = product ? 'مسؤول القسم' : standalone ? 'الموظف المسلِّم' : 'مسؤول التنفيذ';
   const waitManager = signed && product && !h.managerSignature;
   const canEdit = mode === 'employee' && d.canEdit;
   const docUrl = `${base}/handover/document`;
@@ -298,7 +302,7 @@ const ProjectHandover = ({ api, mode, id, st, onChanged, base: root = BASE }) =>
         <div className="tq-note amber"><b>أعاد {lastReopen.by} فتح النموذج · {fmt(lastReopen.at)}: </b>{lastReopen.reason} — عدّله ثم يوقّع المستلم من جديد.</div>
       )}
 
-      {h && form && canEdit && <Editor api={api} id={id} root={root} product={product} form={form} setForm={setForm} beneficiary={d.beneficiary} busy={busy} onSave={save} onCancel={() => setForm(null)} />}
+      {h && form && canEdit && <Editor api={api} id={id} root={root} product={product} standalone={standalone} form={form} setForm={setForm} beneficiary={d.beneficiary} busy={busy} onSave={save} onCancel={() => setForm(null)} />}
 
       {h && !form && (
         <>
@@ -353,7 +357,7 @@ const ProjectHandover = ({ api, mode, id, st, onChanged, base: root = BASE }) =>
                 <button type="button" className="tq-btn sm ghost" onClick={() => setReopen('')}>↺ إعادة فتح النموذج للتعديل</button>
               ) : (
                 <div className="ph-reopen">
-                  <label className="pf-f" htmlFor="ph-reopen">سبب إعادة الفتح <i>*</i> <small>— يصل {product ? 'لمسؤول القسم' : 'لمسؤول التنفيذ'}، وتُمسح التوقيعات</small></label>
+                  <label className="pf-f" htmlFor="ph-reopen">سبب إعادة الفتح <i>*</i> <small>— يصل {product ? 'لمسؤول القسم' : standalone ? 'للموظف منشئ النموذج' : 'لمسؤول التنفيذ'}، وتُمسح التوقيعات</small></label>
                   <textarea id="ph-reopen" className="tq-in" rows={2} value={reopen} onChange={(e) => setReopen(e.target.value)} />
                   <div className="tq-actions">
                     <button type="button" className="tq-btn sm danger" disabled={busy || reopen.trim().length < 5} onClick={doReopen}>إعادة الفتح</button>
@@ -365,7 +369,7 @@ const ProjectHandover = ({ api, mode, id, st, onChanged, base: root = BASE }) =>
           )}
 
           {!signed && h.missing.length > 0 && (
-            <div className="tq-note amber">قبل التوقيع أكمل: <b>{h.missing.join('، ')}</b>{canEdit ? '' : ' — يكمله مسؤول التنفيذ.'}</div>
+            <div className="tq-note amber">قبل التوقيع أكمل: <b>{h.missing.join('، ')}</b>{canEdit ? '' : ` — ${standalone ? 'يكمله الموظف منشئ النموذج' : 'يكمله مسؤول التنفيذ'}.`}</div>
           )}
 
           {!signed && canEdit && !signing && !paper && (
@@ -389,7 +393,7 @@ const ProjectHandover = ({ api, mode, id, st, onChanged, base: root = BASE }) =>
 
           {signing && (
             <div className="ph-sign" role="group" aria-label="التوقيع على نموذج الاستلام">
-              <p className="ph-decl">أقرّ أنا <b>{receiver}</b>{h.receiverType === 'delegate' ? <> — بالنيابة عن المستفيد <b>{d.beneficiary.name}</b></> : product ? ' — المستفيد' : ' — صاحب المشروع'} باستلام {T('المشروع')} <b>«{d.project.title}»</b> ({h.items.length} {h.items.length === 1 ? 'بند' : 'بنود'}) بتاريخ {fmt(h.handoverDate)}، وبما يلي:</p>
+              <p className="ph-decl">أقرّ أنا <b>{receiver}</b>{h.receiverType === 'delegate' ? <> — بالنيابة عن المستفيد <b>{d.beneficiary.name}</b></> : product || standalone ? ' — المستفيد' : ' — صاحب المشروع'} باستلام {T('المشروع')} <b>«{d.project.title}»</b> ({h.items.length} {h.items.length === 1 ? 'بند' : 'بنود'}) بتاريخ {fmt(h.handoverDate)}، وبما يلي:</p>
               <div className="ph-acks">
                 {ACKS.map(([k, t, req]) => (
                   <label key={k} className="ph-ack">
@@ -407,7 +411,7 @@ const ProjectHandover = ({ api, mode, id, st, onChanged, base: root = BASE }) =>
               </div>
               <div className="ph-pads">
                 <SignaturePad label={`توقيع المستلم — ${receiver}`} onChange={(v) => setSigning(s => ({ ...s, ben: v }))} disabled={busy} />
-                <SignaturePad label={`توقيع المسلِّم — ${h.employeeName || (product ? 'مسؤول القسم' : 'مسؤول التنفيذ')}`} hint={product ? 'يوقّع مسؤول القسم هنا' : 'يوقّع مسؤول التنفيذ هنا'} onChange={(v) => setSigning(s => ({ ...s, del: v }))} disabled={busy} />
+                <SignaturePad label={`توقيع المسلِّم — ${h.employeeName || officer}`} hint={`يوقّع ${officer} هنا`} onChange={(v) => setSigning(s => ({ ...s, del: v }))} disabled={busy} />
               </div>
               <div className="tq-actions">
                 <button type="button" className="tq-btn sm ok" disabled={busy || !signOk} onClick={sign}>{busy ? 'جارٍ الحفظ…' : '✓ اعتماد التوقيع والاستلام'}</button>

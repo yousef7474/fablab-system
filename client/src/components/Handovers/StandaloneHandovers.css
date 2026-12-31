@@ -1,0 +1,13 @@
+/* «نماذج الاستلام المستقلة» — on top of Tasks.css / FollowUpBoard.css. */
+.sh .sh-form { display: grid; gap: 12px; }
+.sh .sh-form fieldset { border: 1px solid var(--tq-line, #e2e8f0); border-radius: 12px; padding: 10px 14px 12px; margin: 0;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 12px; }
+.sh .sh-form legend { padding: 0 6px; font-weight: 800; font-size: 13.5px; }
+.sh .sh-form .sh-span { grid-column: 1 / -1; }
+.sh .sh-form .sh-wide { grid-column: span 2; }
+@media (max-width: 560px) { .sh .sh-form .sh-wide { grid-column: 1 / -1; } }
+.sh .sh-detail { display: grid; gap: 14px; }
+.sh .sh-detail > .tq-btn { justify-self: start; }
+.sh .sh-del { margin-top: 8px; }
+.sh .sh-ask { font-size: 13px; font-weight: 600; }
+.sh .tq-head .tq-actions { flex-wrap: wrap; }

@@ -18,6 +18,7 @@ import EmployeeChat from '../Chat/EmployeeChat';
 import EmployeePlansTab from '../ExecutionPlans/EmployeePlansTab';
 import EmployeeRequestsTab from '../Requests/EmployeeRequestsTab';
 import EmployeeProductRequests from '../Products/EmployeeProductRequests';
+import StandaloneHandovers from '../Handovers/StandaloneHandovers';
 import OnlineMeetings from '../OnlineMeetings/OnlineMeetings';
 import ConsultantDesk from '../Consultation/ConsultantDesk';
 import FollowUpBoard from '../ProjectSupport/FollowUpBoard';
@@ -1117,6 +1118,8 @@ const EmployeeDashboard = () => {
     { key: 'training-kits', label: isRTL ? 'الحقائب التدريبية' : 'Training Kits', icon: '🎒', badge: kitNotes.unseen, badgeLabel: kitNotes.withdrawn ? 'سحب المدير اعتماد حقيبة للتعديل' : 'حُوّلت إلى حقيبة أنشطة' },
     { key: 'execution-plan', label: isRTL ? 'الخطة التنفيذية' : 'Execution Plan', icon: '🗓', badge: tabCounts.plans, badgeLabel: 'خطط لم تُعتمد بعد' },
     { key: 'products',      label: isRTL ? 'إنشاء منتج' : 'Products',       icon: '🧩', badge: tabCounts.products, badgeLabel: 'طلبات لم تُعتمد بعد' },
+    // Standalone handover forms (a project or product from outside the platform's requests).
+    { key: 'handovers',     label: isRTL ? 'نماذج الاستلام' : 'Handover Forms', icon: '✍' },
     { key: 'online-meetings', label: isRTL ? 'الاجتماعات الأونلاين' : 'Online Meetings', icon: '🎥', badge: tabCounts.meetings, badgeLabel: 'اجتماعات قادمة' },
     // The 3D printing staff: one tab — the service tools and the requests
     // the manager assigned to them. Others with assignments (the store):
@@ -3071,6 +3074,18 @@ const EmployeeDashboard = () => {
               transition={{ type: 'spring', stiffness: 260, damping: 24 }}
             >
               <EmployeeProductRequests portalTarget={dashRoot} theme={theme} />
+            </motion.div>
+          )}
+
+          {activeTab === 'handovers' && (
+            <motion.div
+              key="handovers"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+            >
+              <StandaloneHandovers api={employeeApi} mode="employee" theme={theme} />
             </motion.div>
           )}
 

@@ -4,8 +4,11 @@
 // routes under /api/product-executions set req.execKind = 'product', and
 // mine() / managed() then return the product shaped like a supported
 // project (the fields those controllers and documents read).
+// The routes under /api/handovers set req.execKind = 'standalone': a
+// standalone handover form (no request behind it) is its own parent —
+// its subject shaped like a project (asStandalone).
 const { Op } = require('sequelize');
-const { ProductRequest, ProductRequestVersion, ProductExecution, ProjectSupportRequest, Employee } = require('../models');
+const { ProductRequest, ProductRequestVersion, ProductExecution, ProjectSupportRequest, Employee, ProjectHandover } = require('../models');
 const { fmtProductNo, computeProduct } = require('./productRequestDoc');
 // (required lazily: the controllers require this file)
 const formatRequestNumber = (n) => require('../controllers/projectSupportRequestController').formatRequestNumber(n);
@@ -106,6 +109,40 @@ const asProject = (pr, ex, data = {}) => {
   return o;
 };
 
+// A standalone handover form, shaped like a project. Always open: the form
+// itself says whether it can still be edited (draft) or is signed.
+const asStandalone = (h) => {
+  const s = h.subject || {};
+  const o = {
+    kind: 'standalone',
+    standalone: true,
+    asProduct: s.itemType === 'product',
+    requestId: h.requestId,
+    handoverId: h.handoverId,
+    refNo: str(s.refNo, 40) || null,
+    projectTitle: str(s.title, 250) || null,
+    description: str(s.description, 600) || null,
+    createdAt: h.createdAt,
+    followStatus: 'active',
+    followEmployeeId: h.employeeId,
+    followEmployeeName: h.employeeName,
+    firstName: str(s.name, 200) || null,
+    lastName: null,
+    nationalId: str(s.nationalId, 30) || null,
+    nationality: str(s.nationality, 60) || null,
+    phoneNumber: str(s.phone, 30) || null,
+    email: str(s.email, 200) || null,
+    city: str(s.city, 100) || null,
+    entity: str(s.entity, 200) || null
+  };
+  Object.defineProperty(o, 'toJSON', { value: () => ({ ...o }), enumerable: false });
+  return o;
+};
+const loadStandalone = async (where) => {
+  const h = await ProjectHandover.findOne({ where: { ...where, standalone: true } });
+  return h ? asStandalone(h) : null;
+};
+
 const approvedWhere = { approvedVersion: { [Op.gt]: 0 } };
 const loadProduct = async (where) => {
   const pr = await ProductRequest.findOne({ where: { ...where, ...approvedWhere } });
@@ -114,17 +151,28 @@ const loadProduct = async (where) => {
   return asProject(pr, ex, await approvedData(pr));
 };
 
-const mine = (req) => (req.execKind === 'product'
-  ? loadProduct({ requestId: req.params.id, employeeId: req.employee.employeeId })
-  : ProjectSupportRequest.findOne({ where: { requestId: req.params.id, followEmployeeId: req.employee.employeeId, approvalStatus: 'approved' } }));
-const managed = (req) => (req.execKind === 'product'
-  ? loadProduct({ requestId: req.params.id })
-  : ProjectSupportRequest.findOne({ where: { requestId: req.params.id, approvalStatus: 'approved' } }));
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const mine = (req) => (req.execKind === 'standalone'
+  ? (UUID.test(req.params.id) ? loadStandalone({ handoverId: req.params.id, employeeId: req.employee.employeeId }) : null)
+  : req.execKind === 'product'
+    ? loadProduct({ requestId: req.params.id, employeeId: req.employee.employeeId })
+    : ProjectSupportRequest.findOne({ where: { requestId: req.params.id, followEmployeeId: req.employee.employeeId, approvalStatus: 'approved' } }));
+const managed = (req) => (req.execKind === 'standalone'
+  ? (UUID.test(req.params.id) ? loadStandalone({ handoverId: req.params.id }) : null)
+  : req.execKind === 'product'
+    ? loadProduct({ requestId: req.params.id })
+    : ProjectSupportRequest.findOne({ where: { requestId: req.params.id, approvalStatus: 'approved' } }));
 
 // Wording that differs between a supported project and a product.
 const isProduct = (r) => r?.kind === 'product';
-const noOf = (r) => (isProduct(r) ? r.number : formatRequestNumber(r.requestNumber));
-const L = (r) => (isProduct(r) ? {
+const isStandalone = (r) => r?.kind === 'standalone';
+const noOf = (r) => (isStandalone(r) ? r.refNo || '' : isProduct(r) ? r.number : formatRequestNumber(r.requestNumber));
+const L = (r) => (isStandalone(r) ? {
+  forThe: r.asProduct ? 'لمنتج' : 'لمشروع', the: r.asProduct ? 'المنتج' : 'المشروع', aProject: r.asProduct ? 'منتج' : 'مشروع',
+  where: '«الاعتمادات والطلبات ← نماذج الاستلام المستقلة»',
+  board: '«نماذج الاستلام»',
+  file: 'نموذج الاستلام', notFound: 'نموذج الاستلام غير موجود'
+} : isProduct(r) ? {
   forThe: 'لتنفيذ المنتج', the: 'المنتج', aProject: 'منتج',
   where: '«الاعتمادات والطلبات ← المنتجات ← تنفيذ المنتجات»',
   board: '«المنتجات ← تنفيذ المنتجات»',
@@ -136,4 +184,4 @@ const L = (r) => (isProduct(r) ? {
   file: 'ملف المشروع', notFound: 'المشروع غير موجود أو لم يُسند إليك'
 });
 
-module.exports = { mine, managed, ensure, asProject, approvedData, planOf, isProduct, noOf, L };
+module.exports = { mine, managed, ensure, asProject, asStandalone, approvedData, planOf, isProduct, isStandalone, noOf, L };

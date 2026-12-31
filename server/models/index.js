@@ -1095,6 +1095,9 @@ const syncDatabase = async () => {
       await sequelize.query(`ALTER TABLE project_handovers ADD COLUMN IF NOT EXISTS "managerSignature" TEXT`);
       await sequelize.query(`ALTER TABLE project_handovers ADD COLUMN IF NOT EXISTS "managerSignedAt" TIMESTAMPTZ`);
       await sequelize.query(`ALTER TABLE project_handovers ADD COLUMN IF NOT EXISTS "managerSignedBy" VARCHAR(200)`);
+      // A standalone form — no project or product request behind it.
+      await sequelize.query(`ALTER TABLE project_handovers ADD COLUMN IF NOT EXISTS "standalone" BOOLEAN NOT NULL DEFAULT false`);
+      await sequelize.query(`ALTER TABLE project_handovers ADD COLUMN IF NOT EXISTS "subject" JSON`);
     } catch (migrationError) {
       if (!/does not exist/i.test(migrationError.message)) {
         console.log('project_support_requests.withCode migration note:', migrationError.message);

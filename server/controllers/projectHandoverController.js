@@ -38,6 +38,8 @@ const SIG = /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/;
 const okSig = (v) => typeof v === 'string' && v.length > 200 && v.length < 600000 && SIG.test(v);
 
 const mine = (req) => SRC.mine(req);
+// «not found» in the route's words (a standalone form has no project).
+const NF = (req, mineSide) => (req.execKind === 'standalone' ? 'نموذج الاستلام غير موجود' : mineSide ? 'المشروع غير موجود أو لم يُسند إليك' : 'المشروع غير موجود');
 const managed = (req) => SRC.managed(req);
 const handoverOf = (r, transaction) => ProjectHandover.findOne({ where: { requestId: r.requestId }, transaction });
 
@@ -52,6 +54,7 @@ const cleanItems = (items) => (Array.isArray(items) ? items : []).slice(0, 40).m
 // What is still missing before the receiver can sign.
 const missingOf = (r, h) => {
   const out = [];
+  if (SRC.isStandalone(r) && !str(r.projectTitle, 250)) out.push(r.asProduct ? 'اسم المنتج' : 'اسم المشروع');
   if (h.receiverType === 'delegate') {
     if (!str(h.receiverName, 200)) out.push('اسم المستلم المفوَّض');
     if (!str(h.receiverNationalId, 30)) out.push('رقم هوية المستلم المفوَّض');
@@ -83,7 +86,7 @@ const payload = async (r, h, side) => {
   return {
     handover,
     beneficiary: { name: who(r), nationalId: r.nationalId, phoneNumber: r.phoneNumber, email: r.email, city: r.city, nationality: r.nationality, entity: r.entity || null },
-    project: { kind: SRC.isProduct(r) ? 'product' : 'project', title: r.projectTitle, number: SRC.noOf(r), followStatus: r.followStatus, followEmployeeName: r.followEmployeeName },
+    project: { kind: SRC.isStandalone(r) ? 'standalone' : SRC.isProduct(r) ? 'product' : 'project', asProduct: !!r.asProduct, title: r.projectTitle, number: SRC.noOf(r), followStatus: r.followStatus, followEmployeeName: r.followEmployeeName },
     open: OPEN.includes(r.followStatus),
     canEdit: side === 'mine' && OPEN.includes(r.followStatus) && (!h || h.status === 'draft')
   };
@@ -98,7 +101,20 @@ const mailOfficer = async (r, subject, html) => {
   const emp = r.followEmployeeId ? await Employee.findByPk(r.followEmployeeId, { attributes: ['name', 'email'] }) : null;
   if (emp && canMail(emp.email)) sendMail(TAG, emp.email, subject, html.replace('{name}', esc(emp.name || '')));
 };
+// A standalone form, signed: the manager hears it (no project behind it).
+const announceStandalone = (r, h, via) => {
+  const name = r.projectTitle || who(r);
+  const receiver = h.receiverType === 'delegate' ? `${h.receiverName} (مفوَّض عن ${who(r)})` : who(r);
+  const L = SRC.L(r);
+  notify({ type: 'handover_standalone', tone: 'good', actorName: h.employeeName, employeeId: h.employeeId,
+    title: `✍ وُقّع نموذج الاستلام المستقل ${phrNo(h.handoverNumber)} — ${L.the} «${name}»`,
+    body: `استلمه ${receiver} — ${via === 'digital' ? 'وُقّع إلكترونيًا' : 'وُقّع ورقيًا ورُفعت نسخته'}. تجده في ${L.where}.` });
+  managersMail(`وُقّع نموذج استلام مستقل — ${name} (${phrNo(h.handoverNumber)})`,
+    `<p>سلّم <b>${esc(h.employeeName || 'موظف فاب لاب')}</b> ${L.the} <b>«${esc(name)}»</b> إلى <b>${esc(receiver)}</b>، ووُقّع نموذج الاستلام المستقل ${esc(phrNo(h.handoverNumber))} ${via === 'digital' ? 'إلكترونيًا على المنصة' : 'ورقيًا ورُفعت نسخته الموقّعة'}.</p>
+     <p>تجده في ${L.where} — ويمكنك توقيعه بصفتك المدير (اختياري).</p>`);
+};
 const announceSigned = (r, h, via) => {
+  if (SRC.isStandalone(r)) return announceStandalone(r, h, via);
   const name = r.projectTitle || who(r);
   const receiver = h.receiverType === 'delegate' ? `${h.receiverName} (مفوَّض عن ${who(r)})` : who(r);
   const P = SRC.isProduct(r);
@@ -118,7 +134,7 @@ const announceSigned = (r, h, via) => {
 exports.myGet = async (req, res) => {
   try {
     const r = await mine(req);
-    if (!r) return bad(res, 404, 'Not found', 'المشروع غير موجود أو لم يُسند إليك');
+    if (!r) return bad(res, 404, 'Not found', NF(req, true));
     res.set('Cache-Control', 'no-store');
     res.json(await payload(r, await handoverOf(r), 'mine'));
   } catch (err) { fail(res, 'myGet')(err); }
@@ -126,7 +142,7 @@ exports.myGet = async (req, res) => {
 exports.adminGet = async (req, res) => {
   try {
     const r = await managed(req);
-    if (!r) return bad(res, 404, 'Not found', 'المشروع غير موجود');
+    if (!r) return bad(res, 404, 'Not found', NF(req));
     const h = await handoverOf(r);
     if (h && h.status === 'signed' && !h.seenByManagerAt) await h.update({ seenByManagerAt: new Date() });
     res.set('Cache-Control', 'no-store');
@@ -141,7 +157,7 @@ exports.adminGet = async (req, res) => {
 exports.mySave = async (req, res) => {
   try {
     const r = await mine(req);
-    if (!r) return bad(res, 404, 'Not found', 'المشروع غير موجود أو لم يُسند إليك');
+    if (!r) return bad(res, 404, 'Not found', NF(req, true));
     if (!OPEN.includes(r.followStatus)) return bad(res, 409, 'Not started', SRC.isProduct(r) ? 'متابعة هذا المنتج مغلقة' : 'يُنشأ نموذج الاستلام بعد اعتماد خطة التنفيذ');
     const b = req.body || {};
     let created = false;
@@ -201,7 +217,7 @@ exports.mySave = async (req, res) => {
 exports.mySign = async (req, res) => {
   try {
     const r = await mine(req);
-    if (!r) return bad(res, 404, 'Not found', 'المشروع غير موجود أو لم يُسند إليك');
+    if (!r) return bad(res, 404, 'Not found', NF(req, true));
     const h = await handoverOf(r);
     if (!h) return bad(res, 404, 'No form', 'أنشئ نموذج الاستلام أولًا');
     if (h.status !== 'draft') return bad(res, 409, 'Signed', 'النموذج موقّع بالفعل');
@@ -228,7 +244,7 @@ exports.mySign = async (req, res) => {
 const attachSigned = (side) => async (req, res) => {
   try {
     const r = side === 'mine' ? await mine(req) : await managed(req);
-    if (!r) return bad(res, 404, 'Not found', 'المشروع غير موجود');
+    if (!r) return bad(res, 404, 'Not found', NF(req));
     const h = await handoverOf(r);
     if (!h) return bad(res, 404, 'No form', 'أنشئ نموذج الاستلام أولًا');
     if (h.status === 'signed' && h.signedVia === 'digital') return bad(res, 409, 'Signed', 'النموذج موقّع إلكترونيًا بالفعل');
@@ -265,7 +281,7 @@ exports.adminSigned = attachSigned('admin');
 exports.adminReopen = async (req, res) => {
   try {
     const r = await managed(req);
-    if (!r) return bad(res, 404, 'Not found', 'المشروع غير موجود');
+    if (!r) return bad(res, 404, 'Not found', NF(req));
     const h = await handoverOf(r);
     if (!h || h.status !== 'signed') return bad(res, 409, 'Not signed', 'النموذج غير موقّع');
     const reason = str(req.body?.reason, 2000);
@@ -311,7 +327,7 @@ exports.adminManagerSign = async (req, res) => {
 const document = (side) => async (req, res) => {
   try {
     const r = side === 'mine' ? await mine(req) : await managed(req);
-    if (!r) return bad(res, 404, 'Not found', 'المشروع غير موجود');
+    if (!r) return bad(res, 404, 'Not found', NF(req));
     const h = await handoverOf(r);
     if (!h) return bad(res, 404, 'No form', 'أنشئ نموذج الاستلام أولًا');
     const ids = (h.photoIds || []).slice(0, MAX_PHOTOS);

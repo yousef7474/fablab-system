@@ -6,6 +6,7 @@ import FablabVisitApprovals from './FablabVisitApprovals';
 import VolunteerOpportunityApprovals from './VolunteerOpportunityApprovals';
 import ApprovalArchiveTab from '../Admin/ApprovalArchiveTab';
 import RecentlyDeleted from './RecentlyDeleted';
+import StandaloneHandovers from '../Handovers/StandaloneHandovers';
 import SupportReviewBoard from '../ProjectSupport/SupportReviewBoard';
 import FollowUpBoard from '../ProjectSupport/FollowUpBoard';
 import WorkspaceRequests from '../shared/WorkspaceRequests';
@@ -62,6 +63,8 @@ const TABS = [
   // as an ordinary tab that shows the historical list w/ reprint.
   // Beneficiary registrations + patent consultations with their decision
   // and rejection reason — read-only (the employees decide them).
+  // Standalone handover forms — the badge: signed ones not opened yet.
+  { id: 'handovers', ar: 'نماذج الاستلام المستقلة', en: 'Handover Forms', icon: '✍', color: '#0f766e', solid: '#115e59', endpoint: { url: '/handovers/admin/counts', pick: (d) => d?.unseen || 0 } },
   { id: 'decisions', ar: 'طلبات المستفيدين والاستشارات', en: 'Registrations & Consultations', icon: '📋', color: '#be123c', solid: '#9f1239', endpoint: null },
   { id: 'archive',   ar: 'الأرشيف',           en: 'Archive',            icon: '🗂', color: '#475569', solid: '#475569', endpoint: null },
   // What the manager deleted (requests, plans, kits) — restorable, no badge.
@@ -188,6 +191,7 @@ const ApprovalsHub = ({ sub, onTotal }) => {
   const onServices = useMemo(() => setOne('services'), [setOne]);
   const onBorrowing = useMemo(() => setOne('borrowing'), [setOne]);
   const onProducts = useMemo(() => setOne('products'), [setOne]);
+  const onHandovers = useMemo(() => setOne('handovers'), [setOne]);
 
   return (
     <div>
@@ -247,6 +251,7 @@ const ApprovalsHub = ({ sub, onTotal }) => {
         {active === 'plans'     && <PlanApprovals />}
         {active === 'requests'  && <ManagerRequestsTab types={OTHER_REQUEST_TYPES} onCount={onRequests} />}
         {active === 'products'  && <ProductQueues theme={theme} onCount={onProducts} />}
+        {active === 'handovers' && <StandaloneHandovers api={api} mode="manager" theme={theme} onCount={onHandovers} />}
         {active === 'decisions' && <RequestDecisionLog api={api} base="/decision-log/admin" theme={theme} />}
         {active === 'archive'   && <ApprovalArchiveTab />}
         {active === 'trash'     && <RecentlyDeleted theme={theme} />}
