@@ -236,7 +236,7 @@ const FablabVisitForm = () => {
       toast.success(isRTL ? 'تم إرسال طلبك' : 'Request submitted');
     } catch (er) {
       const resp = er?.response?.data || {};
-      if (resp.code === 'SLOT_UNAVAILABLE') {
+      if (resp.code === 'SLOT_UNAVAILABLE' || resp.code === 'SLOT_TOO_SOON') {
         setSlotId('');
         await loadSlots();
       } else if (resp.code === 'VISITS_CLOSED') {
@@ -440,7 +440,7 @@ const FablabVisitForm = () => {
               {/* 3 — Slot (unlocks once the group is complete) */}
               <section className={`fv-sec fv-slots ${slotsUnlocked ? '' : 'is-locked'}`}>
                 {secHead(3, isRTL ? 'اختر موعد الزيارة' : 'Choose a visit slot',
-                  isRTL ? 'تظهر المواعيد بعد اكتمال بيانات المجموعة.' : 'The slots open once the group details are complete.', !!selectedSlot)}
+                  isRTL ? 'تظهر المواعيد بعد اكتمال بيانات المجموعة — ويُقدَّم الطلب قبل موعد الزيارة بـ24 ساعة على الأقل.' : 'The slots open once the group details are complete — a visit is requested at least 24 hours ahead.', !!selectedSlot)}
 
                 {!slotsUnlocked ? (
                   <div className="fv-lock">

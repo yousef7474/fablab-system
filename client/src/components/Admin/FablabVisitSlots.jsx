@@ -35,9 +35,12 @@ const STATUS = {
   open: { ar: 'متاح', en: 'Open' },
   booked: { ar: 'محجوز', en: 'Booked' },
   inactive: { ar: 'متوقف', en: 'Paused' },
+  soon: { ar: 'مغلق للحجز — أقل من 24 ساعة', en: 'Closed — under 24 h' },
   past: { ar: 'منتهي', en: 'Past' }
 };
-const slotStatus = (sl) => (sl.booking ? 'booked' : sl.isPast ? 'past' : !sl.isActive ? 'inactive' : 'open');
+// Visits are requested at least 24 hours ahead: an open slot closer than
+// that is no longer offered on the visit form (server: tooSoon).
+const slotStatus = (sl) => (sl.booking ? 'booked' : sl.isPast ? 'past' : !sl.isActive ? 'inactive' : sl.tooSoon ? 'soon' : 'open');
 
 const bookingStage = (b, isRTL) => {
   if (!b) return '';
@@ -138,7 +141,7 @@ const FablabVisitSlots = ({ isRTL, onOpenVisit }) => {
   }, [slots]);
 
   const counts = useMemo(() => {
-    const c = { open: 0, booked: 0, inactive: 0, past: 0, noOwner: 0 };
+    const c = { open: 0, booked: 0, inactive: 0, soon: 0, past: 0, noOwner: 0 };
     for (const sl of slots) {
       c[slotStatus(sl)]++;
       if (!sl.responsible && !sl.isPast) c.noOwner++;
@@ -258,7 +261,7 @@ const FablabVisitSlots = ({ isRTL, onOpenVisit }) => {
       </div>
 
       <div className="fvs-legend">
-        {['open', 'booked', 'inactive', 'past'].map(k => (
+        {['open', 'booked', 'inactive', 'soon', 'past'].filter(k => k !== 'soon' || counts.soon).map(k => (
           <span key={k} className={`fvs-legend-item ${k}`}>
             <span className="fvs-dot" /> {STATUS[k][lang]} <b>{counts[k]}</b>
           </span>

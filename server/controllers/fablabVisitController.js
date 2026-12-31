@@ -142,6 +142,12 @@ const _hhmm = (t) => String(t || '').slice(0, 5);
 const _isFutureSlot = (slot, now = _riyadhNow()) =>
   slot.date > now.date || (slot.date === now.date && _hhmm(slot.startTime) > now.time);
 
+// A visit is requested at least 24 hours before its slot starts: closer
+// slots are not offered on the visit form and a request for one is refused.
+const MIN_LEAD_HOURS = 24;
+const _slotStartMs = (slot) => new Date(`${slot.date}T${_hhmm(slot.startTime)}:00+03:00`).getTime();
+const _bookableSlot = (slot, nowMs = Date.now()) => _slotStartMs(slot) - nowMs >= MIN_LEAD_HOURS * 3600e3;
+
 // A visit keeps its slot until it is rejected (by the manager or in the
 // final decision to the visitor).
 const _ACTIVE_VISIT = {
@@ -255,19 +261,21 @@ exports.publicSlots = async (req, res) => {
   try {
     const status = await _visitsClosed();
     if (status.closed) {
-      return res.json({ open: false, reason: status.reason, slots: [], visitorsPerInstructorPair: VISITORS_PER_INSTRUCTOR_PAIR });
+      return res.json({ open: false, reason: status.reason, slots: [], visitorsPerInstructorPair: VISITORS_PER_INSTRUCTOR_PAIR, minLeadHours: MIN_LEAD_HOURS });
     }
     const now = _riyadhNow();
     const slots = await FablabVisitSlot.findAll({
       where: { isActive: true, date: { [Op.gte]: now.date } },
       order: [['date', 'ASC'], ['startTime', 'ASC']]
     });
-    const future = slots.filter(sl => _isFutureSlot(sl, now));
+    const nowMs = Date.now();
+    const future = slots.filter(sl => _isFutureSlot(sl, now) && _bookableSlot(sl, nowMs));
     const booked = await _bookingsBySlot(future.map(sl => sl.slotId));
     res.json({
       open: true,
       reason: '',
       visitorsPerInstructorPair: VISITORS_PER_INSTRUCTOR_PAIR,
+      minLeadHours: MIN_LEAD_HOURS,
       slots: future.filter(sl => !booked.has(sl.slotId)).map(_slotOut)
     });
   } catch (err) {
@@ -298,6 +306,8 @@ exports.listSlots = async (req, res) => {
         notes: sl.notes,
         responsible: sl.responsibleEmployeeId ? (names[sl.responsibleEmployeeId] || { employeeId: sl.responsibleEmployeeId, name: '—' }) : null,
         isPast: !_isFutureSlot(sl, now),
+        // Not booked yet but less than 24 hours away: no longer offered.
+        tooSoon: !b && _isFutureSlot(sl, now) && !_bookableSlot(sl),
         booking: b ? {
           visitId: b.visitId,
           visitNumber: b.visitNumber,
@@ -630,6 +640,9 @@ exports.publicCreate = async (req, res) => {
       const slot = await FablabVisitSlot.findByPk(String(b.slotId), { transaction: t, lock: t.LOCK.UPDATE });
       if (!slot || !slot.isActive || !_isFutureSlot(slot)) {
         throw { status: 409, code: 'SLOT_UNAVAILABLE', message: 'This slot is no longer available — choose another one', messageAr: 'هذا الموعد لم يعد متاحاً — اختر موعداً آخر' };
+      }
+      if (!_bookableSlot(slot)) {
+        throw { status: 409, code: 'SLOT_TOO_SOON', message: `A visit is requested at least ${MIN_LEAD_HOURS} hours before its slot — choose a later one`, messageAr: `يُقدَّم طلب الزيارة قبل موعدها بـ${MIN_LEAD_HOURS} ساعة على الأقل — هذا الموعد قريب جدًا، اختر موعدًا آخر` };
       }
       if (visitorsCount > slot.capacity) {
         throw { status: 400, code: 'OVER_CAPACITY', message: `This slot takes up to ${slot.capacity} visitors`, messageAr: `هذا الموعد يتسع لـ ${slot.capacity} زائر كحد أقصى` };

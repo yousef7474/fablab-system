@@ -12,6 +12,8 @@
   --fvs-inactive-bg: rgba(100, 116, 139, 0.12);
   --fvs-past: #94a3b8;
   --fvs-past-bg: rgba(148, 163, 184, 0.10);
+  --fvs-soon: #b45309;
+  --fvs-soon-bg: rgba(217, 119, 6, 0.12);
   --fvs-accent: #c8161d;
 }
 .fvs { color: var(--text-primary, #0f172a); }
@@ -20,6 +22,7 @@
   --fvs-booked: #38bdf8;
   --fvs-inactive: #94a3b8;
   --fvs-past: #64748b;
+  --fvs-soon: #fbbf24;
   --fvs-accent: #ff7a7e;
 }
 
@@ -70,6 +73,7 @@
 .open > .fvs-dot, .fvs-dot.open { background: var(--fvs-open); }
 .booked > .fvs-dot, .fvs-dot.booked { background: var(--fvs-booked); }
 .inactive > .fvs-dot, .fvs-dot.inactive { background: var(--fvs-inactive); }
+.soon > .fvs-dot, .fvs-dot.soon { background: var(--fvs-soon); }
 .past > .fvs-dot, .fvs-dot.past { background: var(--fvs-past); }
 
 /* ---- month grid ---- */
@@ -121,6 +125,7 @@
 .fvs-chip:hover { transform: translateY(-1px); box-shadow: 0 6px 14px -8px rgba(15, 23, 42, 0.35); }
 .fvs-chip.booked { border-inline-start-color: var(--fvs-booked); background: var(--fvs-booked-bg); }
 .fvs-chip.inactive { border-inline-start-color: var(--fvs-inactive); background: var(--fvs-inactive-bg); }
+.fvs-chip.soon { border-inline-start-color: var(--fvs-soon); background: var(--fvs-soon-bg); }
 .fvs-chip.past { border-inline-start-color: var(--fvs-past); background: var(--fvs-past-bg); opacity: 0.85; }
 .fvs-chip-time { font: 700 0.72rem/1.2 'JetBrains Mono', ui-monospace, monospace; }
 .fvs-chip-sub { font-size: 0.68rem; font-weight: 600; color: var(--text-secondary, #475569); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -192,6 +197,7 @@
 .fvs-status.open { background: var(--fvs-open-bg); color: var(--fvs-open); }
 .fvs-status.booked { background: var(--fvs-booked-bg); color: var(--fvs-booked); }
 .fvs-status.inactive { background: var(--fvs-inactive-bg); color: var(--fvs-inactive); }
+.fvs-status.soon { background: var(--fvs-soon-bg); color: var(--fvs-soon); }
 .fvs-status.past { background: var(--fvs-past-bg); color: var(--fvs-past); }
 
 .fvs-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
