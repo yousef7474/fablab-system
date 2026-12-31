@@ -14,7 +14,11 @@
 //   • The manager approves it finally → the beneficiary's email with the
 //     details and a QR code ("#" + 12 digits) shown at the entrance and
 //     scanned at the attendance station — or rejects it.
-//   • The manager gets a reminder a day before and an hour before.
+//   • Reminders a day before and an hour before: the manager (email + his
+//     notifications) and the beneficiary (email with the QR code) —
+//     utils/managerSessionReminders.js. The desk can also send a reminder or
+//     a message by hand, by email or WhatsApp (wa.me, from the staff's own
+//     WhatsApp); everything sent is kept in the session's messages log.
 const crypto = require('crypto');
 const { Op } = require('sequelize');
 const { ManagerSession, Settings, Admin, CalendarEvent, sequelize } = require('../models');
@@ -354,6 +358,8 @@ const itemJson = (s, all = []) => {
     note: s.note, reason: s.reason, decidedAt: s.decidedAt, decidedByName: s.decidedByName, decidedByRole: s.decidedByRole,
     createdByName: s.createdByName, createdAt: s.createdAt,
     receivedEmailAt: s.receivedEmailAt, decisionEmailAt: s.decisionEmailAt, remindDayAt: s.remindDayAt, remindHourAt: s.remindHourAt,
+    guestRemindDayAt: s.guestRemindDayAt, guestRemindHourAt: s.guestRemindHourAt,
+    messages: (Array.isArray(s.messages) ? s.messages : []).slice(-60),
     checkInAt: s.checkInAt, checkOutAt: s.checkOutAt,
     statusLink: s.token ? statusLinkOf(s) : null,
     card: s.status === 'approved' && s.cardCode ? `#${s.cardCode}` : null,
@@ -511,6 +517,45 @@ exports.resendEmail = async (req, res) => {
     const mailed = await mailFor(s);
     await reply(res, s, { mailed });
   } catch (err) { fail(res, 'resendEmail')(err); }
+};
+
+// A reminder or a message to the beneficiary, sent by hand from the desk.
+// channel 'email': sent here (the reminder email with the QR code, or the
+// written text). channel 'whatsapp': the desk opened wa.me with the text —
+// only logged here.
+exports.message = async (req, res) => {
+  try {
+    const s = await loadOne(req, res);
+    if (!s) return;
+    const b = req.body || {};
+    const channel = b.channel === 'whatsapp' ? 'whatsapp' : b.channel === 'email' ? 'email' : null;
+    const kind = b.kind === 'reminder' ? 'reminder' : b.kind === 'custom' ? 'custom' : null;
+    if (!channel || !kind) return bad(res, 400, 'Invalid message', 'اختر نوع الرسالة وطريقة الإرسال');
+    const text = str(b.text, 2000);
+    if (kind === 'custom' && text.length < 5) return bad(res, 400, 'Text required', 'اكتب نص الرسالة');
+    const upcoming = new Date(s.startsAt).getTime() + s.durationMin * 60e3 > Date.now();
+    if (kind === 'reminder' && !(s.status === 'approved' && upcoming)) return bad(res, 409, 'Not remindable', 'يُرسل التذكير للجلسات المعتمدة القادمة فقط');
+    const by = actorOf(req);
+    let result = 'opened';
+    if (channel === 'email') {
+      const S = await loadSettings();
+      const L = await mailLinks(S, s);
+      const { dayWordOf } = require('../utils/managerSessionReminders');
+      const now = riyadhNow();
+      try {
+        result = kind === 'reminder'
+          ? await sendManagerSessionEmail('guest_remind', s, { ...L, hour: false, dayWord: dayWordOf(s.date, now.date, addDays, dayAr) })
+          : await sendManagerSessionEmail('custom', s, { ...L, text });
+      } catch (err) {
+        console.error('manager session message:', err?.response?.body || err.message);
+        result = 'failed';
+      }
+    }
+    const { logMessage } = require('../utils/managerSessionReminders');
+    await logMessage(s.sessionId, { to: 'guest', channel, kind, auto: false, by: by.name, result, ...(kind === 'custom' ? { text: text.slice(0, 500) } : {}) });
+    await s.reload();
+    await reply(res, s, { mailed: channel === 'email' ? result : undefined });
+  } catch (err) { fail(res, 'message')(err); }
 };
 
 // Another appointment in the manager's day (the admin page or the manager).

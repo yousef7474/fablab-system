@@ -1,8 +1,9 @@
 // Emails of «جلسات مع المدير»: received (an answer within 3 days), new
 // (the admin page), approved (the details and the QR code, inline — shown
-// from the email at the entrance, no printing), rejected, cancelled, and
-// the manager's reminders (a day and an hour before). Reserved test
-// domains are never sent to.
+// from the email at the entrance, no printing), rejected, cancelled, the
+// reminders a day and an hour before (the manager's; the beneficiary's
+// with the QR code — also sent by hand from the desk), and a message
+// written on the desk. Reserved test domains are never sent to.
 const sgMail = require('@sendgrid/mail');
 const QRCode = require('qrcode');
 const { canMail, esc, shell, button } = require('./onlineMeetingEmail');
@@ -39,6 +40,15 @@ const facts = (s) => [
   s.attendees > 1 ? ['عدد الحضور', esc(String(s.attendees))] : null
 ];
 const QR_CID = 'manager-session-qr';
+const PLACE = 'فاب لاب الأحساء — مؤسسة عبدالمنعم الراشد الإنسانية';
+const qrBlock = (s) => `<div style="margin:18px 0 6px;padding:18px 14px;border-radius:16px;border:1px solid #e2e8f0;background:#ffffff;text-align:center">
+          <b style="display:block;color:#0f1b2d;font-size:15px;margin-bottom:10px">رمز الدخول لجلستك</b>
+          <img src="cid:${QR_CID}" alt="${esc(qrText(s))}" width="200" height="200" style="display:block;margin:0 auto;width:200px;height:200px" />
+          <div dir="ltr" style="margin-top:8px;font-family:monospace;font-size:15px;color:#0f1b2d;letter-spacing:1px">${esc(qrText(s))}</div>
+          <p style="color:#3f4d63;line-height:1.8;margin:10px 0 0;font-size:13px"><b>لا حاجة لطباعة أي بطاقة</b> — أبرز هذا البريد ورمز QR من جوالك عند الدخول لتسجيل حضورك.</p>
+        </div>`;
+// The emails that carry the QR code (inline image).
+const WITH_QR = new Set(['approved', 'guest_remind']);
 
 // links: { statusLink, bookLink, adminLink, managerName, managerTitle }
 const build = (kind, s, L = {}) => {
@@ -61,14 +71,9 @@ const build = (kind, s, L = {}) => {
       subject: `تم قبول طلب جلستك مع ${L.managerName || 'المدير'} — ${no}`,
       html: shell('قبول الجلسة', `${hello(s.name)}
         ${p(`يسعدنا إبلاغك بقبول طلبك لجلسة حضورية مع <b>${mgr}</b>.`)}
-        ${table([...facts(s), ['المكان', 'فاب لاب الأحساء — مؤسسة عبدالمنعم الراشد الإنسانية']])}
+        ${table([...facts(s), ['المكان', PLACE]])}
         ${box(`ملاحظة ${L.managerName || 'المدير'}`, s.note)}
-        <div style="margin:18px 0 6px;padding:18px 14px;border-radius:16px;border:1px solid #e2e8f0;background:#ffffff;text-align:center">
-          <b style="display:block;color:#0f1b2d;font-size:15px;margin-bottom:10px">رمز الدخول لجلستك</b>
-          <img src="cid:${QR_CID}" alt="${esc(qrText(s))}" width="200" height="200" style="display:block;margin:0 auto;width:200px;height:200px" />
-          <div dir="ltr" style="margin-top:8px;font-family:monospace;font-size:15px;color:#0f1b2d;letter-spacing:1px">${esc(qrText(s))}</div>
-          <p style="color:#3f4d63;line-height:1.8;margin:10px 0 0;font-size:13px"><b>لا حاجة لطباعة أي بطاقة</b> — أبرز هذا البريد ورمز QR من جوالك عند الدخول لتسجيل حضورك.</p>
-        </div>
+        ${qrBlock(s)}
         ${p('<span style="display:block;margin-top:12px">يرجى <b>الحضور قبل الموعد بعشر دقائق</b>. إن تعذّر حضورك فأبلغنا بالرد على هذا البريد.</span>')}
         ${button(L.statusLink, 'صفحة طلبك ورمز الدخول')}`)
     };
@@ -98,6 +103,34 @@ const build = (kind, s, L = {}) => {
         ${button(L.adminLink, 'فتح «جلسات مع المدير»')}`)
     };
   }
+  // The beneficiary's reminder — automatic (a day / an hour before) or sent
+  // by hand from the desk. L.hour: an hour before; L.dayWord: «غدًا»,
+  // «اليوم» or «يوم …».
+  if (kind === 'guest_remind') {
+    const when = L.dayWord || 'غدًا';
+    return {
+      subject: L.hour ? `بعد ساعة: جلستك مع ${L.managerName || 'المدير'} — ${timeAr(s.startTime)}` : `تذكير بموعد جلستك مع ${L.managerName || 'المدير'} ${when} — ${timeAr(s.startTime)}`,
+      html: shell('تذكير بموعد الجلسة', `${hello(s.name)}
+        ${p(L.hour
+          ? `نذكّرك بأن جلستك الحضورية مع <b>${mgr}</b> <b>تبدأ بعد ساعة تقريبًا</b> — الساعة ${esc(timeAr(s.startTime))}.`
+          : `نذكّرك بموعد جلستك الحضورية مع <b>${mgr}</b> <b>${esc(when)}</b> الساعة ${esc(timeAr(s.startTime))}.`)}
+        ${table([...facts(s), ['المكان', PLACE]])}
+        ${qrBlock(s)}
+        ${p('<span style="display:block;margin-top:12px">يرجى <b>الحضور قبل الموعد بعشر دقائق</b>. إن تعذّر حضورك فأبلغنا بالرد على هذا البريد.</span>')}
+        ${button(L.statusLink, 'صفحة طلبك ورمز الدخول')}`)
+    };
+  }
+  // A message written on the desk (the admin page or the manager).
+  if (kind === 'custom') {
+    return {
+      subject: `بخصوص طلب جلستك مع ${L.managerName || 'المدير'} — ${no}`,
+      html: shell('رسالة بخصوص جلستك', `${hello(s.name)}
+        <div style="color:#0f1b2d;line-height:1.9;margin:0 0 16px;white-space:normal">${esc(L.text || '').replace(/\n/g, '<br>')}</div>
+        ${table([['رقم الطلب', `<b>${esc(no)}</b>`], ['الموعد', esc(whenAr(s))], ['عنوان الطلب', esc(s.subject || '')]])}
+        ${p('<span style="display:block;margin-top:12px">للرد، أجب على هذا البريد.</span>')}
+        ${button(L.statusLink, 'صفحة طلبك')}`)
+    };
+  }
   // remind_day | remind_hour → the manager
   const hour = kind === 'remind_hour';
   return {
@@ -124,7 +157,7 @@ async function sendManagerSessionEmail(kind, s, links = {}, to = s.email) {
   sgMail.setApiKey(process.env.SENDGRID_API_KEY);
   const { subject, html } = build(kind, s, links);
   const msg = { to: [...new Set(list)], from: { email: process.env.SENDGRID_FROM_EMAIL, name: process.env.SENDGRID_FROM_NAME }, subject, html };
-  if (kind === 'approved') {
+  if (WITH_QR.has(kind) && s.cardCode) {
     const png = await QRCode.toBuffer(qrText(s), { errorCorrectionLevel: 'M', margin: 1, width: 400, type: 'png', color: { dark: '#0f172a', light: '#ffffff' } });
     msg.attachments = [{ content: png.toString('base64'), filename: 'qr.png', type: 'image/png', disposition: 'inline', content_id: QR_CID }];
   }

@@ -3,6 +3,7 @@ import { toast } from 'react-toastify';
 import * as XLSX from 'xlsx';
 import { Modal, AutoArea, useHostTheme } from '../TrainingKits/KitParts';
 import SessionDatesEditor from './SessionDatesEditor';
+import SessionMessages from './SessionMessages';
 import { STATUS, errMsg, dayMid, dayLong, dayNum, monthShort, timeAr, shortAt } from './msShared';
 import '../TrainingKits/TrainingKits.css';
 import '../Consultation/ConsultantDesk.css';
@@ -126,7 +127,7 @@ const ManagerSessionsDesk = ({ api, role = 'admin', onChanged }) => {
           ) : (
             <div className="cd-list">
               {shown.map(s => (
-                <SessionItem key={s.id} s={s} open={openId === s.id} onToggle={() => setOpenId(id => (id === s.id ? null : s.id))}
+                <SessionItem key={s.id} s={s} api={api} managerName={data.manager?.name} onSent={changed} open={openId === s.id} onToggle={() => setOpenId(id => (id === s.id ? null : s.id))}
                   isMgrPage={isMgrPage} canApprove={canApprove} onDecide={(kind) => setDeciding({ item: s, kind })}
                   onResend={async () => {
                     try { const { data: r } = await api.post(`${BASE}/${s.id}/email`); toast.success(`أُعيد الإرسال${mailedText(r.mailed)}`); changed(); } catch (err) { toast.error(errMsg(err, 'تعذّر الإرسال')); }
@@ -151,7 +152,7 @@ const ManagerSessionsDesk = ({ api, role = 'admin', onChanged }) => {
   );
 };
 
-const SessionItem = ({ s, open, onToggle, isMgrPage, canApprove, onDecide, onResend }) => {
+const SessionItem = ({ s, api, managerName, onSent, open, onToggle, isMgrPage, canApprove, onDecide, onResend }) => {
   const st = STATUS[s.status] || STATUS.pending;
   return (
     <div className={`cd-item ${ITEM_CLASS[s.status] || ''}${open ? ' open' : ''}`}>
@@ -187,6 +188,8 @@ const SessionItem = ({ s, open, onToggle, isMgrPage, canApprove, onDecide, onRes
             {['approved', 'rejected', 'cancelled'].includes(s.status) && <span className={`cd-chipx${s.decisionEmailAt ? ' ok' : ''}`}>{s.decisionEmailAt ? `✓ بريد القرار ${shortAt(s.decisionEmailAt)}` : 'لم يُرسل بريد القرار'}</span>}
             {s.remindDayAt && <span className="cd-chipx ok">✓ تذكير المدير قبل يوم</span>}
             {s.remindHourAt && <span className="cd-chipx ok">✓ تذكير المدير قبل ساعة</span>}
+            {s.guestRemindDayAt && <span className="cd-chipx ok">✓ تذكير المستفيد قبل يوم</span>}
+            {s.guestRemindHourAt && <span className="cd-chipx ok">✓ تذكير المستفيد قبل ساعة</span>}
             {s.checkInAt && <span className="cd-chipx gold">✓ حضر {shortAt(s.checkInAt)}{s.checkOutAt ? ` · خرج ${shortAt(s.checkOutAt)}` : ''}</span>}
           </div>
           <div className="cd-actions">
@@ -204,6 +207,7 @@ const SessionItem = ({ s, open, onToggle, isMgrPage, canApprove, onDecide, onRes
             {['approved', 'rejected', 'cancelled'].includes(s.status) && <button type="button" className="tk-btn ghost" onClick={onResend}>✉ إعادة إرسال بريد القرار</button>}
             {s.statusLink && <a className="tk-btn ghost" href={s.statusLink} target="_blank" rel="noopener noreferrer">↗ صفحة المستفيد</a>}
           </div>
+          <SessionMessages api={api} base={BASE} s={s} managerName={managerName} onSent={onSent} />
         </div>
       )}
     </div>

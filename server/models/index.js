@@ -760,6 +760,15 @@ const syncDatabase = async () => {
       }
     }
 
+    // «جلسات مع المدير»: the beneficiary's reminders and the messages log.
+    try {
+      await sequelize.query('ALTER TABLE manager_sessions ADD COLUMN IF NOT EXISTS "guestRemindDayAt" TIMESTAMPTZ');
+      await sequelize.query('ALTER TABLE manager_sessions ADD COLUMN IF NOT EXISTS "guestRemindHourAt" TIMESTAMPTZ');
+      await sequelize.query(`ALTER TABLE manager_sessions ADD COLUMN IF NOT EXISTS "messages" JSON DEFAULT '[]'::json`);
+    } catch (migrationError) {
+      if (!/does not exist/i.test(migrationError.message)) console.log('manager_sessions reminders migration note:', migrationError.message);
+    }
+
     // Sequelize's sync({ alter: true }) is unreliable at adding JSON
     // columns on Postgres, so we explicitly add SummerProgram.teacherIds
     // if it's missing. Idempotent — safe to run on every boot.

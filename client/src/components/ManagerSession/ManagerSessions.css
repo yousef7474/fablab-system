@@ -48,7 +48,26 @@
 .ms .ms-datecell small.warn { color: var(--tk-amber); }
 .ms .ms-datecell small.bad { color: var(--tk-red); }
 .ms .ms-daterow-end { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+/* «مراسلة المستفيد» in a request */
+.ms .ms-msg { display: grid; gap: 10px; margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--tk-panel-2); border: 1px solid var(--tk-line); }
+.ms .ms-msg h5 { margin: 0; font-size: 14.5px; }
+.ms .ms-msg-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--tk-panel); border: 1px solid var(--tk-line); }
+.ms .ms-msg-row > span:first-child { display: grid; gap: 2px; min-width: 0; flex: 1 1 260px; }
+.ms .ms-msg-row small { color: var(--tk-ink-2); font-size: 12.5px; line-height: 1.7; }
+.ms .ms-msg-btns { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.ms .ms-msg-custom { display: grid; gap: 6px; }
+.ms .ms-msg-custom .ms-msg-btns { justify-content: flex-end; }
+.ms .tk-btn.wa { background: #128c4a; border-color: #128c4a; color: #fff; }
+.ms .tk-btn.wa:disabled { opacity: .45; }
+.ms .ms-msg-log summary { cursor: pointer; font-size: 13px; color: var(--tk-ink-2); }
+.ms .ms-msg-log ul { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.ms .ms-msg-log li { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--tk-panel); border: 1px solid var(--tk-line); font-size: 13px; }
+.ms .ms-msg-when { color: var(--tk-ink-2); font-size: 12px; }
+.ms .ms-msg-what { display: grid; gap: 2px; min-width: 0; }
+.ms .ms-msg-what small { color: var(--tk-ink-2); font-size: 12px; }
+.ms .ms-msg-what q { color: var(--tk-ink-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 640px) {
+  .ms .ms-msg-log li { grid-template-columns: 1fr; gap: 4px; }
   .ms .ms-daterow { grid-template-columns: 1fr auto; }
   .ms .ms-ev { grid-template-columns: 1fr; gap: 6px; }
   .ms .ms-tags { justify-content: flex-start; }

@@ -53,6 +53,13 @@ const ManagerSession = sequelize.define('ManagerSession', {
   decisionEmailAt: { type: DataTypes.DATE, allowNull: true },
   remindDayAt: { type: DataTypes.DATE, allowNull: true }, // the manager's reminder, a day before
   remindHourAt: { type: DataTypes.DATE, allowNull: true }, // and an hour before
+  guestRemindDayAt: { type: DataTypes.DATE, allowNull: true }, // the beneficiary's reminder, a day before
+  guestRemindHourAt: { type: DataTypes.DATE, allowNull: true }, // and an hour before
+  // What was sent about the session, newest last: automatic reminders and
+  // the messages sent by hand from the desk —
+  // { at, to: 'guest'|'manager', channel: 'email'|'whatsapp'|'platform',
+  //   kind: 'remind_day'|'remind_hour'|'reminder'|'custom', auto, by, result, text }
+  messages: { type: DataTypes.JSON, allowNull: true, defaultValue: [] },
   checkInAt: { type: DataTypes.DATE, allowNull: true },
   checkOutAt: { type: DataTypes.DATE, allowNull: true }
 }, {

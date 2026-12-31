@@ -28,5 +28,7 @@ router.post('/admin/:id/approve', adminAuth, requireRole('manager'), ctrl.approv
 router.post('/admin/:id/reject', adminAuth, ctrl.reject);
 router.post('/admin/:id/cancel', adminAuth, ctrl.cancel);
 router.post('/admin/:id/email', adminAuth, ctrl.resendEmail);
+// A reminder or a message to the beneficiary by hand (email / WhatsApp).
+router.post('/admin/:id/message', adminAuth, ctrl.message);
 
 module.exports = router;
